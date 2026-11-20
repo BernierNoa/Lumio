@@ -1,0 +1,17 @@
+{
+  "apiKeyPresentInEnv": false,
+  "model": "claude-haiku-5-5",
+  "init": {
+    "apiKeySource": "none",
+    "model": "claude-haiku-5-5",
+    "session_id": "2dd3508b-655c-42c8-9d82-808f6052adcd",
+    "permissionMode": "default"
+  },
+  "result": {
+    "subtype": "success",
+    "is_error": false,
+    "text": "pong",
+    "usd": 0.009312700000000002
+  },
+  "ok": true
+}

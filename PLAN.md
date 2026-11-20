@@ -1,0 +1,221 @@
+# Lumio — Plan du MVP
+
+> Document de référence pour Claude Code (Sonnet 5.5). À placer à la racine du repo `lumio/`.
+> Une phase = une session Claude Code (mode Plan d'abord, puis exécution). Ne jamais attaquer la phase N+1 tant que les critères de la phase N ne sont pas validés.
+
+## 1. Objectif du MVP
+
+Une app desktop **Electron** au design sombre/néon, avec :
+
+- un onglet **Chat** : liste des conversations, nouveau chat, réponses en streaming ;
+- un onglet **Code** : sessions de code sur un dossier local, quasi identiques à Claude Code Desktop (appels d'outils, demandes de permission, modes, diff, terminal, commit) ;
+- un écran **MCP** : registre central des serveurs MCP, injectés automatiquement dans chaque session.
+
+Moteur unique pour le MVP : **Claude Code** (abonnement Claude Pro), piloté via le **Claude Agent SDK (TypeScript)**. L'architecture doit déjà permettre d'ajouter Antigravity CLI et de déporter le cœur sur un VPS.
+
+### Hors périmètre du MVP (plus tard)
+
+Antigravity CLI, passerelle MCP agrégée, quotas, workflows/automatisations, serveur VPS + interface web, navigateur IA, checkpoints dans l'UI, kanban, mémoire partagée, modèles locaux, **agents nommés**.
+
+## 2. Architecture
+
+```
+┌──────────────────────── Electron ────────────────────────┐
+│  Renderer (React)  ──WebSocket (127.0.0.1 + jeton)──┐     │
+│                                                     ▼     │
+│  Main process ──démarre──▶  @lumio/core (Node)            │
+│                              ├─ SessionManager            │
+│                              ├─ Adapters: ClaudeAdapter   │
+│                              │   (plus tard: Antigravity) │
+│                              ├─ McpRegistry               │
+│                              ├─ Git (diff, commit)        │
+│                              ├─ Terminal (node-pty)       │
+│                              └─ Storage (SQLite)          │
+└───────────────────────────────────────────────────────────┘
+```
+
+Principes non négociables :
+
+1. **Le renderer ne parle qu'au core, et seulement par WebSocket** (pas d'IPC métier). Le même core pourra tourner seul sur le VPS et servir une interface web sans rien réécrire.
+2. **Le core ne dépend pas d'Electron.** Il expose `startCore({ host, port, token, dataDir })` et a son propre point d'entrée CLI (`lumio-core`).
+3. **Format d'événements commun** entre adaptateurs (défini avec zod dans `@lumio/protocol`). Le renderer ne connaît jamais le format natif de Claude Code ou d'Antigravity.
+4. On pilote les **binaires et SDK officiels**. On ne réutilise jamais les jetons OAuth de Claude ou Google dans notre propre code. Usage **personnel** uniquement : ne jamais redistribuer Lumio avec des identifiants d'abonnement (voir `docs/spikes.md` §10) ; prévoir plus tard une option « clé API » en secours.
+
+## 3. Stack
+
+- **Monorepo** pnpm workspaces + TypeScript strict.
+  - `apps/desktop` : Electron + electron-vite + React 19 + Tailwind CSS.
+  - `packages/core` : cœur Node (adaptateurs, sessions, stockage, MCP, git, terminal).
+  - `packages/protocol` : schémas zod partagés (messages WS + événements d'agent).
+- **Agent** : `@anthropic-ai/claude-agent-sdk` (option `canUseTool` pour les permissions, `permissionMode`, `mcpServers`, `resume`, `cwd`, streaming partiel). Vérifier chaque option dans la doc à jour avant de coder. Acquis Phase 0 : version épinglée (0.3.328) ; entrée en **streaming** (itérable asynchrone) obligatoire pour `setPermissionMode`/`interrupt` ; `permissionMode` et `settingSources` toujours passés explicitement (sinon le défaut du CLI, éventuellement `auto`, et les plugins/hooks/MCP de l'utilisateur sont chargés : 42 s vs 5 s avant le 1er delta) ; chemins absolus pour les commandes MCP.
+- **Stockage** : SQLite via `better-sqlite3` + Drizzle ORM (migrations versionnées).
+- **Terminal** : `node-pty` (core) + `xterm.js` (renderer).
+- **Git** : `simple-git` ; rendu du diff avec `react-diff-view` (ou `diff2html`).
+- **Markdown** : `react-markdown` + `remark-gfm` + Shiki pour la coloration.
+- **MCP** : `@modelcontextprotocol/sdk` (client) pour tester une connexion et lister les outils.
+- **Secrets** : `safeStorage` d'Electron (chiffrement par l'OS). Le core reçoit les secrets déchiffrés au démarrage d'une session.
+- **Tests** : Vitest (core + protocol), Playwright pour Electron (smoke tests UI).
+- **Qualité** : ESLint + Prettier, GitHub Actions (lint, typecheck, tests).
+- **Packaging** : electron-builder, cible **Windows** d'abord (NSIS), avec `@electron/rebuild` pour les modules natifs (`better-sqlite3`, `node-pty`).
+
+## 4. Design (validé)
+
+- Fond `#07070B`, panneaux `#0B0B11` / `#09090E` / `#0E0E18`, bordures `#1C1C2B`.
+- Texte `#E8E8F2`, secondaire `#9898B0`.
+- Accent Chat : violet néon `#A78BFA` (bouton `#8B5CF6`). Accent Code : bleu néon `#60A5FA` (bouton `#3B82F6`).
+- Dégradé violet→bleu **uniquement** pour le logo et les boutons d'envoi, halo léger (`box-shadow` 12–18 px).
+- Polices : Geist + Geist Mono (embarquées localement, pas de CDN).
+- Disposition : colonne de fonctionnalités 216 px → colonne de liste 272–300 px → zone principale → (Code) panneau Diff/Aperçu/Terminal à droite.
+- Référence visuelle : maquettes « Néon · onglet Chat » et « Néon · onglet Code » du canvas de design.
+- Accessibilité : contraste texte ≥ 4.5:1, vrais `<button>`, focus visible, navigation clavier.
+
+## 5. Modèle de données (SQLite)
+
+- `projects` (id, name, path, created_at)
+- `sessions` (id, kind `chat|code`, project_id?, title, engine `claude`, model, permission_mode, cwd, branch?, engine_session_id, status `idle|working|waiting|error`, created_at, updated_at)
+- `events` (id, session_id, seq, type, payload JSON, created_at) — journal append-only, source de vérité pour réafficher une session
+- `mcp_servers` (id, name, transport `stdio|http`, command?, args JSON?, url?, env_keys JSON, enabled_global, created_at)
+- `mcp_bindings` (mcp_server_id, project_id?, session_id?, enabled)
+- `secrets` : stockés côté Electron via `safeStorage` (fichier chiffré), jamais en clair dans SQLite.
+
+## 6. Protocole (extrait)
+
+Événements d'agent (tous avec `sessionId`, `seq`, `ts`) :
+
+- `session.status` (idle / working / waiting / error)
+- `message.user`, `message.delta` (texte en streaming), `message.completed`
+- `tool.call` (id, name, input), `tool.result` (id, output, isError)
+- `permission.request` (requestId, tool, input, suggestions) / `permission.response` (allow / allowAlways / deny)
+- `plan.update` (liste de tâches de l'agent)
+- `turn.completed` (usage tokens, durée, `reason`: completed / interrupted / error)
+- `error`
+
+Mapping SDK → événements Lumio (Phase 0 : le SDK n'émet pas `message.completed`, `tool.result`, `turn.completed`, `plan.update`) :
+`stream_event` `text_delta` → `message.delta` · `assistant` → `message.completed` + `tool.call` (blocs `tool_use`) · `user` (blocs `tool_result`) → `tool.result` · `canUseTool` → `permission.request` (`suggestions` du SDK ; `allowAlways` = `allow` + `updatedPermissions`) · `ExitPlanMode` = demande de validation de plan · `TodoWrite` → `plan.update` (à vérifier) · `result` → `turn.completed` (`error_during_execution` après `interrupt()` = `interrupted`, pas une erreur).
+
+Commandes client → core : `session.create`, `session.send`, `session.interrupt`, `session.setMode`, `session.setModel`, `permission.respond`, `session.list`, `session.get`, `session.rename`, `session.delete`, `git.diff`, `git.commit`, `terminal.open|write|resize|close`, `mcp.list|add|update|remove|test|bind`.
+
+## 7. Phases
+
+### Phase 0 — Spike de faisabilité (½ journée) — ✅ fait (GO avec ajustements, voir `docs/spikes.md`)
+
+But : lever les inconnues avant d'écrire l'app.
+
+- Script Node qui lance une requête via l'Agent SDK **avec la connexion de l'abonnement Claude Pro** (pas de clé API) et affiche le flux d'événements.
+- Tester : streaming partiel, `canUseTool` (demande de permission interceptée), `permissionMode` (`default`, `acceptEdits`, `plan`), `resume`, `mcpServers` avec un serveur MCP simple.
+- Enregistrer des transcripts réels en **fixtures JSONL** (`packages/core/test/fixtures/`).
+- Bonus : enregistrer aussi un transcript `agy -p --output-format stream-json` pour préparer l'adaptateur Antigravity.
+
+Critères : `docs/spikes.md` répond oui/non à chaque point, avec les limites rencontrées.
+
+**À faire en début de Phase 1** : rejouer les spikes sur Windows natif avec le compte Pro (`cd spikes && pnpm install && pnpm spike:win`, `01`, `03`, `06`), et valider `node-pty` avec Electron.
+
+### Phase 1 — Squelette et design system
+
+- Monorepo, electron-vite, Tailwind avec les tokens de la section 4, polices locales.
+- Coquille de l'app : colonne de fonctionnalités (Chat, Code, MCP, Paramètres actifs ; Projets, Agents, Workflows, Navigateur, Terminal grisés « bientôt »), colonne de liste, zone principale, routing.
+- Composants de base : Button, IconButton, Input, Badge de statut, Panel, ListItem, Kbd.
+- ESLint, Prettier, Vitest, Playwright, CI GitHub Actions.
+
+Critères : `pnpm dev` ouvre la coquille fidèle aux maquettes, `pnpm test` et la CI passent.
+
+### Phase 2 — Core, protocole, stockage
+
+- `@lumio/protocol` : schémas zod de la section 6.
+- `@lumio/core` : serveur WebSocket (127.0.0.1, port aléatoire, jeton généré par le main process), SQLite + migrations, `SessionManager`, interface `AgentAdapter`, `ClaudeAdapter` (Agent SDK), `FakeAdapter` qui rejoue les fixtures.
+- Le main Electron démarre le core et transmet port + jeton au renderer.
+- Client WS côté renderer (reconnexion auto, file d'attente) + store (Zustand).
+
+Critères : tests Vitest du `SessionManager` avec `FakeAdapter`, et une requête réelle de bout en bout affichée en texte brut.
+
+### Phase 3 — Onglet Chat
+
+- Liste des chats groupée (Aujourd'hui, Hier, 7 derniers jours), recherche, renommer, supprimer, « Nouveau chat ».
+- Conversation : rendu markdown + code coloré, streaming, bouton Stop, sélecteur de modèle, appels MCP affichés en ligne.
+- Un chat tourne dans un dossier de travail isolé propre à Lumio, avec les outils d'écriture et le Bash désactivés.
+- Titre auto du chat après le premier échange.
+
+Critères : créer, reprendre après redémarrage de l'app, et supprimer un chat ; le streaming est fluide.
+
+### Phase 4 — Onglet Code (cœur)
+
+- « Nouvelle session » : choix du dossier, détection git, branche courante, environnement « Local ».
+- Liste des sessions avec statut (en cours / attend ta validation / terminée) et notification système quand une session attend.
+- Conversation Code : blocs d'outils repliables (Read, Edit, Bash, MCP…), plan/todo de l'agent, résumé +/− des modifications.
+- **Permissions dans l'UI** : carte avec Autoriser une fois / Toujours autoriser / Refuser, branchée sur `canUseTool`.
+- Modes `default` / `acceptEdits` / `plan` avec ⇧Tab, interruption avec Échap, reprise d'une session après redémarrage (`resume`).
+
+Critères : sur un vrai repo, demander une modification, valider une permission, interrompre, reprendre le lendemain.
+
+### Phase 5 — Panneaux Diff, Terminal, Commit
+
+- Panneau de droite à onglets : **Diff** (git diff de la session, par fichier), **Terminal** (node-pty dans le dossier de la session), **Aperçu** (placeholder pour plus tard).
+- Bouton **Commit** : message proposé par l'agent, modifiable, puis `git commit`. Bouton **Annuler** = `git restore` sur les fichiers touchés, avec confirmation.
+
+Critères : le diff se met à jour après chaque édition de l'agent ; un commit apparaît dans `git log`.
+
+### Phase 6 — Registre MCP
+
+- Écran MCP : liste, ajout (stdio : commande + args + variables ; http : URL + en-têtes), modification, suppression.
+- **Tester la connexion** : connexion via `@modelcontextprotocol/sdk` et liste des outils exposés.
+- Secrets saisis une fois, chiffrés via `safeStorage`.
+- Activation globale, par projet ou par session ; injection automatique dans `mcpServers` à la création de chaque session.
+- Import des configs existantes (`~/.claude.json`, config de Claude Desktop) avec aperçu avant import.
+
+Critères : ajouter le MCP Notion et GitHub, les voir utilisés dans une session Code sans configuration supplémentaire.
+
+### Phase 7 — Finitions et packaging
+
+- Écran Paramètres : modèle par défaut, mode par défaut, dossier de données, raccourcis.
+- États vides, erreurs claires (CLI introuvable, non connecté, quota atteint), journal de débogage exportable.
+- Installateur Windows via electron-builder, test sur une machine propre.
+
+Critères = **MVP terminé** (section 8).
+
+## 8. Définition du MVP terminé
+
+- [ ] L'installateur Windows s'installe et l'app démarre sans terminal ouvert.
+- [ ] Chat : créer, converser en streaming, retrouver et supprimer des chats.
+- [ ] Code : session sur un repo, permissions validées dans l'UI, modes, interruption, reprise.
+- [ ] Diff, terminal et commit fonctionnent dans l'app.
+- [ ] Un MCP ajouté une fois dans Lumio est disponible dans toutes les sessions concernées.
+- [ ] Le core démarre aussi seul en ligne de commande (`lumio-core`), base de la future version VPS.
+- [ ] Lint, typecheck et tests passent en CI.
+
+## 9. Après le MVP (feuille de route)
+
+1. **v1** : adaptateur Antigravity (`agy -p` en stream-json, règles `permissions.allow` pour les MCP), passerelle MCP agrégée, tableau de bord des quotas, checkpoints dans l'UI.
+2. **v2** : core sur le VPS derrière Tailscale + interface web/PWA, notifications push, workflows (horaire, API, webhook GitHub) avec liste d'actions autorisées.
+3. **v3** : navigateur IA, MCP Apps et elicitation dans le chat, livrables commentables, modèles locaux (RTX 5070), worktree par session.
+4. **Plus tard** : agents nommés (équipes, rôles, moteurs, mémoire partagée), kanban.
+
+## 10. Méthode de travail avec Claude Code
+
+- Placer ce fichier à la racine et créer un `CLAUDE.md` avec le bloc ci-dessous.
+- Une phase par session : `/clear`, mode Plan (⇧Tab), faire valider le plan, puis exécuter.
+- À la fin de chaque phase : tests verts, mise à jour de la case de la phase dans ce fichier, commit `phase-N: …`.
+- En cas de doute sur une option du SDK ou d'un CLI : vérifier la doc à jour, ne pas deviner.
+
+### Bloc à copier dans `CLAUDE.md`
+
+```md
+# Lumio
+
+App desktop Electron (pnpm monorepo, TypeScript strict) qui pilote Claude Code via le Claude Agent SDK.
+Le plan de référence est dans PLAN.md : suivre la phase en cours, ne pas anticiper les suivantes.
+
+## Règles
+- Le renderer ne communique avec @lumio/core que par WebSocket ; pas d'IPC métier.
+- @lumio/core ne doit importer aucun module Electron.
+- Tout message WS et tout événement d'agent est défini et validé dans @lumio/protocol (zod).
+- Jamais de jeton OAuth Claude/Google lu ou réutilisé par notre code ; on passe par le SDK/CLI officiel.
+- Secrets uniquement via safeStorage, jamais en clair dans SQLite ni dans les logs.
+- Couleurs et polices : utiliser les tokens Tailwind définis, pas de valeur en dur.
+- Chaque fonctionnalité du core a des tests Vitest (utiliser FakeAdapter + fixtures).
+- Cible principale : Windows. Penser aux chemins Windows et à ConPTY pour node-pty.
+
+## Commandes
+- pnpm dev — lance l'app
+- pnpm test — tests
+- pnpm lint && pnpm typecheck
+```

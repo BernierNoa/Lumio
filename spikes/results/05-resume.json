@@ -1,0 +1,16 @@
+{
+  "ok": true,
+  "sameIdAfterResume": true,
+  "newSid": "1e880c75-3493-4aa6-bcbb-374eccbe4fc3",
+  "origSid": "1e880c75-3493-4aa6-bcbb-374eccbe4fc3",
+  "answer": "Le code secret est **KIWI-4242**.",
+  "historyMessages": 5,
+  "historyTypes": [
+    "user",
+    "assistant",
+    "assistant",
+    "user",
+    "assistant"
+  ],
+  "listSessions": 1
+}

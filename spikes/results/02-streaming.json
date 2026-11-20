@@ -1,0 +1,72 @@
+{
+  "ok": true,
+  "kinds": {
+    "system/init": 1,
+    "system/status": 3,
+    "stream_event/message_start": 3,
+    "stream_event/content_block_start": 4,
+    "system/thinking_tokens": 2,
+    "stream_event/content_block_delta/thinking_delta": 2,
+    "stream_event/content_block_delta/signature_delta": 1,
+    "assistant": 4,
+    "stream_event/content_block_stop": 4,
+    "stream_event/content_block_delta/input_json_delta": 13,
+    "stream_event/message_delta": 3,
+    "stream_event/message_stop": 3,
+    "rate_limit_event": 1,
+    "system/task_summary": 2,
+    "system/commands_changed": 2,
+    "user": 2,
+    "stream_event/content_block_delta/text_delta": 5,
+    "system/post_turn_summary": 1,
+    "result/success": 1
+  },
+  "textDeltas": 5,
+  "firstDeltaMs": 5436,
+  "toolCalls": [
+    "Write",
+    "Read"
+  ],
+  "toolResults": 2,
+  "result": {
+    "subtype": "success",
+    "is_error": false,
+    "text": "Le fichier hello.txt contient le mot « salut ».",
+    "usage": {
+      "input_tokens": 6,
+      "cache_creation_input_tokens": 20734,
+      "cache_read_input_tokens": 45071,
+      "output_tokens": 368,
+      "output_tokens_details": {
+        "thinking_tokens": 177
+      },
+      "server_tool_use": {
+        "web_search_requests": 0,
+        "web_fetch_requests": 0
+      },
+      "service_tier": "standard",
+      "cache_creation": {
+        "ephemeral_1h_input_tokens": 20734,
+        "ephemeral_5m_input_tokens": 0
+      },
+      "inference_geo": "global",
+      "iterations": [
+        {
+          "input_tokens": 2,
+          "output_tokens": 22,
+          "cache_read_input_tokens": 22532,
+          "cache_creation_input_tokens": 7168,
+          "cache_creation": {
+            "ephemeral_5m_input_tokens": 0,
+            "ephemeral_1h_input_tokens": 7168
+          },
+          "type": "message"
+        }
+      ],
+      "speed": "standard",
+      "fallback_credit": null
+    },
+    "duration_ms": 5404
+  },
+  "fixture": "/root/projects/lumio/packages/core/test/fixtures/claude-stream.jsonl"
+}

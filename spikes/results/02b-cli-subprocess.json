@@ -1,0 +1,26 @@
+{
+  "ok": true,
+  "code": 0,
+  "result": {
+    "subtype": "success",
+    "is_error": false,
+    "text": "pong"
+  },
+  "kinds": {
+    "system/hook_started": 4,
+    "system/hook_response": 4,
+    "system/init": 1,
+    "system/status": 1,
+    "stream_event/message_start": 1,
+    "stream_event/content_block_start": 1,
+    "stream_event/content_block_delta/text_delta": 2,
+    "assistant": 1,
+    "stream_event/content_block_stop": 1,
+    "stream_event/message_delta": 1,
+    "stream_event/message_stop": 1,
+    "rate_limit_event": 1,
+    "system/post_turn_summary": 1,
+    "result/success": 1
+  },
+  "stderr": ""
+}

@@ -1,0 +1,28 @@
+{
+  "mcpStatus": [
+    {
+      "name": "lumio_test",
+      "status": "connected",
+      "source": "dynamic"
+    }
+  ],
+  "result": {
+    "subtype": "success",
+    "text": "La réponse de `lumio_echo` avec `text='bonjour'` est : `ECHO:bonjour`"
+  },
+  "toolCalls": [
+    "ToolSearch",
+    "mcp__lumio_test__lumio_echo"
+  ],
+  "serverSawCall": true,
+  "canUseToolForMcp": [
+    {
+      "tool": "mcp__lumio_test__lumio_echo",
+      "source": {
+        "name": "lumio_test",
+        "source": "dynamic"
+      }
+    }
+  ],
+  "ok": true
+}

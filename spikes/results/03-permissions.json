@@ -1,0 +1,60 @@
+{
+  "default": {
+    "calls": [
+      {
+        "tool": "Write",
+        "file": "/tmp/lumio-spike-perm-default-Ba3A2X/a.txt",
+        "suggestions": 1,
+        "decision": "allow"
+      },
+      {
+        "tool": "Write",
+        "file": "/tmp/lumio-spike-perm-default-Ba3A2X/b.txt",
+        "suggestions": 1,
+        "decision": "deny"
+      }
+    ],
+    "aExists": true,
+    "bExists": false,
+    "result": {
+      "subtype": "success",
+      "denials": 1,
+      "text": "J'ai créé `a.txt` avec le contenu `A`. La création de `b.txt` a été refusée par Lumio (spike), donc `b.txt` n'existe pas"
+    }
+  },
+  "acceptEdits": {
+    "calls": [],
+    "cExists": true,
+    "result": {
+      "subtype": "success",
+      "denials": 0,
+      "text": "Le fichier `c.txt` est créé dans `/tmp/lumio-spike-perm-acceptEdits-EZh4BO/` avec le contenu `C`."
+    }
+  },
+  "plan": {
+    "calls": [
+      {
+        "tool": "ExitPlanMode",
+        "decision": "deny"
+      }
+    ],
+    "dExists": false,
+    "result": {
+      "subtype": "success",
+      "denials": 1,
+      "text": "Je n'ai pas créé `d.txt`. Le plan est rédigé dans `/root/.claude/plans/cr-e-d-txt-contenant-d-parsed-whisper.md`, mais l"
+    }
+  },
+  "switchMode": {
+    "turn1Calls": [
+      {
+        "tool": "Write",
+        "file": "/tmp/lumio-spike-perm-switch-ybhVYE/e1.txt",
+        "decision": "allow(turn0)"
+      }
+    ],
+    "turn2Calls": [],
+    "e1": true,
+    "e2": true
+  }
+}

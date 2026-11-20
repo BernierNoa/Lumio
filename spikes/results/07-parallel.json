@@ -1,0 +1,27 @@
+{
+  "ok": true,
+  "wallMs": 8091,
+  "sumMs": 15653,
+  "a": {
+    "tag": "A",
+    "cwd": "/tmp/lumio-spike-par-A-mjOVtV",
+    "sid": "dc871109-e912-4df3-9752-e59350c62552",
+    "result": "fini A",
+    "ms": 8089,
+    "files": [
+      "A.txt"
+    ]
+  },
+  "b": {
+    "tag": "B",
+    "cwd": "/tmp/lumio-spike-par-B-yhj2ah",
+    "sid": "5bed8d76-26a3-475b-81e6-8c056b5475d5",
+    "result": "fini B",
+    "ms": 7564,
+    "files": [
+      "B.txt"
+    ]
+  },
+  "contentA": "A",
+  "contentB": "B"
+}

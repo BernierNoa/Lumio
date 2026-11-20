@@ -1,0 +1,36 @@
+{
+  "platform": "linux",
+  "arch": "x64",
+  "node": "v22.23.3",
+  "checks": {
+    "claudeOnPath": [
+      "/root/.local/bin/claude"
+    ],
+    "spawnNoShell": {
+      "status": 0,
+      "out": "2.1.294 (Claude Code)"
+    },
+    "spawnShell": {
+      "status": 0,
+      "out": "2.1.294 (Claude Code)"
+    },
+    "sdkCwdWithSpacesAccents": {
+      "ok": true,
+      "text": "ok"
+    },
+    "pathNormalize": {
+      "win": "C:\\a\\c",
+      "posix": "/a/c"
+    },
+    "nodePty": {
+      "ok": false,
+      "error": "Failed to load native module: pty.node, checked: build/Release, build/Debug, prebuilds/linux-x64: Error: Cannot find module './prebuilds/linux-x64//pty.node'\nRequire stack:\n- /root/projects/lumio/spik"
+    },
+    "nodePtyPrebuilds": [
+      "darwin-arm64",
+      "darwin-x64",
+      "win32-arm64",
+      "win32-x64"
+    ]
+  }
+}

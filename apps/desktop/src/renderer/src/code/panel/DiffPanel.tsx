@@ -1,0 +1,182 @@
+import { Button } from '@lumio/ui';
+import { useChat, useRuntime } from '../../chat/runtime';
+import { checkState, STATUS_LABEL } from '../panel-logic';
+import { CommitBox } from './CommitBox';
+import { DiffView } from './DiffView';
+
+const STATUS_TONE: Record<string, string> = {
+  modified: 'text-warn',
+  added: 'text-ok',
+  untracked: 'text-ok',
+  deleted: 'text-danger',
+  renamed: 'text-accent',
+  conflicted: 'text-danger',
+};
+
+/** Onglet Diff : fichiers modifiés (case = indexé), diff du fichier choisi, zone de commit. */
+export function DiffPanel({ projectId }: { projectId: string }) {
+  const { panel } = useRuntime();
+  const git = useChat((s) => s.git[projectId]);
+  const viewMode = useChat((s) => s.panel.viewMode);
+  const status = git?.status;
+
+  if (!status) {
+    return (
+      <p className="p-6 text-sm text-fg-2" data-testid="git-loading">
+        {git?.error ? `Git : ${git.error}` : 'Lecture de l’état Git…'}
+      </p>
+    );
+  }
+
+  if (status.state === 'not_repo') {
+    return (
+      <div
+        className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"
+        data-testid="not-a-repo"
+      >
+        <h3 className="text-sm font-medium">Ce dossier n’est pas un dépôt Git</h3>
+        <p className="max-w-md text-sm text-fg-2">
+          Sans dépôt, impossible de suivre les modifications de l’agent ni de les valider. Rien
+          n’est créé automatiquement : initialise le dépôt si tu le souhaites.
+        </p>
+        <Button onClick={() => void panel.init(projectId)} data-testid="git-init">
+          Initialiser le dépôt
+        </Button>
+        {git?.error && <p className="text-xs text-danger">{git.error}</p>}
+      </div>
+    );
+  }
+
+  if (status.state === 'nested') {
+    return (
+      <p className="p-6 text-sm text-fg-2" data-testid="git-nested">
+        Ce dossier est un sous-dossier d’un dépôt Git. Ajoute la racine du dépôt comme projet pour
+        utiliser le diff et le commit.
+      </p>
+    );
+  }
+
+  const files = status.files;
+  const unstaged = files.filter((f) => f.unstaged).map((f) => f.path);
+  const allStaged = files.length > 0 && unstaged.length === 0;
+  return (
+    <div className="flex h-full min-h-0">
+      <div className="flex w-64 shrink-0 flex-col border-r border-line">
+        <div className="flex items-center justify-between px-3 py-2 text-xs text-fg-2">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              aria-label="Tout indexer"
+              data-testid="stage-all"
+              checked={allStaged}
+              disabled={files.length === 0}
+              onChange={() =>
+                allStaged
+                  ? void panel.unstage(
+                      projectId,
+                      files.map((f) => f.path),
+                    )
+                  : void panel.stage(projectId, unstaged)
+              }
+            />
+            {files.length} fichier{files.length > 1 ? 's' : ''}
+          </label>
+          {status.branch && (
+            <span className="font-mono">
+              {status.detached ? `@${status.branch}` : status.branch}
+            </span>
+          )}
+        </div>
+        {git?.error && (
+          <p
+            role="alert"
+            className="mx-3 mb-2 rounded border border-danger/50 px-2 py-1 text-xs text-danger"
+          >
+            {git.error}
+          </p>
+        )}
+        <ul className="min-h-0 flex-1 overflow-y-auto" data-testid="git-files">
+          {files.length === 0 && (
+            <li className="px-3 py-4 text-sm text-fg-2" data-testid="git-clean">
+              Aucune modification.
+            </li>
+          )}
+          {files.map((f) => {
+            const state = checkState(f);
+            return (
+              <li
+                key={f.path}
+                data-testid="git-file"
+                data-path={f.path}
+                data-staged={state}
+                className={`flex items-center gap-2 px-3 py-1 text-sm ${git?.selected === f.path ? 'bg-panel-3' : 'hover:bg-panel-3'}`}
+              >
+                <input
+                  type="checkbox"
+                  aria-label={`Indexer ${f.path}`}
+                  checked={state === 'checked'}
+                  ref={(el) => {
+                    if (el) el.indeterminate = state === 'partial';
+                  }}
+                  onChange={() =>
+                    state === 'checked'
+                      ? void panel.unstage(projectId, [f.path])
+                      : void panel.stage(projectId, [f.path])
+                  }
+                />
+                <button
+                  type="button"
+                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  onClick={() => void panel.selectFile(projectId, f.path)}
+                >
+                  <span
+                    className={`w-3 shrink-0 font-mono text-xs ${STATUS_TONE[f.status] ?? ''}`}
+                    title={f.status}
+                  >
+                    {STATUS_LABEL[f.status]}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate" title={f.path}>
+                    {f.path}
+                  </span>
+                  <span className="shrink-0 font-mono text-[11px]">
+                    {f.binary ? (
+                      <span className="text-fg-2">bin</span>
+                    ) : (
+                      <>
+                        <span className="text-ok" data-testid="additions">
+                          +{f.additions}
+                        </span>{' '}
+                        <span className="text-danger" data-testid="deletions">
+                          −{f.deletions}
+                        </span>
+                      </>
+                    )}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+          {status.truncated && (
+            <li className="px-3 py-2 text-xs text-fg-2">Liste tronquée (trop de fichiers).</li>
+          )}
+        </ul>
+        <CommitBox projectId={projectId} />
+      </div>
+      <div className="min-w-0 flex-1 overflow-auto" data-testid="diff-pane">
+        {git?.diffError ? (
+          <p role="alert" className="p-6 text-sm text-danger">
+            {git.diffError}
+          </p>
+        ) : git?.selected && git.diff ? (
+          <DiffView diff={git.diff} path={git.selected} viewMode={viewMode} />
+        ) : (
+          <p className="p-6 text-sm text-fg-2">
+            {git?.diffLoading
+              ? 'Chargement du diff…'
+              : 'Sélectionne un fichier pour voir ses modifications.'}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}

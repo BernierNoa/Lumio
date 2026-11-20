@@ -17,6 +17,8 @@
     "@lumio/protocol": "workspace:*",
     "better-sqlite3": "^13.2.0",
     "drizzle-orm": "^0.45.4",
+    "node-pty": "^1.1.0",
+    "simple-git": "^3.36.0",
     "ws": "^8.23.0",
     "zod": "^4.6.7"
   },

@@ -58,3 +58,64 @@ export const ProjectInfo = z.object({
   available: z.boolean(),
 });
 export type ProjectInfo = z.infer<typeof ProjectInfo>;
+
+/** Statut Git d'un fichier (PLAN §7 Phase 5). `index`/`worktree` : lettres Git brutes (`M`, `A`, `D`, `?`…). */
+export const GitFileStatus = z.enum([
+  'modified',
+  'added',
+  'deleted',
+  'renamed',
+  'untracked',
+  'conflicted',
+]);
+export type GitFileStatus = z.infer<typeof GitFileStatus>;
+
+export const GitFile = z.object({
+  /** Chemin relatif au projet, séparateur `/`. */
+  path: z.string(),
+  /** Ancien chemin pour un renommage. */
+  oldPath: z.string().optional(),
+  status: GitFileStatus,
+  /** Au moins une modification est indexée. */
+  staged: z.boolean(),
+  /** Une modification n'est pas indexée (ou fichier non suivi). */
+  unstaged: z.boolean(),
+  additions: z.number().int().nonnegative(),
+  deletions: z.number().int().nonnegative(),
+  binary: z.boolean(),
+});
+export type GitFile = z.infer<typeof GitFile>;
+
+/** `not_repo` : proposer `git.init` ; `nested` : le dossier est dans un dépôt parent (opérations refusées). */
+export const GitState = z.enum(['repo', 'not_repo', 'nested']);
+
+export const GitStatus = z.object({
+  state: GitState,
+  branch: z.string().nullable(),
+  detached: z.boolean(),
+  files: z.array(GitFile),
+  /** Plus de fichiers que la limite : la liste est tronquée. */
+  truncated: z.boolean(),
+});
+export type GitStatus = z.infer<typeof GitStatus>;
+
+export const GitDiff = z.object({
+  path: z.string().optional(),
+  /** Diff unifié (format `git diff`) ; vide si `binary` ou `tooLarge`. */
+  text: z.string(),
+  binary: z.boolean(),
+  /** « Diff trop volumineux » : le texte n'est pas envoyé. */
+  tooLarge: z.boolean(),
+});
+export type GitDiff = z.infer<typeof GitDiff>;
+
+export const TerminalInfo = z.object({
+  id: Id,
+  projectId: Id,
+  title: z.string(),
+  /** Historique récent (tampon borné) pour rejouer l'écran après un rechargement. */
+  history: z.string(),
+  exited: z.boolean(),
+  exitCode: z.number().int().nullable(),
+});
+export type TerminalInfo = z.infer<typeof TerminalInfo>;

@@ -48,6 +48,7 @@ export class CoreClient {
   private counter = 0;
   private unwatch: (() => void) | undefined;
   private resyncing = new Set<string>();
+  private readonly listeners = new Set<(m: ServerMessage) => void>();
   private pending = new Map<
     string,
     {
@@ -73,6 +74,12 @@ export class CoreClient {
       }
     });
     void this.open();
+  }
+
+  /** Abonnement aux messages poussés (flux de terminal, fin de tour…) : hors store, pour les gros volumes. */
+  subscribe(listener: (m: ServerMessage) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
   }
 
   close(): void {
@@ -150,6 +157,7 @@ export class CoreClient {
       return;
     }
     this.o.store.actions.applyServerMessage(message);
+    for (const l of this.listeners) l(message);
   }
 
   /** Après (re)connexion : liste des sessions, et rattrapage des sessions ouvertes. */

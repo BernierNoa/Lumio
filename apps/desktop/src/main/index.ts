@@ -64,7 +64,7 @@ function createWindow(): void {
 
   // Aucune navigation ni nouvelle fenêtre dans l'app : les liens externes partent au navigateur.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https:\/\//.test(url)) void shell.openExternal(url);
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
   win.webContents.on('will-navigate', (e, url) => {

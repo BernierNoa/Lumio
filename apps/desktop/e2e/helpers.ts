@@ -1,4 +1,5 @@
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -69,4 +70,28 @@ export function makeProject(name: string): string {
 export async function openCodeTab(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'Code', exact: true }).click();
   await page.waitForSelector('[data-testid="add-project"]');
+}
+
+/** Vrai dépôt Git (identité locale, un commit initial) pour les tests de diff et de commit. */
+export function makeRealRepo(name: string): string {
+  const dir = join(mkdtempSync(join(tmpdir(), 'lumio-e2e-repo-')), name);
+  mkdirSync(join(dir, 'src'), { recursive: true });
+  const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, stdio: 'pipe' });
+  git('init', '-q', '-b', 'main');
+  git('config', 'user.name', 'Testeur');
+  git('config', 'user.email', 'testeur@example.com');
+  git('config', 'commit.gpgsign', 'false');
+  writeFileSync(join(dir, 'README.md'), '# Projet\n');
+  writeFileSync(join(dir, 'src', 'app.ts'), 'export const a = 1;\nexport const b = 2;\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'initial');
+  return dir;
+}
+
+/** Dossier simple, sans Git. */
+export function makePlainDir(name: string): string {
+  const dir = join(mkdtempSync(join(tmpdir(), 'lumio-e2e-plain-')), name);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'notes.txt'), 'bonjour\n');
+  return dir;
 }

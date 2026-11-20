@@ -71,6 +71,14 @@ export class ProjectService {
     return p;
   }
 
+  /** Dossier d'un projet, revérifié sur le disque (git et terminal n'acceptent jamais un chemin du client). */
+  pathOf(projectId: string): string {
+    const p = this.require(projectId);
+    if (!existsSync(p.path))
+      throw new ProtocolError('invalid_path', `Dossier introuvable : ${p.path}`);
+    return p.path;
+  }
+
   update(
     projectId: string,
     patch: { name?: string | undefined; useClaudeSettings?: boolean | undefined },

@@ -1,6 +1,8 @@
 import type {
   AgentEvent,
   CoreStatus,
+  GitDiff,
+  GitStatus,
   ProjectInfo,
   ServerMessage,
   SessionInfo,
@@ -15,7 +17,57 @@ export interface Notice {
   message: string;
 }
 
+/** État du panneau Git d'un projet (statut, diff du fichier choisi, saisie du commit). */
+export interface GitPanelState {
+  status: GitStatus | null;
+  loading: boolean;
+  error: string | null;
+  selected: string | null;
+  diff: GitDiff | null;
+  diffLoading: boolean;
+  diffError: string | null;
+  commitMessage: string;
+  committing: boolean;
+  suggesting: boolean;
+  commitError: string | null;
+  lastCommit: string | null;
+}
+
+export const emptyGit = (): GitPanelState => ({
+  status: null,
+  loading: false,
+  error: null,
+  selected: null,
+  diff: null,
+  diffLoading: false,
+  diffError: null,
+  commitMessage: '',
+  committing: false,
+  suggesting: false,
+  commitError: null,
+  lastCommit: null,
+});
+
+/** Panneau du bas de l'onglet Code (Diff / Terminal). */
+export interface PanelState {
+  open: boolean;
+  height: number;
+  tab: 'diff' | 'terminal';
+  viewMode: 'unified' | 'split';
+}
+
+export interface TerminalTab {
+  id: string;
+  title: string;
+  exited: boolean;
+  exitCode: number | null;
+}
+
 export interface ChatState {
+  panel: PanelState;
+  git: Record<string, GitPanelState>;
+  terminals: Record<string, TerminalTab[]>;
+  activeTerminal: Record<string, string>;
   /** Horloge d'affichage (dates relatives de la liste), rafraîchie chaque minute par le runtime. */
   now: number;
   link: LinkState;
@@ -42,7 +94,18 @@ export interface ChatState {
   notices: Notice[];
 }
 
+export const DEFAULT_PANEL: PanelState = {
+  open: true,
+  height: 320,
+  tab: 'diff',
+  viewMode: 'unified',
+};
+
 const initial = (): ChatState => ({
+  panel: DEFAULT_PANEL,
+  git: {},
+  terminals: {},
+  activeTerminal: {},
   now: Date.now(),
   link: 'connecting',
   core: null,
@@ -121,7 +184,64 @@ export function createChatStore() {
       set((s) => ({ projects: { ...s.projects, [project.id]: project } }));
     },
     removeProject(projectId: string) {
-      set((s) => ({ projects: omit(s.projects, projectId) }));
+      set((s) => ({
+        projects: omit(s.projects, projectId),
+        git: omit(s.git, projectId),
+        terminals: omit(s.terminals, projectId),
+        activeTerminal: omit(s.activeTerminal, projectId),
+      }));
+    },
+    setPanel(patch: Partial<PanelState>) {
+      set((s) => ({ panel: { ...s.panel, ...patch } }));
+    },
+    patchGit(projectId: string, patch: Partial<GitPanelState>) {
+      set((s) => ({
+        git: { ...s.git, [projectId]: { ...(s.git[projectId] ?? emptyGit()), ...patch } },
+      }));
+    },
+    setTerminals(projectId: string, tabs: readonly TerminalTab[]) {
+      set((s) => {
+        const active = s.activeTerminal[projectId];
+        const keep = active && tabs.some((t) => t.id === active) ? active : tabs.at(-1)?.id;
+        return {
+          terminals: { ...s.terminals, [projectId]: [...tabs] },
+          activeTerminal: keep
+            ? { ...s.activeTerminal, [projectId]: keep }
+            : omit(s.activeTerminal, projectId),
+        };
+      });
+    },
+    addTerminal(projectId: string, tab: TerminalTab) {
+      set((s) => ({
+        terminals: { ...s.terminals, [projectId]: [...(s.terminals[projectId] ?? []), tab] },
+        activeTerminal: { ...s.activeTerminal, [projectId]: tab.id },
+      }));
+    },
+    removeTerminal(projectId: string, id: string) {
+      set((s) => {
+        const tabs = (s.terminals[projectId] ?? []).filter((t) => t.id !== id);
+        const active =
+          s.activeTerminal[projectId] === id ? tabs.at(-1)?.id : s.activeTerminal[projectId];
+        return {
+          terminals: { ...s.terminals, [projectId]: tabs },
+          activeTerminal: active
+            ? { ...s.activeTerminal, [projectId]: active }
+            : omit(s.activeTerminal, projectId),
+        };
+      });
+    },
+    setActiveTerminal(projectId: string, id: string) {
+      set((s) => ({ activeTerminal: { ...s.activeTerminal, [projectId]: id } }));
+    },
+    markTerminalExited(id: string, code: number | null) {
+      set((s) => ({
+        terminals: Object.fromEntries(
+          Object.entries(s.terminals).map(([pid, tabs]) => [
+            pid,
+            tabs.map((t) => (t.id === id ? { ...t, exited: true, exitCode: code } : t)),
+          ]),
+        ),
+      }));
     },
     selectCode(sessionId: string | null) {
       set((s) => {
@@ -204,6 +324,7 @@ export function createChatStore() {
       else if (m.type === 'session.removed') actions.removeSession(m.sessionId);
       else if (m.type === 'project.updated') actions.upsertProject(m.project);
       else if (m.type === 'project.removed') actions.removeProject(m.projectId);
+      else if (m.type === 'terminal.exit') actions.markTerminalExited(m.terminalId, m.code);
     },
   };
 

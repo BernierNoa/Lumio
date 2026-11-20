@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { type AgentEvent, AgentEventSchema } from './events';
-import { Id, ProjectInfo, SessionInfo } from './common';
+import { GitDiff, GitStatus, Id, ProjectInfo, SessionInfo, TerminalInfo } from './common';
 
 /** Codes d'erreur typés : un message invalide n'est jamais ignoré en silence. */
 export const ErrorCode = z.enum([
@@ -16,6 +16,10 @@ export const ErrorCode = z.enum([
   'invalid_path',
   'invalid_attachment',
   'unknown_project',
+  'not_a_git_repo',
+  'git_error',
+  'unknown_terminal',
+  'pty_unavailable',
   'internal_error',
 ]);
 export type ErrorCode = z.infer<typeof ErrorCode>;
@@ -52,6 +56,18 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('project.update', z.object({ project: ProjectInfo })),
   reply('project.remove', Ok),
   reply('project.files', z.object({ files: z.array(z.string()), truncated: z.boolean() })),
+  reply('git.status', z.object({ status: GitStatus })),
+  reply('git.diff', z.object({ diff: GitDiff })),
+  reply('git.stage', z.object({ status: GitStatus })),
+  reply('git.unstage', z.object({ status: GitStatus })),
+  reply('git.commit', z.object({ status: GitStatus, commit: z.string() })),
+  reply('git.init', z.object({ status: GitStatus })),
+  reply('git.suggestMessage', z.object({ message: z.string() })),
+  reply('terminal.open', z.object({ terminal: TerminalInfo })),
+  reply('terminal.write', Ok),
+  reply('terminal.resize', Ok),
+  reply('terminal.close', Ok),
+  reply('terminal.list', z.object({ terminals: z.array(TerminalInfo) })),
 ]);
 
 export const ServerMessageSchema = z.union([
@@ -65,6 +81,8 @@ export const ServerMessageSchema = z.union([
   z.object({ type: z.literal('session.removed'), sessionId: Id }),
   z.object({ type: z.literal('project.updated'), project: ProjectInfo }),
   z.object({ type: z.literal('project.removed'), projectId: Id }),
+  z.object({ type: z.literal('terminal.data'), terminalId: Id, data: z.string() }),
+  z.object({ type: z.literal('terminal.exit'), terminalId: Id, code: z.number().int().nullable() }),
 ]);
 export type ServerMessage =
   | { type: 'event'; event: AgentEvent }
@@ -74,4 +92,6 @@ export type ServerMessage =
   | { type: 'session.updated'; session: z.infer<typeof SessionInfo> }
   | { type: 'session.removed'; sessionId: string }
   | { type: 'project.updated'; project: z.infer<typeof ProjectInfo> }
-  | { type: 'project.removed'; projectId: string };
+  | { type: 'project.removed'; projectId: string }
+  | { type: 'terminal.data'; terminalId: string; data: string }
+  | { type: 'terminal.exit'; terminalId: string; code: number | null };

@@ -5,11 +5,15 @@ import { CoreClient } from '../core/client';
 import { createChatStore, type ChatState, type ChatStore } from '../store';
 import { newlyWaiting } from '../code/attention';
 import { ChatController } from './controller';
+import { PanelController } from '../code/panel-controller';
+import { xtermHost } from '../code/terminal-registry';
 
 export interface Runtime {
   store: ChatStore;
   client: CoreClient;
   controller: ChatController;
+  /** Diff, commit et terminaux de l'onglet Code. */
+  panel: PanelController;
   /** Moteur annoncé par le main (« fake » en développement/test). */
   engine: () => CoreConnection['engine'];
 }
@@ -54,6 +58,7 @@ export function createRuntime(): Runtime {
     store,
     client,
     controller: new ChatController(client, store, getEngine),
+    panel: new PanelController(client, store, xtermHost),
     engine: getEngine,
   };
 }
@@ -68,6 +73,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const off = window.lumio.core.onStatus((s) => runtime.store.actions.setCoreStatus(s));
     runtime.client.connect();
+    const stopPanel = runtime.panel.start();
 
     // Une session de code non affichée qui attend ta réponse : pastille dans la liste + notification système.
     const stopWatch = runtime.store.subscribe((state, prev) => {
@@ -91,6 +97,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
     return () => {
       off();
       stopWatch();
+      stopPanel();
       clearInterval(clock);
       runtime.client.close();
     };

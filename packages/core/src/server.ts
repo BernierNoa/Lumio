@@ -17,7 +17,10 @@ import type { AgentAdapter } from './adapter';
 import { ClaudeAdapter } from './adapters/claude';
 import { createLogger, type Logger } from './logger';
 import { MemorySecretStore, type SecretStore } from './secrets';
+import { suggestCommitMessage } from './commit-message';
+import { ProjectGit } from './git';
 import { ProjectService } from './project-service';
+import { TerminalManager, type PtyFactory } from './terminal';
 import { SessionManager } from './session-manager';
 import { openStorage } from './storage/db';
 import { Repo } from './storage/repo';
@@ -38,6 +41,8 @@ export interface CoreOptions {
   allowNonLoopback?: boolean;
   /** Dossier des espaces de travail isolés des chats. Défaut : <dataDir>/chats. */
   chatsDir?: string;
+  /** Fabrique de pty injectable (tests) ; défaut : node-pty chargé à la demande. */
+  ptyFactory?: PtyFactory;
 }
 
 export interface CoreHandle {
@@ -90,6 +95,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   );
 
   const projects = new ProjectService(repo, manager);
+  const adapters = options.adapters ?? { claude: new ClaudeAdapter() };
+  const gitOf = (projectId: string) => new ProjectGit(projects.pathOf(projectId));
 
   const http = createServer((_req, res) => {
     res.writeHead(426, { 'content-type': 'text/plain' });
@@ -144,6 +151,18 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const unsubscribeEvents = manager.subscribe((event: AgentEvent) => {
     for (const ws of wss.clients) send(ws, { type: 'event', event });
   });
+
+  const terminals = new TerminalManager(
+    {
+      data: (terminalId, data) => {
+        for (const ws of wss.clients) send(ws, { type: 'terminal.data', terminalId, data });
+      },
+      exit: (terminalId, code) => {
+        for (const ws of wss.clients) send(ws, { type: 'terminal.exit', terminalId, code });
+      },
+    },
+    options.ptyFactory,
+  );
 
   wss.on('connection', (ws) => {
     send(ws, { type: 'ready', protocol: 1 });
@@ -246,6 +265,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           },
         };
       case 'project.remove':
+        await terminals.closeProject(m.projectId);
         await projects.remove(m.projectId);
         return { type: 'reply', id: m.id, command: m.type, data: {} };
       case 'project.files':
@@ -255,8 +275,97 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           command: m.type,
           data: projects.files(m.projectId, m.query, m.limit),
         };
+      case 'git.status':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { status: await gitOf(m.projectId).status() },
+        };
+      case 'git.diff':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { diff: await gitOf(m.projectId).diff(m.path) },
+        };
+      case 'git.stage':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { status: await gitOf(m.projectId).stage(m.paths) },
+        };
+      case 'git.unstage':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { status: await gitOf(m.projectId).unstage(m.paths) },
+        };
+      case 'git.commit':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: await gitOf(m.projectId).commit(m.message),
+        };
+      case 'git.init':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { status: await gitOf(m.projectId).init() },
+        };
+      case 'git.suggestMessage': {
+        const git = gitOf(m.projectId);
+        const diff = await git.stagedDiff(30_000);
+        if (!diff.trim())
+          throw new ProtocolError('git_error', 'Aucune modification indexée à décrire.');
+        // Moteur de la dernière session du projet (sinon Claude) ; session éphémère sans outil.
+        const last = manager
+          .list()
+          .filter((s) => s.projectId === m.projectId && adapters[s.engine])
+          .sort((a, b) => b.updatedAt - a.updatedAt)[0];
+        const adapter = adapters[last?.engine ?? 'claude'];
+        if (!adapter) throw new ProtocolError('adapter_error', 'Moteur indisponible');
+        const message = await suggestCommitMessage(adapter, projects.pathOf(m.projectId), diff);
+        return { type: 'reply', id: m.id, command: m.type, data: { message } };
+      }
+      case 'terminal.open':
+        // Le cwd est imposé par le cœur : le client ne peut ni le choisir ni choisir le shell.
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: {
+            terminal: await terminals.open(
+              m.projectId,
+              projects.pathOf(m.projectId),
+              m.cols,
+              m.rows,
+            ),
+          },
+        };
+      case 'terminal.write':
+        terminals.write(m.terminalId, m.data);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'terminal.resize':
+        terminals.resize(m.terminalId, m.cols, m.rows);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'terminal.close':
+        await terminals.close(m.terminalId);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'terminal.list':
+        projects.pathOf(m.projectId);
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { terminals: terminals.list(m.projectId) },
+        };
       default:
-        // git.*, terminal.* (Phase 5) et mcp.* (Phase 6) : schémas validés, pas encore implémentés.
+        // mcp.* (Phase 6) : schémas validés, pas encore implémentés.
         throw new ProtocolError('not_implemented', `Commande pas encore disponible : ${m.type}`);
     }
   }
@@ -282,6 +391,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       for (const ws of wss.clients) ws.terminate();
       wss.close();
       await new Promise<void>((resolve) => http.close(() => resolve()));
+      await terminals.dispose();
       await manager.shutdown();
       storage.close();
     },

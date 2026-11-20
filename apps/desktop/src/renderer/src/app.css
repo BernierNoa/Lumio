@@ -108,3 +108,93 @@
     opacity: 0.7;
   }
 }
+
+/* Diff (react-diff-view) : variables mappées sur les tokens de l'app. */
+.lumio-diff {
+  --diff-background-color: transparent;
+  --diff-text-color: var(--color-fg);
+  --diff-font-family: var(--font-mono);
+  --diff-selection-background-color: var(--color-line);
+  --diff-selection-text-color: var(--color-fg);
+  --diff-gutter-insert-background-color: color-mix(in srgb, var(--color-ok) 18%, var(--color-bg));
+  --diff-gutter-insert-text-color: var(--color-fg);
+  --diff-gutter-delete-background-color: color-mix(
+    in srgb,
+    var(--color-danger) 18%,
+    var(--color-bg)
+  );
+  --diff-gutter-delete-text-color: var(--color-fg);
+  --diff-gutter-selected-background-color: var(--color-line);
+  --diff-gutter-selected-text-color: var(--color-fg);
+  --diff-code-insert-background-color: color-mix(in srgb, var(--color-ok) 10%, var(--color-bg));
+  --diff-code-insert-text-color: var(--color-fg);
+  --diff-code-delete-background-color: color-mix(in srgb, var(--color-danger) 10%, var(--color-bg));
+  --diff-code-delete-text-color: var(--color-fg);
+  --diff-code-insert-edit-background-color: color-mix(
+    in srgb,
+    var(--color-ok) 30%,
+    var(--color-bg)
+  );
+  --diff-code-insert-edit-text-color: var(--color-fg);
+  --diff-code-delete-edit-background-color: color-mix(
+    in srgb,
+    var(--color-danger) 30%,
+    var(--color-bg)
+  );
+  --diff-code-delete-edit-text-color: var(--color-fg);
+  --diff-code-selected-background-color: var(--color-line);
+  --diff-code-selected-text-color: var(--color-fg);
+  --diff-omit-gutter-line-color: var(--color-code);
+  font-size: 12px;
+}
+.lumio-diff .diff {
+  min-width: 100%;
+  width: max-content;
+  table-layout: auto;
+}
+/* Pas de retour à la ligne : le diff défile horizontalement (indispensable dans un panneau étroit). */
+.lumio-diff .diff-code {
+  white-space: pre;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.lumio-diff .token.comment,
+.lumio-diff .token.prolog,
+.lumio-diff .token.doctype {
+  color: var(--color-fg-2);
+}
+.lumio-diff .token.keyword,
+.lumio-diff .token.atrule,
+.lumio-diff .token.selector,
+.lumio-diff .token.tag {
+  color: var(--color-chat);
+}
+.lumio-diff .token.string,
+.lumio-diff .token.attr-value,
+.lumio-diff .token.char {
+  color: var(--color-ok);
+}
+.lumio-diff .token.number,
+.lumio-diff .token.boolean,
+.lumio-diff .token.constant {
+  color: var(--color-warn);
+}
+.lumio-diff .token.function,
+.lumio-diff .token.class-name,
+.lumio-diff .token.attr-name,
+.lumio-diff .token.property {
+  color: var(--color-code);
+}
+.lumio-diff .token.punctuation,
+.lumio-diff .token.operator {
+  color: var(--color-fg-2);
+}
+
+/* Terminal (xterm) : fond aligné sur l'app. */
+.xterm {
+  height: 100%;
+  padding: 0 4px;
+}
+.xterm .xterm-viewport {
+  background-color: var(--color-bg) !important;
+}

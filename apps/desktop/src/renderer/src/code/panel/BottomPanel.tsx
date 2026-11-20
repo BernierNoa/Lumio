@@ -1,0 +1,195 @@
+import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
+import { useChat, useRuntime } from '../../chat/runtime';
+import { IconChevron } from '../../shell/icons';
+import { PANEL_MIN } from '../panel-logic';
+import { DiffPanel } from './DiffPanel';
+import { TerminalPanel } from './TerminalPanel';
+
+const tabClass = (on: boolean) =>
+  `h-7 rounded-md px-3 text-sm transition ${on ? 'bg-panel-3 text-accent' : 'text-fg-2 hover:text-fg'}`;
+
+/** Panneau du bas de l'onglet Code : Diff / Terminal / Aperçu (placeholder), redimensionnable, Ctrl+J pour le masquer. */
+export function BottomPanel({ projectId }: { projectId: string | null }) {
+  const { panel } = useRuntime();
+  const { open, height, tab, viewMode } = useChat((s) => s.panel);
+  const count = useChat((s) => (projectId ? s.git[projectId]?.status?.files.length : undefined));
+  const loading = useChat((s) => (projectId ? Boolean(s.git[projectId]?.loading) : false));
+  const state = useChat((s) => (projectId ? s.git[projectId]?.status?.state : undefined));
+
+  // Statut chargé dès qu'un projet est affiché (badge de l'onglet Diff) ; terminaux restaurés au rechargement.
+  useEffect(() => {
+    if (!projectId) return;
+    void panel.ensureLoaded(projectId);
+    void panel.loadTerminals(projectId);
+  }, [panel, projectId]);
+
+  // Ctrl+J masque / affiche le panneau (aussi depuis le terminal : xterm laisse remonter cet événement).
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        panel.toggle();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [panel]);
+
+  const drag = useRef<{ y: number; h: number } | null>(null);
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    drag.current = { y: e.clientY, h: height };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    if (drag.current) panel.resize(drag.current.h + (drag.current.y - e.clientY));
+  };
+  const onPointerUp = () => {
+    drag.current = null;
+  };
+  const onHandleKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'ArrowUp') panel.resize(height + 24);
+    else if (e.key === 'ArrowDown') panel.resize(height - 24);
+    else return;
+    e.preventDefault();
+  };
+
+  if (!open) {
+    return (
+      <div className="flex h-8 shrink-0 items-center gap-3 border-t border-line bg-panel px-3 text-xs text-fg-2">
+        <button
+          type="button"
+          data-testid="panel-show"
+          className="flex items-center gap-1 hover:text-fg"
+          onClick={() => panel.toggle()}
+          title="Afficher le panneau (Ctrl+J)"
+        >
+          <IconChevron />
+          Diff · Terminal
+        </button>
+        {count ? <span className="font-mono">{count} modif.</span> : null}
+      </div>
+    );
+  }
+
+  return (
+    <section
+      aria-label="Panneau Diff et Terminal"
+      data-testid="bottom-panel"
+      className="flex shrink-0 flex-col border-t border-line bg-panel"
+      style={{ height }}
+    >
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Redimensionner le panneau"
+        aria-valuemin={PANEL_MIN}
+        aria-valuenow={height}
+        tabIndex={0}
+        data-testid="panel-resize"
+        className="-mt-1 h-2 shrink-0 cursor-row-resize hover:bg-accent/30 focus-visible:bg-accent/40"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onKeyDown={onHandleKey}
+      />
+      <div className="flex shrink-0 items-center gap-2 px-3 pb-1">
+        <div role="tablist" aria-label="Panneau" className="flex gap-1">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'diff'}
+            data-testid="tab-diff"
+            className={tabClass(tab === 'diff')}
+            onClick={() => panel.show('diff')}
+          >
+            Diff
+            {count ? (
+              <span className="ml-1.5 font-mono text-xs" data-testid="diff-count">
+                {count}
+              </span>
+            ) : null}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'terminal'}
+            data-testid="tab-terminal"
+            className={tabClass(tab === 'terminal')}
+            onClick={() => panel.show('terminal')}
+          >
+            Terminal
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={false}
+            disabled
+            title="Bientôt"
+            className="h-7 cursor-not-allowed rounded-md px-3 text-sm text-fg-2 opacity-40"
+          >
+            Aperçu
+          </button>
+        </div>
+        <div className="ml-auto flex items-center gap-2 text-xs">
+          {tab === 'diff' && projectId && state === 'repo' && (
+            <>
+              <div
+                role="group"
+                aria-label="Vue du diff"
+                className="flex overflow-hidden rounded border border-line"
+              >
+                {(['unified', 'split'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    data-testid={`view-${m}`}
+                    aria-pressed={viewMode === m}
+                    className={`px-2 py-1 ${viewMode === m ? 'bg-panel-3 text-accent' : 'text-fg-2 hover:text-fg'}`}
+                    onClick={() => panel.setViewMode(m)}
+                  >
+                    {m === 'unified' ? 'Unifié' : 'Côte à côte'}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                data-testid="diff-refresh"
+                disabled={loading}
+                className="rounded border border-line px-2 py-1 text-fg-2 hover:text-fg disabled:opacity-40"
+                onClick={() => void panel.refresh(projectId)}
+              >
+                {loading ? 'Actualisation…' : 'Actualiser'}
+              </button>
+            </>
+          )}
+          <button
+            type="button"
+            aria-label="Masquer le panneau"
+            data-testid="panel-hide"
+            title="Masquer (Ctrl+J)"
+            className="rounded px-2 py-1 text-fg-2 hover:text-fg"
+            onClick={() => panel.toggle()}
+          >
+            ×
+          </button>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 border-t border-line">
+        {!projectId ? (
+          <p className="p-6 text-sm text-fg-2">
+            Choisis une session d’un projet pour voir son diff et ouvrir un terminal.
+          </p>
+        ) : (
+          <>
+            <div className="h-full" hidden={tab !== 'diff'}>
+              <DiffPanel projectId={projectId} />
+            </div>
+            <div className="h-full" hidden={tab !== 'terminal'}>
+              <TerminalPanel projectId={projectId} visible={tab === 'terminal'} />
+            </div>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}

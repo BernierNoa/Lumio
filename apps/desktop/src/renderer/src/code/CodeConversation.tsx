@@ -55,7 +55,7 @@ export function CodeConversation() {
 
   if (!session) {
     return (
-      <main className="flex min-w-0 flex-1 flex-col bg-bg" aria-label="Session de code">
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg" aria-label="Session de code">
         <StatusBanners />
         <EmptyState
           icon={<IconCode />}
@@ -70,7 +70,7 @@ export function CodeConversation() {
   const archived = session.archivedAt !== null;
 
   return (
-    <main className="flex min-w-0 flex-1 flex-col bg-bg" aria-label="Session de code">
+    <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg" aria-label="Session de code">
       <StatusBanners />
       <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4">
         <h1 className="min-w-0 flex-1 truncate text-sm font-medium" data-testid="code-title">

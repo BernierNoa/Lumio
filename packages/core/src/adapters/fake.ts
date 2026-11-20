@@ -16,6 +16,11 @@ export interface FakeAdapterOptions {
   fixture: string | readonly Record<string, unknown>[];
   /** Délai entre deux lignes (ms), fixe ou calculé. Défaut : 0. */
   delayMs?: number | ((index: number, line: Record<string, unknown>) => number);
+  /**
+   * Scénarios supplémentaires choisis par une balise `[nom]` dans le message (ex. « [perm] modifie a.txt »).
+   * Sans balise connue, la fixture principale est rejouée.
+   */
+  routes?: Record<string, string>;
 }
 
 export function loadFixture(path: string): Record<string, unknown>[] {
@@ -48,7 +53,13 @@ export class FakeAdapter implements AgentAdapter {
       typeof this.options.fixture === 'string'
         ? loadFixture(this.options.fixture)
         : [...this.options.fixture];
-    return new FakeSession(lines, this.options.delayMs ?? 0, start, sink);
+    return new FakeSession(
+      lines,
+      this.options.routes ?? {},
+      this.options.delayMs ?? 0,
+      start,
+      sink,
+    );
   }
 }
 
@@ -63,11 +74,15 @@ class FakeSession implements AdapterSession {
   >();
   private permissionCounter = 0;
   private turns = 0;
+  /** Outils « toujours autorisés » pour cette session (jamais global). */
+  private readonly alwaysAllowed = new Set<string>();
+  private readonly toolByRequest = new Map<string, string>();
   /** Rend les identifiants uniques aussi après une reprise (nouvelle instance de session). */
   private readonly salt = randomUUID().slice(0, 8);
 
   constructor(
-    private readonly lines: Record<string, unknown>[],
+    private readonly defaultLines: Record<string, unknown>[],
+    private readonly routes: Record<string, string>,
     private readonly delayMs: NonNullable<FakeAdapterOptions['delayMs']>,
     start: AdapterStartOptions,
     private readonly sink: AdapterSink,
@@ -113,7 +128,10 @@ class FakeSession implements AdapterSession {
         ),
       );
 
-    for (const [index, line] of this.lines.entries()) {
+    const tag = /\[(\w+)\]/.exec(prompt)?.[1];
+    const routed = tag ? this.routes[tag] : undefined;
+    const lines = routed ? loadFixture(routed) : this.defaultLines;
+    for (const [index, line] of lines.entries()) {
       if (this.aborted) break;
       const when = line['$when'];
       if (when !== undefined && when !== last) continue;
@@ -129,11 +147,20 @@ class FakeSession implements AdapterSession {
       } else if (directive === 'permission') {
         const tool = String(line['tool'] ?? 'Write');
         const input = (line['input'] ?? {}) as Record<string, unknown>;
+        if (this.alwaysAllowed.has(tool)) {
+          last = 'allow'; // « toujours autoriser » accordé plus tôt dans cette session pour cet outil
+          continue;
+        }
+        if (this.mode === 'plan' && tool !== 'ExitPlanMode') {
+          last = 'deny'; // le mode plan bloque les outils qui modifient quoi que ce soit
+          continue;
+        }
         if (this.mode === 'acceptEdits' && EDIT_TOOLS.has(tool)) {
           last = 'allow'; // comportement réel : acceptEdits n'appelle pas canUseTool pour les éditions
           continue;
         }
         const requestId = `fake-perm-${++this.permissionCounter}`;
+        this.toolByRequest.set(requestId, tool);
         this.sink.emit({
           type: 'permission.request',
           requestId,
@@ -144,6 +171,7 @@ class FakeSession implements AdapterSession {
         const answer = await new Promise<{ decision: PermissionDecision; message?: string }>(
           (resolve) => this.pending.set(requestId, resolve),
         );
+        if (answer.decision === 'allowAlways') this.alwaysAllowed.add(tool);
         last = answer.decision === 'deny' ? 'deny' : 'allow';
       } else {
         emit(mapper.map(substitute(line, prompt)));

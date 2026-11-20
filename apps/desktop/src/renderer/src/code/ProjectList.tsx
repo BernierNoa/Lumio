@@ -1,0 +1,396 @@
+import { Button, Input } from '@lumio/ui';
+import type { ProjectInfo, SessionInfo } from '@lumio/protocol';
+import { useMemo, useState } from 'react';
+import { useChat, useRuntime } from '../chat/runtime';
+import { ConfirmDialog } from '../shell/ConfirmDialog';
+import {
+  IconArchive,
+  IconBranch,
+  IconChevron,
+  IconFolder,
+  IconPencil,
+  IconPlus,
+  IconSettings,
+  IconTrash,
+} from '../shell/icons';
+import { INDICATOR_LABEL, indicatorOf, type SessionIndicator } from './attention';
+
+const DOT: Record<SessionIndicator, string> = {
+  running: 'thinking-dot bg-accent',
+  waiting: 'bg-warn shadow-[0_0_8px_var(--color-warn)]',
+  done: 'bg-fg-2',
+  error: 'bg-danger',
+  idle: 'border border-fg-2',
+};
+
+function SessionRow({
+  session,
+  selected,
+  attention,
+}: {
+  session: SessionInfo;
+  selected: boolean;
+  attention: boolean;
+}) {
+  const { controller } = useRuntime();
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(session.title);
+  const [confirming, setConfirming] = useState(false);
+  const indicator = indicatorOf(session);
+  const archived = session.archivedAt !== null;
+  const busy = indicator === 'running' || indicator === 'waiting';
+
+  function commit() {
+    setEditing(false);
+    if (draft.trim() && draft.trim() !== session.title) void controller.rename(session.id, draft);
+  }
+
+  return (
+    <li className="group/row relative">
+      {editing ? (
+        <div className="px-2 py-1">
+          <Input
+            autoFocus
+            value={draft}
+            aria-label="Nouveau titre"
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commit();
+              if (e.key === 'Escape') {
+                setDraft(session.title);
+                setEditing(false);
+              }
+            }}
+          />
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => void controller.selectCode(session.id)}
+          aria-current={selected ? 'true' : undefined}
+          data-testid="code-session"
+          data-indicator={indicator}
+          data-attention={attention || undefined}
+          className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-left transition ${
+            selected ? 'bg-panel-3 shadow-[inset_2px_0_0_var(--accent)]' : 'hover:bg-panel-3'
+          } ${archived ? 'opacity-60' : ''}`}
+        >
+          <span
+            role="status"
+            aria-label={INDICATOR_LABEL[indicator]}
+            title={INDICATOR_LABEL[indicator]}
+            className={`size-2 shrink-0 rounded-full ${DOT[indicator]}`}
+          />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm text-fg">{session.title}</span>
+            <span className="block truncate text-[11px] text-fg-2">
+              {attention ? 'Attend ta réponse' : INDICATOR_LABEL[indicator]}
+            </span>
+          </span>
+          {attention && (
+            <span className="size-2 shrink-0 rounded-full bg-warn" aria-label="À valider" />
+          )}
+        </button>
+      )}
+      {!editing && (
+        <div className="absolute top-1 right-1 hidden gap-0.5 rounded-md bg-panel-3 group-focus-within/row:flex group-hover/row:flex">
+          <button
+            type="button"
+            aria-label={`Renommer « ${session.title} »`}
+            onClick={() => {
+              setDraft(session.title);
+              setEditing(true);
+            }}
+            className="rounded-md p-1.5 text-fg-2 hover:text-fg"
+          >
+            <IconPencil />
+          </button>
+          <button
+            type="button"
+            aria-label={
+              archived ? `Désarchiver « ${session.title} »` : `Archiver « ${session.title} »`
+            }
+            disabled={busy}
+            onClick={() => void controller.archive(session.id, !archived)}
+            className="rounded-md p-1.5 text-fg-2 hover:text-fg disabled:opacity-40"
+          >
+            <IconArchive />
+          </button>
+          <button
+            type="button"
+            aria-label={`Supprimer « ${session.title} »`}
+            onClick={() => setConfirming(true)}
+            className="rounded-md p-1.5 text-fg-2 hover:text-danger"
+          >
+            <IconTrash />
+          </button>
+        </div>
+      )}
+      {confirming && (
+        <ConfirmDialog
+          title="Supprimer cette session ?"
+          text={`« ${session.title} » et tout son historique seront supprimés définitivement. Les fichiers du projet ne sont pas touchés.`}
+          confirmLabel="Supprimer"
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            void controller.remove(session.id);
+          }}
+        />
+      )}
+    </li>
+  );
+}
+
+/** Réglages d'un projet : réglages Claude Code de l'utilisateur (désactivés par défaut) et suppression. */
+function ProjectSettings({ project, onClose }: { project: ProjectInfo; onClose: () => void }) {
+  const { controller } = useRuntime();
+  const [confirming, setConfirming] = useState(false);
+  return (
+    <div
+      className="fixed inset-0 z-40 flex items-center justify-center bg-bg/80 p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Réglages du projet ${project.name}`}
+        className="w-full max-w-md rounded-xl border border-line bg-panel p-5 shadow-halo"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.key === 'Escape' && onClose()}
+      >
+        <h2 className="text-base font-semibold">{project.name}</h2>
+        <p className="mt-1 font-mono text-xs break-all text-fg-2" data-testid="project-path">
+          {project.path}
+        </p>
+        <label className="mt-5 flex cursor-pointer items-start gap-3">
+          <input
+            type="checkbox"
+            checked={project.useClaudeSettings}
+            onChange={(e) =>
+              void controller.updateProject(project.id, { useClaudeSettings: e.target.checked })
+            }
+            data-testid="use-claude-settings"
+            className="mt-1 size-4 accent-[var(--accent)]"
+          />
+          <span>
+            <span className="block text-sm font-medium">Utiliser mes réglages Claude Code</span>
+            <span className="mt-1 block text-xs leading-relaxed text-fg-2">
+              Charge ton <code className="font-mono">CLAUDE.md</code>, tes skills, hooks et plugins.
+            </span>
+          </span>
+        </label>
+        <p
+          role="note"
+          className="mt-3 rounded-lg border border-warn/50 bg-warn/10 p-3 text-xs leading-relaxed text-warn"
+          data-testid="settings-warning"
+        >
+          Attention : démarrage nettement plus lent (≈ 42 s avant la première réponse au lieu de ≈ 5
+          s mesurés en Phase 0) et plus de quota consommé. S’applique aux prochaines sessions
+          démarrées.
+        </p>
+        <div className="mt-5 flex items-center justify-between">
+          <Button
+            variant="ghost"
+            className="border-danger/60 text-danger"
+            onClick={() => setConfirming(true)}
+          >
+            Retirer le projet
+          </Button>
+          <Button onClick={onClose}>Fermer</Button>
+        </div>
+        {confirming && (
+          <ConfirmDialog
+            title="Retirer ce projet ?"
+            text={`Le projet « ${project.name} » et ses sessions seront supprimés de Lumio. Les fichiers du dossier ne sont jamais touchés.`}
+            confirmLabel="Retirer"
+            onCancel={() => setConfirming(false)}
+            onConfirm={() => {
+              setConfirming(false);
+              onClose();
+              void controller.removeProject(project.id);
+            }}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+function ProjectBlock({ project, sessions }: { project: ProjectInfo; sessions: SessionInfo[] }) {
+  const { controller } = useRuntime();
+  const selectedCodeId = useChat((s) => s.selectedCodeId);
+  const attention = useChat((s) => s.attention);
+  const [open, setOpen] = useState(true);
+  const [showArchived, setShowArchived] = useState(false);
+  const [settings, setSettings] = useState(false);
+  const live = sessions.filter((s) => s.archivedAt === null);
+  const archived = sessions.filter((s) => s.archivedAt !== null);
+  const waiting = live.filter((s) => s.status === 'waiting').length;
+  const link = useChat((s) => s.link);
+
+  return (
+    <section aria-label={`Projet ${project.name}`} data-testid="project" className="mb-1">
+      <div className="group/proj flex items-center gap-1 px-2 py-1">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-panel-3"
+        >
+          <span className={`text-fg-2 transition ${open ? 'rotate-90' : ''}`}>
+            <IconChevron />
+          </span>
+          <span className="text-accent">
+            <IconFolder />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-sm font-medium">{project.name}</span>
+            <span className="flex items-center gap-1.5 text-[11px] text-fg-2">
+              {!project.available ? (
+                <span className="text-danger">dossier introuvable</span>
+              ) : (
+                <>
+                  <span className="rounded border border-line px-1">Local</span>
+                  {project.isGit && (
+                    <span className="flex items-center gap-1 truncate" data-testid="project-branch">
+                      <IconBranch />
+                      {project.branch ?? 'détaché'}
+                    </span>
+                  )}
+                </>
+              )}
+            </span>
+          </span>
+          {waiting > 0 && (
+            <span className="rounded-full bg-warn px-1.5 text-[10px] font-semibold text-ink">
+              {waiting}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          aria-label={`Nouvelle session dans ${project.name}`}
+          data-testid="new-session"
+          disabled={!project.available || link !== 'open'}
+          onClick={() => void controller.newCodeSession(project.id)}
+          className="rounded-md p-1.5 text-fg-2 hover:bg-panel-3 hover:text-accent disabled:opacity-40"
+        >
+          <IconPlus />
+        </button>
+        <button
+          type="button"
+          aria-label={`Réglages du projet ${project.name}`}
+          onClick={() => setSettings(true)}
+          className="rounded-md p-1.5 text-fg-2 hover:bg-panel-3 hover:text-fg"
+        >
+          <IconSettings />
+        </button>
+      </div>
+      {open && (
+        <div className="pl-3">
+          {live.length === 0 && archived.length === 0 ? (
+            <p className="px-4 py-2 text-xs text-fg-2">
+              Aucune session. Clique sur + pour en créer une.
+            </p>
+          ) : (
+            <ul className="px-1">
+              {live.map((s) => (
+                <SessionRow
+                  key={s.id}
+                  session={s}
+                  selected={s.id === selectedCodeId}
+                  attention={Boolean(attention[s.id])}
+                />
+              ))}
+            </ul>
+          )}
+          {archived.length > 0 && (
+            <>
+              <button
+                type="button"
+                onClick={() => setShowArchived((v) => !v)}
+                aria-expanded={showArchived}
+                className="px-4 py-1 text-[11px] text-fg-2 hover:text-fg"
+              >
+                {showArchived ? 'Masquer' : 'Afficher'} les archivées ({archived.length})
+              </button>
+              {showArchived && (
+                <ul className="px-1">
+                  {archived.map((s) => (
+                    <SessionRow
+                      key={s.id}
+                      session={s}
+                      selected={s.id === selectedCodeId}
+                      attention={false}
+                    />
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </div>
+      )}
+      {settings && <ProjectSettings project={project} onClose={() => setSettings(false)} />}
+    </section>
+  );
+}
+
+export function ProjectList() {
+  const { controller } = useRuntime();
+  const projects = useChat((s) => s.projects);
+  const sessions = useChat((s) => s.sessions);
+  const listLoaded = useChat((s) => s.listLoaded);
+  const link = useChat((s) => s.link);
+  const list = useMemo(
+    () => Object.values(projects).sort((a, b) => a.createdAt - b.createdAt),
+    [projects],
+  );
+  const byProject = useMemo(() => {
+    const m = new Map<string, SessionInfo[]>();
+    for (const s of Object.values(sessions)) {
+      if (s.kind !== 'code' || !s.projectId) continue;
+      m.set(s.projectId, [...(m.get(s.projectId) ?? []), s]);
+    }
+    for (const arr of m.values()) arr.sort((a, b) => b.updatedAt - a.updatedAt);
+    return m;
+  }, [sessions]);
+
+  return (
+    <section
+      aria-label="Projets et sessions"
+      className="flex w-[300px] shrink-0 flex-col border-r border-line bg-panel"
+    >
+      <div className="flex items-center justify-between gap-2 p-3">
+        <h2 className="text-sm font-medium">Projets</h2>
+        <Button
+          onClick={() => void controller.addProject()}
+          data-testid="add-project"
+          disabled={link !== 'open'}
+        >
+          <IconPlus />
+          Ajouter
+        </Button>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto pb-3">
+        {!listLoaded ? (
+          <div className="space-y-2 px-3 py-2" aria-busy="true" aria-label="Chargement des projets">
+            {[0, 1, 2].map((i) => (
+              <div key={i} className="h-10 animate-pulse rounded-lg bg-panel-3" />
+            ))}
+          </div>
+        ) : list.length === 0 ? (
+          <div className="px-5 py-8 text-center text-sm text-fg-2" data-testid="projects-empty">
+            <p>Aucun projet.</p>
+            <p className="mt-1">Ajoute un dossier pour lancer des sessions de code dessus.</p>
+          </div>
+        ) : (
+          list.map((p) => (
+            <ProjectBlock key={p.id} project={p} sessions={byProject.get(p.id) ?? []} />
+          ))
+        )}
+      </div>
+    </section>
+  );
+}

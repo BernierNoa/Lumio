@@ -31,7 +31,12 @@ export const clientCommands = [
     model: z.string().optional(),
     permissionMode: PermissionMode.default('default'),
   }),
-  cmd('session.send', { ...sessionId, text: z.string().min(1) }),
+  cmd('session.send', {
+    ...sessionId,
+    text: z.string().min(1),
+    /** Fichiers du projet (chemins relatifs) joints via `@` ; validés par le core. */
+    attachments: z.array(z.string().min(1)).max(20).optional(),
+  }),
   cmd('session.interrupt', sessionId),
   cmd('session.setMode', { ...sessionId, mode: PermissionMode }),
   cmd('session.setModel', { ...sessionId, model: z.string().min(1) }),
@@ -48,6 +53,23 @@ export const clientCommands = [
   /** Ajouts Phase 2 (cycle de vie, voir docs) : reprise explicite et fermeture de l'adaptateur. */
   cmd('session.resume', sessionId),
   cmd('session.close', sessionId),
+  cmd('session.archive', sessionId),
+  cmd('session.unarchive', sessionId),
+  cmd('project.add', { path: z.string().min(1), name: z.string().min(1).optional() }),
+  cmd('project.list', {}),
+  cmd('project.update', {
+    projectId: Id,
+    name: z.string().min(1).optional(),
+    useClaudeSettings: z.boolean().optional(),
+  }),
+  /** Supprime le projet ET ses sessions (les fichiers du dossier ne sont jamais touchés). */
+  cmd('project.remove', { projectId: Id }),
+  /** Auto-complétion des chemins pour `@` : fichiers du projet filtrés par `query`. */
+  cmd('project.files', {
+    projectId: Id,
+    query: z.string().max(200).default(''),
+    limit: z.number().int().min(1).max(100).default(30),
+  }),
   cmd('git.diff', { ...sessionId, path: z.string().optional() }),
   cmd('git.commit', { ...sessionId, message: z.string().min(1) }),
   cmd('terminal.open', {

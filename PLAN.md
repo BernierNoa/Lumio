@@ -141,7 +141,7 @@ Critères : créer, reprendre après redémarrage de l'app, et supprimer un chat
 
 Notes Phase 3 : le core tourne dans un `utilityProcess` supervisé par le main (même port et même jeton après redémarrage) ; `pnpm dev` compile le core puis lance l'app ; `pnpm dev:fake` (moteur fake, sans quota) ; `pnpm e2e` (Playwright + Electron, fake) ; `better-sqlite3` ≥ 12 est en Node-API avec binaires précompilés : il se charge tel quel dans Electron (`pnpm rebuild:electron` le vérifie et ne recompile qu'en repli) ; chat = dossier isolé `<données>/core/chats/<id>` + aucun outil intégré (`tools: []`) ; titre auto = début du 1er message ; modèles : Sonnet 5.5 (défaut), Opus 5.5, Haiku 5.5.
 
-### Phase 4 — Onglet Code (cœur)
+### Phase 4 — Onglet Code (cœur) — ✅ fait (e2e fake + session réelle validés sous Linux le 2026-11-20 ; à valider sous Windows : sélecteur de dossier, chemins `C:\`, notifications système)
 
 - « Nouvelle session » : choix du dossier, détection git, branche courante, environnement « Local ».
 - Liste des sessions avec statut (en cours / attend ta validation / terminée) et notification système quand une session attend.
@@ -150,6 +150,8 @@ Notes Phase 3 : le core tourne dans un `utilityProcess` supervisé par le main (
 - Modes `default` / `acceptEdits` / `plan` avec ⇧Tab, interruption avec Échap, reprise d'une session après redémarrage (`resume`).
 
 Critères : sur un vrai repo, demander une modification, valider une permission, interrompre, reprendre le lendemain.
+
+Notes Phase 4 : projets (`project.add/list/update/remove/files`) et archivage (`session.archive/unarchive`) ajoutés au protocole ; chemins de projet validés **uniquement par le core** (absolu, `realpath`, pas de racine de disque, dédoublonnage insensible à la casse sous Windows) ; le cwd d'une session de code est le dossier du projet ; « Toujours autoriser » est assaini côté core (règle de CET outil, destination `session`, jamais `localSettings`) ; les mentions `@` sont validées par le core (Claude Code les lit sans permission) ; plan `ExitPlanMode` approuvé → retour au mode `default` ; réglages Claude Code de l'utilisateur désactivés par défaut, par projet ; faux moteur : balises `[tool] [perm] [bash] [plan] [todo] [edit] [slow]` dans le message ; la sélection de dossier et les notifications passent par deux IPC étroits du preload (aucun IPC métier).
 
 ### Phase 5 — Panneaux Diff, Terminal, Commit
 

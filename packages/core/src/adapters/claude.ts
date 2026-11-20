@@ -11,6 +11,7 @@ import type { Engine, PermissionDecision, PermissionMode } from '@lumio/protocol
 import { randomUUID } from 'node:crypto';
 import type { AdapterSession, AdapterSink, AdapterStartOptions, AgentAdapter } from '../adapter';
 import { SdkEventMapper, engineSessionIdOf } from './claude-mapper';
+import { sanitizeSuggestions } from './permissions';
 import { createInputChannel } from './stream-input';
 
 export interface ClaudeAdapterOptions {
@@ -43,6 +44,7 @@ export class ClaudeAdapter implements AgentAdapter {
 }
 
 interface PendingPermission {
+  tool: string;
   input: Record<string, unknown>;
   suggestions: PermissionUpdate[];
   resolve: (r: PermissionResult) => void;
@@ -71,7 +73,7 @@ class ClaudeSession implements AdapterSession {
       new Promise<PermissionResult>((resolve) => {
         const requestId = randomUUID();
         const suggestions = o.suggestions ?? [];
-        this.pending.set(requestId, { input, suggestions, resolve });
+        this.pending.set(requestId, { tool, input, suggestions, resolve });
         o.signal.addEventListener(
           'abort',
           () => this.settle(requestId, { behavior: 'deny', message: 'Annulé', interrupt: true }),
@@ -85,7 +87,9 @@ class ClaudeSession implements AdapterSession {
       env,
       // Toujours explicites (docs/spikes.md §1-2) : sinon le défaut du CLI peut être `auto`.
       permissionMode: start.permissionMode,
-      settingSources: opts.settingSources ?? [],
+      // Par projet : réglages de l'utilisateur seulement si demandé (démarrage nettement plus lent).
+      settingSources:
+        opts.settingSources ?? (start.useClaudeSettings ? ['user', 'project', 'local'] : []),
       includePartialMessages: true,
       abortController: this.abort,
       canUseTool,
@@ -153,9 +157,9 @@ class ClaudeSession implements AdapterSession {
       this.settle(requestId, {
         behavior: 'allow',
         updatedInput: p.input,
-        // « Toujours autoriser » = renvoyer les suggestions du SDK (docs/spikes.md §3).
-        ...(decision === 'allowAlways' && p.suggestions.length
-          ? { updatedPermissions: p.suggestions }
+        // « Toujours autoriser » : limité à cette session et à cet outil (jamais global).
+        ...(decision === 'allowAlways'
+          ? { updatedPermissions: sanitizeSuggestions(p.tool, p.suggestions) }
           : {}),
       });
     }

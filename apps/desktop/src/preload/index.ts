@@ -6,6 +6,17 @@ import type { CoreConnection, CoreStatus } from '@lumio/protocol';
 contextBridge.exposeInMainWorld('lumio', {
   platform: process.platform,
   electron: process.versions.electron,
+  /** Sélecteur de dossier natif : renvoie le chemin choisi (validé ensuite par le core) ou null. */
+  pickFolder: (): Promise<string | null> => ipcRenderer.invoke('lumio:pick-folder'),
+  notify: (title: string, body: string, sessionId: string): void =>
+    ipcRenderer.send('lumio:notify', { title, body, sessionId }),
+  onNotificationClick: (cb: (sessionId: string) => void): (() => void) => {
+    const handler = (_e: unknown, sessionId: string) => cb(sessionId);
+    ipcRenderer.on('lumio:notification-click', handler);
+    return () => {
+      ipcRenderer.removeListener('lumio:notification-click', handler);
+    };
+  },
   core: {
     connection: (): Promise<{ connection: CoreConnection; status: CoreStatus }> =>
       ipcRenderer.invoke('lumio:core-connection'),

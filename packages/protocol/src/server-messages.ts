@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { type AgentEvent, AgentEventSchema } from './events';
-import { Id, SessionInfo } from './common';
+import { Id, ProjectInfo, SessionInfo } from './common';
 
 /** Codes d'erreur typés : un message invalide n'est jamais ignoré en silence. */
 export const ErrorCode = z.enum([
@@ -13,6 +13,9 @@ export const ErrorCode = z.enum([
   'session_not_running',
   'not_implemented',
   'adapter_error',
+  'invalid_path',
+  'invalid_attachment',
+  'unknown_project',
   'internal_error',
 ]);
 export type ErrorCode = z.infer<typeof ErrorCode>;
@@ -42,6 +45,13 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('session.delete', Ok),
   reply('session.resume', Ok),
   reply('session.close', Ok),
+  reply('session.archive', Ok),
+  reply('session.unarchive', Ok),
+  reply('project.add', z.object({ project: ProjectInfo })),
+  reply('project.list', z.object({ projects: z.array(ProjectInfo) })),
+  reply('project.update', z.object({ project: ProjectInfo })),
+  reply('project.remove', Ok),
+  reply('project.files', z.object({ files: z.array(z.string()), truncated: z.boolean() })),
 ]);
 
 export const ServerMessageSchema = z.union([
@@ -53,6 +63,8 @@ export const ServerMessageSchema = z.union([
   /** Synchronisation de la liste : une session créée, renommée, changée de statut… */
   z.object({ type: z.literal('session.updated'), session: SessionInfo }),
   z.object({ type: z.literal('session.removed'), sessionId: Id }),
+  z.object({ type: z.literal('project.updated'), project: ProjectInfo }),
+  z.object({ type: z.literal('project.removed'), projectId: Id }),
 ]);
 export type ServerMessage =
   | { type: 'event'; event: AgentEvent }
@@ -60,4 +72,6 @@ export type ServerMessage =
   | { type: 'error'; id?: string; error: WireError }
   | { type: 'ready'; protocol: 1 }
   | { type: 'session.updated'; session: z.infer<typeof SessionInfo> }
-  | { type: 'session.removed'; sessionId: string };
+  | { type: 'session.removed'; sessionId: string }
+  | { type: 'project.updated'; project: z.infer<typeof ProjectInfo> }
+  | { type: 'project.removed'; projectId: string };

@@ -1,0 +1,20 @@
+{"type": "system", "subtype": "init", "session_id": "fake-code"}
+{"type": "stream_event", "event": {"type": "message_start", "message": {"id": "m1"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Je lance "}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "les tests"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "."}}, "parent_tool_use_id": null}
+{"type": "assistant", "message": {"id": "m1", "content": [{"type": "text", "text": "Je lance les tests."}]}}
+{"type": "assistant", "message": {"id": "m1b", "content": [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "npm test", "description": "Lancer les tests"}}]}}
+{"$fake": "permission", "tool": "Bash", "input": {"command": "npm test", "description": "Lancer les tests"}, "suggestions": [{"type": "addRules", "rules": [{"toolName": "Bash", "ruleContent": "npm test:*"}], "behavior": "allow", "destination": "session"}]}
+{"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "PASS  3 tests passed"}]}, "$when": "allow"}
+{"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "Refusé par l'utilisateur", "is_error": true}]}, "$when": "deny"}
+{"type": "stream_event", "event": {"type": "message_start", "message": {"id": "m2"}}, "parent_tool_use_id": null, "$when": "allow"}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Les tests"}}, "parent_tool_use_id": null, "$when": "allow"}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " passent."}}, "parent_tool_use_id": null, "$when": "allow"}
+{"type": "assistant", "message": {"id": "m2", "content": [{"type": "text", "text": "Les tests passent."}]}, "$when": "allow"}
+{"type": "stream_event", "event": {"type": "message_start", "message": {"id": "m2"}}, "parent_tool_use_id": null, "$when": "deny"}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Je n'ai r"}}, "parent_tool_use_id": null, "$when": "deny"}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ien lancé"}}, "parent_tool_use_id": null, "$when": "deny"}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "."}}, "parent_tool_use_id": null, "$when": "deny"}
+{"type": "assistant", "message": {"id": "m2", "content": [{"type": "text", "text": "Je n'ai rien lancé."}]}, "$when": "deny"}
+{"type": "result", "subtype": "success", "is_error": false, "duration_ms": 800, "total_cost_usd": 0, "usage": {"input_tokens": 50, "output_tokens": 20}}

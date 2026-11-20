@@ -9,7 +9,7 @@ import { Markdown } from './Markdown';
 import { useChat, useRuntime } from './runtime';
 import { buildTranscript, isThinking, type TranscriptItem } from './transcript';
 
-function Thinking() {
+export function Thinking() {
   return (
     <div
       role="status"
@@ -31,7 +31,11 @@ function Thinking() {
   );
 }
 
-function Message({ item }: { item: Extract<TranscriptItem, { kind: 'user' | 'assistant' }> }) {
+export function Message({
+  item,
+}: {
+  item: Extract<TranscriptItem, { kind: 'user' | 'assistant' }>;
+}) {
   if (item.kind === 'user') {
     return (
       <div className="flex justify-end" data-testid="msg-user">
@@ -57,7 +61,7 @@ function Message({ item }: { item: Extract<TranscriptItem, { kind: 'user' | 'ass
   );
 }
 
-function Skeleton() {
+export function Skeleton() {
   return (
     <div
       className="mx-auto max-w-3xl animate-pulse space-y-4 p-6"

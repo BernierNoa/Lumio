@@ -82,6 +82,7 @@ const session = (id: string, over: Partial<SessionInfo>): SessionInfo => ({
   branch: null,
   engineSessionId: null,
   preview: null,
+  archivedAt: null,
   status: 'idle',
   createdAt: 0,
   updatedAt: 0,

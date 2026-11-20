@@ -158,6 +158,8 @@ export class CoreClient {
     try {
       const list = await this.request({ type: 'session.list' });
       if (list.command === 'session.list') store.actions.setSessions(list.data.sessions);
+      const projects = await this.request({ type: 'project.list' });
+      if (projects.command === 'project.list') store.actions.setProjects(projects.data.projects);
       const s = store.getState();
       for (const id of Object.keys(s.loaded)) await this.loadHistory(id);
     } catch {

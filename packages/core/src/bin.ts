@@ -5,7 +5,14 @@
  * Il n'est JAMAIS affiché ni logué.
  */
 import { randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -48,6 +55,21 @@ if (!token) {
   }
 }
 
+/** Scénarios « code » du faux moteur : fake-code-<balise>.jsonl, choisis par [balise] dans le message. */
+function fakeRoutes(): Record<string, string> {
+  const dir =
+    process.env['LUMIO_FAKE_FIXTURES_DIR'] ??
+    fileURLToPath(new URL('../test/fixtures', import.meta.url));
+  const routes: Record<string, string> = {};
+  if (existsSync(dir)) {
+    for (const f of readdirSync(dir)) {
+      const m = /^fake-code-(\w+)\.jsonl$/.exec(f);
+      if (m?.[1]) routes[m[1]] = join(dir, f);
+    }
+  }
+  return routes;
+}
+
 // Moteur `fake` (développement et tests UI, sans consommer de quota) : LUMIO_ENGINE=fake.
 const fake =
   process.env['LUMIO_ENGINE'] === 'fake'
@@ -56,6 +78,7 @@ const fake =
           process.env['LUMIO_FAKE_FIXTURE'] ??
           fileURLToPath(new URL('../test/fixtures/fake-chat.jsonl', import.meta.url)),
         delayMs: Number(process.env['LUMIO_FAKE_DELAY'] ?? 25),
+        routes: fakeRoutes(),
       })
     : undefined;
 

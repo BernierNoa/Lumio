@@ -2,9 +2,10 @@ import type { AgentEvent, AgentEventDraft, SessionInfo, SessionStatus } from '@l
 import { AgentEventSchema } from '@lumio/protocol';
 import { and, asc, desc, eq, gt, max, or } from 'drizzle-orm';
 import type { LumioDb } from './db';
-import { events, sessions } from './schema';
+import { events, projects, sessions } from './schema';
 
 type SessionRow = typeof sessions.$inferSelect;
+export type ProjectRow = typeof projects.$inferSelect;
 
 function toInfo(r: SessionRow): SessionInfo {
   return { ...r };
@@ -40,6 +41,37 @@ export class Repo {
 
   setStatus(id: string, status: SessionStatus): void {
     this.updateSession(id, { status });
+  }
+
+  // ---------- projets ----------
+
+  insertProject(p: ProjectRow): void {
+    this.db.insert(projects).values(p).run();
+  }
+
+  getProject(id: string): ProjectRow | undefined {
+    return this.db.select().from(projects).where(eq(projects.id, id)).get();
+  }
+
+  listProjects(): ProjectRow[] {
+    return this.db.select().from(projects).orderBy(asc(projects.createdAt)).all();
+  }
+
+  updateProject(id: string, patch: Partial<Omit<ProjectRow, 'id'>>): void {
+    this.db.update(projects).set(patch).where(eq(projects.id, id)).run();
+  }
+
+  deleteProject(id: string): void {
+    this.db.delete(projects).where(eq(projects.id, id)).run();
+  }
+
+  sessionIdsOfProject(projectId: string): string[] {
+    return this.db
+      .select({ id: sessions.id })
+      .from(sessions)
+      .where(eq(sessions.projectId, projectId))
+      .all()
+      .map((r) => r.id);
   }
 
   /** Au démarrage du core, aucun adaptateur n'est vivant : « working/waiting » est obsolète. */

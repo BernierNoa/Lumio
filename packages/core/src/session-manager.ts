@@ -14,6 +14,7 @@ import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { classifyError } from './errors';
+import { detectGit, validateMentions, validateProjectDir } from './projects';
 import type { AdapterSession, AgentAdapter } from './adapter';
 import { silentLogger, type Logger } from './logger';
 import type { Repo } from './storage/repo';
@@ -30,7 +31,8 @@ export interface CreateSessionParams {
 
 interface Live {
   adapterSession: AdapterSession;
-  pendingPermissions: Set<string>;
+  /** requestId → outil demandé. */
+  pendingPermissions: Map<string, string>;
 }
 
 export type EventListener = (event: AgentEvent) => void;
@@ -39,6 +41,8 @@ export type SessionChange =
 export type SessionChangeListener = (change: SessionChange) => void;
 
 const DEFAULT_CHAT_TITLE = 'Nouveau chat';
+const DEFAULT_CODE_TITLE = 'Nouvelle session';
+const isDefaultTitle = (t: string) => t === DEFAULT_CHAT_TITLE || t === DEFAULT_CODE_TITLE;
 const snippet = (text: string, max: number) => {
   const t = text.replace(/\s+/g, ' ').trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
@@ -100,21 +104,34 @@ export class SessionManager {
       // Un chat tourne dans un dossier de travail isolé propre à Lumio, jamais dans un projet de l'utilisateur.
       cwd = join(this.options.chatsDir ?? join(tmpdir(), 'lumio-chats'), id);
       mkdirSync(cwd, { recursive: true });
+    }
+    let branch: string | null = null;
+    if (params.kind === 'code' && params.projectId) {
+      // Le cwd d'une session de code est le dossier du projet, revalidé par le core (jamais fourni par le renderer).
+      const project = this.repo.getProject(params.projectId);
+      if (!project)
+        throw new ProtocolError('unknown_project', `Projet inconnu : ${params.projectId}`);
+      cwd = validateProjectDir(project.path);
+      branch = detectGit(cwd).branch;
     } else if (!cwd) {
-      throw new ProtocolError('invalid_message', 'cwd est obligatoire pour une session de code');
+      throw new ProtocolError(
+        'invalid_message',
+        'projectId (ou cwd) est obligatoire pour une session de code',
+      );
     }
     const session: SessionInfo = {
       id,
       kind: params.kind,
       projectId: params.projectId ?? null,
-      title: params.title ?? (params.kind === 'chat' ? DEFAULT_CHAT_TITLE : 'Nouvelle session'),
+      title: params.title ?? (params.kind === 'chat' ? DEFAULT_CHAT_TITLE : DEFAULT_CODE_TITLE),
       engine: params.engine,
       model: params.model ?? null,
       permissionMode: params.permissionMode,
       cwd,
-      branch: null,
+      branch,
       engineSessionId: null,
       preview: null,
+      archivedAt: null,
       status: 'idle',
       createdAt: now,
       updatedAt: now,
@@ -132,7 +149,7 @@ export class SessionManager {
     if (!adapter)
       throw new ProtocolError('adapter_error', `Moteur indisponible : ${session.engine}`);
 
-    const live = { pendingPermissions: new Set<string>() } as Live;
+    const live = { pendingPermissions: new Map<string, string>() } as Live;
     const alive = () => this.live.get(sessionId) === live;
     // Enregistré AVANT adapter.start : un adaptateur peut émettre (ex. identifiant moteur) dès son constructeur.
     this.live.set(sessionId, live);
@@ -144,6 +161,7 @@ export class SessionManager {
           permissionMode: session.permissionMode,
           resume: session.engineSessionId,
           restrictTools: session.kind === 'chat',
+          useClaudeSettings: this.useClaudeSettings(session),
         },
         {
           emit: (draft) => {
@@ -170,10 +188,17 @@ export class SessionManager {
     return this.start(sessionId);
   }
 
-  send(sessionId: string, text: string): void {
+  send(sessionId: string, input: string, attachments: readonly string[] = []): void {
     const session = this.require(sessionId);
     if (session.status === 'working' || session.status === 'waiting') {
       throw new ProtocolError('session_busy', 'Un tour est déjà en cours');
+    }
+    // Mentions `@` : validées AVANT tout démarrage (Claude Code les lit sans demander de permission).
+    let text = input;
+    if (session.kind === 'code') {
+      validateMentions(input, attachments, session.cwd);
+      const missing = attachments.filter((a) => !input.includes(`@${a}`));
+      if (missing.length) text = `${input} ${missing.map((a) => `@${a}`).join(' ')}`;
     }
     this.start(sessionId);
     const live = this.live.get(sessionId);
@@ -183,7 +208,12 @@ export class SessionManager {
       session.title === DEFAULT_CHAT_TITLE &&
       !this.pendingTitle.has(sessionId)
     ) {
-      this.pendingTitle.set(sessionId, snippet(text, 48));
+      this.pendingTitle.set(sessionId, snippet(text, 48)); // chat : titre après le premier échange
+    } else if (session.kind === 'code' && session.title === DEFAULT_CODE_TITLE) {
+      // code : le tour peut attendre une permission, on nomme la session dès le premier message
+      this.patch(sessionId, {
+        title: snippet(input.replace(/^(\[\w+\]\s*)/, ''), 48) || DEFAULT_CODE_TITLE,
+      });
     }
     this.emit(sessionId, { type: 'message.user', text }, live);
     this.setStatus(sessionId, 'working', live);
@@ -225,6 +255,7 @@ export class SessionManager {
     if (!live.pendingPermissions.has(requestId)) {
       throw new ProtocolError('unknown_request', `Demande de permission inconnue : ${requestId}`);
     }
+    const tool = live.pendingPermissions.get(requestId);
     live.pendingPermissions.delete(requestId);
     this.emit(
       sessionId,
@@ -241,7 +272,35 @@ export class SessionManager {
       live.adapterSession.respondPermission(requestId, decision, message);
     } catch (e) {
       this.crash(sessionId, live, e);
+      return;
     }
+    // Plan approuvé : on sort du mode plan (UI et moteur restent alignés sur `default`).
+    if (tool === 'ExitPlanMode' && decision !== 'deny') {
+      this.patch(sessionId, { permissionMode: 'default' });
+      void live.adapterSession
+        .setMode('default')
+        .catch((e: unknown) => this.crash(sessionId, live, e));
+    }
+  }
+
+  archive(sessionId: string): void {
+    const s = this.require(sessionId);
+    if (s.status === 'working' || s.status === 'waiting') {
+      throw new ProtocolError('session_busy', "Interromps la session avant de l'archiver");
+    }
+    this.patch(sessionId, { archivedAt: Date.now() });
+    void this.close(sessionId);
+  }
+
+  unarchive(sessionId: string): void {
+    this.require(sessionId);
+    this.patch(sessionId, { archivedAt: null });
+  }
+
+  private useClaudeSettings(session: SessionInfo): boolean {
+    return session.projectId
+      ? Boolean(this.repo.getProject(session.projectId)?.useClaudeSettings)
+      : false;
   }
 
   rename(sessionId: string, title: string): void {
@@ -299,7 +358,7 @@ export class SessionManager {
         this.patch(sessionId, { preview: snippet(draft.text, 140) });
         break;
       case 'permission.request':
-        live.pendingPermissions.add(draft.requestId);
+        live.pendingPermissions.set(draft.requestId, draft.tool);
         this.setStatus(sessionId, 'waiting', live);
         break;
       case 'turn.completed':
@@ -350,8 +409,8 @@ export class SessionManager {
     const title = this.pendingTitle.get(sessionId);
     if (!title || reason === 'error') return;
     this.pendingTitle.delete(sessionId);
-    if (this.repo.getSession(sessionId)?.title === DEFAULT_CHAT_TITLE)
-      this.patch(sessionId, { title });
+    const current = this.repo.getSession(sessionId)?.title;
+    if (current && isDefaultTitle(current)) this.patch(sessionId, { title });
   }
 
   private broadcast(event: AgentEvent): void {

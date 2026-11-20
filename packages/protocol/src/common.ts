@@ -34,8 +34,27 @@ export const SessionInfo = z.object({
   engineSessionId: z.string().nullable(),
   /** Début du dernier message (aperçu dans la liste des conversations). */
   preview: z.string().nullable(),
+  /** Session archivée (masquée par défaut dans la liste), sinon null. */
+  archivedAt: z.number().int().nullable(),
   status: SessionStatus,
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
 });
 export type SessionInfo = z.infer<typeof SessionInfo>;
+
+/** Projet = dossier local ; chaque session de code s'y rattache (PLAN §5). */
+export const ProjectInfo = z.object({
+  id: Id,
+  name: z.string(),
+  /** Chemin absolu validé par le core (jamais par le renderer). */
+  path: z.string(),
+  createdAt: z.number().int(),
+  /** Charger les réglages Claude Code de l'utilisateur (CLAUDE.md, skills, hooks) : lent, désactivé par défaut. */
+  useClaudeSettings: z.boolean(),
+  isGit: z.boolean(),
+  /** Branche courante (ou commit court en HEAD détaché). */
+  branch: z.string().nullable(),
+  /** Faux si le dossier a disparu depuis son ajout. */
+  available: z.boolean(),
+});
+export type ProjectInfo = z.infer<typeof ProjectInfo>;

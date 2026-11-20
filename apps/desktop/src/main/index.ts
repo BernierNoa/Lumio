@@ -1,5 +1,5 @@
 import { CoreStatus } from '@lumio/protocol';
-import { app, BrowserWindow, ipcMain, shell, utilityProcess } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Notification, shell, utilityProcess } from 'electron';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
@@ -14,6 +14,7 @@ if (process.env['LUMIO_USER_DATA']) app.setPath('userData', process.env['LUMIO_U
 
 let supervisor: CoreSupervisor | undefined;
 let quitting = false;
+let pickCount = 0;
 
 const log = (line: string) => process.stderr.write(`[core] ${line}\n`);
 
@@ -84,6 +85,51 @@ void app.whenReady().then(async () => {
       connection: supervisor.connection,
       status: CoreStatus.parse(supervisor.currentStatus),
     };
+  });
+
+  // Sélecteur de dossier natif : le renderer ne touche jamais au système de fichiers, il reçoit seulement
+  // le chemin choisi et le transmet au core, qui le valide. (`LUMIO_E2E_PICK_FOLDER` : tests uniquement.)
+  ipcMain.handle('lumio:pick-folder', async (e) => {
+    if (!trusted(e.senderFrame?.url)) throw new Error('appelant non autorisé');
+    const forced = process.env['LUMIO_E2E_PICK_FOLDER'];
+    if (forced) {
+      const list = forced.split('|'); // tests : une liste de dossiers rendus dans l'ordre
+      return list[Math.min(pickCount++, list.length - 1)] ?? null;
+    }
+    const win = BrowserWindow.fromWebContents(e.sender);
+    const options = {
+      title: 'Choisir un dossier de projet',
+      properties: ['openDirectory' as const],
+    };
+    const r = win
+      ? await dialog.showOpenDialog(win, options)
+      : await dialog.showOpenDialog(options);
+    return r.canceled ? null : (r.filePaths[0] ?? null);
+  });
+
+  // Notification système discrète quand une session non affichée attend ta réponse.
+  ipcMain.on('lumio:notify', (e, payload: unknown) => {
+    if (!trusted(e.senderFrame?.url) || !Notification.isSupported()) return;
+    const p = payload as { title?: unknown; body?: unknown; sessionId?: unknown } | null;
+    if (
+      typeof p?.title !== 'string' ||
+      typeof p.body !== 'string' ||
+      typeof p.sessionId !== 'string'
+    )
+      return;
+    const n = new Notification({
+      title: p.title.slice(0, 120),
+      body: p.body.slice(0, 300),
+      silent: true,
+    });
+    const sessionId = p.sessionId.slice(0, 100);
+    n.on('click', () => {
+      const w = BrowserWindow.fromWebContents(e.sender);
+      w?.show();
+      w?.focus();
+      e.sender.send('lumio:notification-click', sessionId);
+    });
+    n.show();
   });
 
   createWindow();

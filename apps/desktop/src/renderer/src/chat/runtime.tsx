@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import { useStore } from 'zustand';
 import { CoreClient } from '../core/client';
 import { createChatStore, type ChatState, type ChatStore } from '../store';
+import { newlyWaiting } from '../code/attention';
 import { ChatController } from './controller';
 
 export interface Runtime {
@@ -67,9 +68,29 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const off = window.lumio.core.onStatus((s) => runtime.store.actions.setCoreStatus(s));
     runtime.client.connect();
+
+    // Une session de code non affichée qui attend ta réponse : pastille dans la liste + notification système.
+    const stopWatch = runtime.store.subscribe((state, prev) => {
+      if (state.sessions === prev.sessions) return;
+      const waiting = newlyWaiting(prev.sessions, state.sessions, {
+        selectedCodeId: state.selectedCodeId,
+        onCodeTab: state.tab === 'code',
+        windowFocused: document.hasFocus(),
+      });
+      for (const s of waiting) {
+        runtime.store.actions.setAttention(s.id, true);
+        const project = s.projectId ? state.projects[s.projectId]?.name : undefined;
+        window.lumio.notify(
+          'Lumio — validation demandée',
+          `${s.title}${project ? ` · ${project}` : ''}`,
+          s.id,
+        );
+      }
+    });
     const clock = setInterval(() => runtime.store.actions.tick(), 60_000);
     return () => {
       off();
+      stopWatch();
       clearInterval(clock);
       runtime.client.close();
     };

@@ -6,6 +6,8 @@ export const projects = sqliteTable('projects', {
   name: text('name').notNull(),
   path: text('path').notNull(),
   createdAt: integer('created_at').notNull(),
+  /** Charger les réglages Claude Code de l'utilisateur (CLAUDE.md, skills, hooks) : lent, désactivé par défaut. */
+  useClaudeSettings: integer('use_claude_settings', { mode: 'boolean' }).notNull().default(false),
 });
 
 export const sessions = sqliteTable('sessions', {
@@ -20,6 +22,7 @@ export const sessions = sqliteTable('sessions', {
   branch: text('branch'),
   engineSessionId: text('engine_session_id'),
   preview: text('preview'),
+  archivedAt: integer('archived_at'),
   status: text('status', { enum: ['idle', 'working', 'waiting', 'error'] }).notNull(),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),

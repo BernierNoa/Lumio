@@ -1,5 +1,5 @@
 import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
-import { mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -53,4 +53,20 @@ export async function send(page: Page, text: string): Promise<void> {
   await box.click();
   await box.fill(text);
   await box.press('Enter');
+}
+
+/** Dossier de projet de test : dépôt git factice (branche `main`) avec quelques fichiers. */
+export function makeProject(name: string): string {
+  const dir = join(mkdtempSync(join(tmpdir(), 'lumio-e2e-proj-')), name);
+  mkdirSync(join(dir, '.git'), { recursive: true });
+  mkdirSync(join(dir, 'src'), { recursive: true });
+  writeFileSync(join(dir, '.git', 'HEAD'), 'ref: refs/heads/main\n');
+  writeFileSync(join(dir, 'README.md'), '# Projet de test\n');
+  writeFileSync(join(dir, 'src', 'app.ts'), 'export const a = 1;\n');
+  return dir;
+}
+
+export async function openCodeTab(page: Page): Promise<void> {
+  await page.getByRole('button', { name: 'Code', exact: true }).click();
+  await page.waitForSelector('[data-testid="add-project"]');
 }

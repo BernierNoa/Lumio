@@ -17,6 +17,7 @@ import type { AgentAdapter } from './adapter';
 import { ClaudeAdapter } from './adapters/claude';
 import { createLogger, type Logger } from './logger';
 import { MemorySecretStore, type SecretStore } from './secrets';
+import { ProjectService } from './project-service';
 import { SessionManager } from './session-manager';
 import { openStorage } from './storage/db';
 import { Repo } from './storage/repo';
@@ -88,6 +89,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     chatsDir ? { chatsDir } : {},
   );
 
+  const projects = new ProjectService(repo, manager);
+
   const http = createServer((_req, res) => {
     res.writeHead(426, { 'content-type': 'text/plain' });
     res.end('WebSocket requis');
@@ -125,6 +128,16 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         change.type === 'updated'
           ? { type: 'session.updated', session: change.session }
           : { type: 'session.removed', sessionId: change.sessionId },
+      );
+    }
+  });
+  const unsubscribeProjects = projects.subscribe((change) => {
+    for (const ws of wss.clients) {
+      send(
+        ws,
+        change.type === 'updated'
+          ? { type: 'project.updated', project: change.project }
+          : { type: 'project.removed', projectId: change.projectId },
       );
     }
   });
@@ -179,7 +192,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           data: manager.get(m.sessionId, m.afterSeq),
         };
       case 'session.send':
-        manager.send(m.sessionId, m.text);
+        manager.send(m.sessionId, m.text, m.attachments);
         return { type: 'reply', id: m.id, command: m.type, data: {} };
       case 'session.interrupt':
         await manager.interrupt(m.sessionId);
@@ -205,6 +218,43 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       case 'session.close':
         await manager.close(m.sessionId);
         return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'session.archive':
+        manager.archive(m.sessionId);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'session.unarchive':
+        manager.unarchive(m.sessionId);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'project.add':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { project: projects.add(m.path, m.name) },
+        };
+      case 'project.list':
+        return { type: 'reply', id: m.id, command: m.type, data: { projects: projects.list() } };
+      case 'project.update':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: {
+            project: projects.update(m.projectId, {
+              name: m.name,
+              useClaudeSettings: m.useClaudeSettings,
+            }),
+          },
+        };
+      case 'project.remove':
+        await projects.remove(m.projectId);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'project.files':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: projects.files(m.projectId, m.query, m.limit),
+        };
       default:
         // git.*, terminal.* (Phase 5) et mcp.* (Phase 6) : schémas validés, pas encore implémentés.
         throw new ProtocolError('not_implemented', `Commande pas encore disponible : ${m.type}`);
@@ -228,6 +278,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     async close() {
       unsubscribeEvents();
       unsubscribeSessions();
+      unsubscribeProjects();
       for (const ws of wss.clients) ws.terminate();
       wss.close();
       await new Promise<void>((resolve) => http.close(() => resolve()));

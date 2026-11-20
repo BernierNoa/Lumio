@@ -3,7 +3,7 @@ import { ConversationView } from './ConversationView';
 import { useChat, useRuntime } from './runtime';
 
 /** Bandeaux d'état : cœur arrêté / redémarré, reconnexion, messages invalides. */
-function StatusBanners() {
+export function StatusBanners() {
   const { store } = useRuntime();
   const link = useChat((s) => s.link);
   const core = useChat((s) => s.core);

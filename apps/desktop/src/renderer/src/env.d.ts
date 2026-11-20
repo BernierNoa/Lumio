@@ -8,6 +8,9 @@ declare global {
     lumio: {
       platform: NodeJS.Platform;
       electron: string;
+      pickFolder(): Promise<string | null>;
+      notify(title: string, body: string, sessionId: string): void;
+      onNotificationClick(cb: (sessionId: string) => void): () => void;
       core: {
         connection(): Promise<{ connection: CoreConnection; status: CoreStatus }>;
         onStatus(cb: (status: CoreStatus) => void): () => void;

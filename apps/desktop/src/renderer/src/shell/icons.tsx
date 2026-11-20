@@ -112,3 +112,28 @@ export const IconSearch = () => (
     <path d="m20 20-4-4" />
   </Svg>
 );
+
+export const IconChevron = () => (
+  <Svg>
+    <path d="m9 6 6 6-6 6" />
+  </Svg>
+);
+export const IconArchive = () => (
+  <Svg>
+    <rect x="3" y="4" width="18" height="4" rx="1" />
+    <path d="M5 8v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8M10 12h4" />
+  </Svg>
+);
+export const IconBranch = () => (
+  <Svg>
+    <circle cx="6" cy="5" r="2" />
+    <circle cx="6" cy="19" r="2" />
+    <circle cx="18" cy="8" r="2" />
+    <path d="M6 7v10M18 10c0 4-6 3-12 7" />
+  </Svg>
+);
+export const IconTool = () => (
+  <Svg>
+    <path d="M14.7 6.3a4 4 0 0 0-5 5L4 17l3 3 5.7-5.7a4 4 0 0 0 5-5l-2.4 2.4-2.6-.6-.6-2.6 2.6-2.2Z" />
+  </Svg>
+);

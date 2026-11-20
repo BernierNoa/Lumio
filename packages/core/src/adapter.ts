@@ -8,6 +8,8 @@ export interface AdapterStartOptions {
   resume?: string | null;
   /** Conversation sans outil : aucun outil intégré (pas de fichiers, pas de terminal). */
   restrictTools?: boolean;
+  /** Charger les réglages Claude Code de l'utilisateur (CLAUDE.md, skills, hooks). Défaut : non. */
+  useClaudeSettings?: boolean;
 }
 
 /** Canal par lequel un adaptateur remonte ce qui se passe, sans jamais connaître le stockage ni le WebSocket. */

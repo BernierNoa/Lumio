@@ -20,6 +20,7 @@ const session = (id: string, over: Partial<SessionInfo> = {}): SessionInfo => ({
   branch: null,
   engineSessionId: null,
   preview: null,
+  archivedAt: null,
   status: 'idle',
   createdAt: 1,
   updatedAt: 1,
@@ -194,6 +195,13 @@ describe('CoreClient', () => {
       id,
       command: 'session.list',
       data: { sessions: [session('s1')] },
+    }));
+    await tick();
+    second.replyTo('project.list', (id) => ({
+      type: 'reply',
+      id,
+      command: 'project.list',
+      data: { projects: [] },
     }));
     await tick();
     // rattrapage depuis le dernier seq connu

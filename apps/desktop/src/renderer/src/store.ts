@@ -1,4 +1,10 @@
-import type { AgentEvent, CoreStatus, ServerMessage, SessionInfo } from '@lumio/protocol';
+import type {
+  AgentEvent,
+  CoreStatus,
+  ProjectInfo,
+  ServerMessage,
+  SessionInfo,
+} from '@lumio/protocol';
 import { createStore } from 'zustand/vanilla';
 
 export type LinkState = 'connecting' | 'open' | 'closed';
@@ -18,6 +24,13 @@ export interface ChatState {
   /** Vrai une fois la première liste de sessions reçue. */
   listLoaded: boolean;
   sessions: Record<string, SessionInfo>;
+  projects: Record<string, ProjectInfo>;
+  /** Onglet affiché (sert à décider des notifications). */
+  tab: string;
+  /** Sélection propre à l'onglet Code (indépendante de celle du Chat). */
+  selectedCodeId: string | null;
+  /** Sessions de code qui attendent ta réponse sans être affichées. */
+  attention: Record<string, true>;
   /** Journal d'événements des sessions ouvertes, strictement ordonné par seq. */
   events: Record<string, AgentEvent[]>;
   /** Sessions dont l'historique a été chargé (session.get). */
@@ -35,6 +48,10 @@ const initial = (): ChatState => ({
   core: null,
   listLoaded: false,
   sessions: {},
+  projects: {},
+  tab: 'chat',
+  selectedCodeId: null,
+  attention: {},
   events: {},
   loaded: {},
   stale: {},
@@ -78,18 +95,53 @@ export function createChatStore() {
     setLink(link: LinkState) {
       set({ link });
     },
+    setTab(tab: string) {
+      set({ tab });
+    },
     setCoreStatus(core: CoreStatus) {
       set({ core });
     },
     setSessions(list: readonly SessionInfo[]) {
       const sessions: Record<string, SessionInfo> = {};
       for (const s of list) sessions[s.id] = s;
-      const { selectedId } = get();
+      const { selectedId, selectedCodeId } = get();
       set({
         sessions,
         listLoaded: true,
         selectedId: selectedId && sessions[selectedId] ? selectedId : null,
+        selectedCodeId: selectedCodeId && sessions[selectedCodeId] ? selectedCodeId : null,
       });
+    },
+    setProjects(list: readonly ProjectInfo[]) {
+      const projects: Record<string, ProjectInfo> = {};
+      for (const p of list) projects[p.id] = p;
+      set({ projects });
+    },
+    upsertProject(project: ProjectInfo) {
+      set((s) => ({ projects: { ...s.projects, [project.id]: project } }));
+    },
+    removeProject(projectId: string) {
+      set((s) => ({ projects: omit(s.projects, projectId) }));
+    },
+    selectCode(sessionId: string | null) {
+      set((s) => {
+        // Si on quitte une session qui attend encore ta réponse, elle reste signalée dans la liste.
+        const prev = s.selectedCodeId;
+        const leaving =
+          prev && prev !== sessionId && s.sessions[prev]?.status === 'waiting' ? prev : null;
+        const attention = sessionId ? omit(s.attention, sessionId) : s.attention;
+        return {
+          selectedCodeId: sessionId,
+          attention: leaving ? { ...attention, [leaving]: true as const } : attention,
+        };
+      });
+    },
+    setAttention(sessionId: string, on: boolean) {
+      set((s) => ({
+        attention: on
+          ? { ...s.attention, [sessionId]: true as const }
+          : omit(s.attention, sessionId),
+      }));
     },
     upsertSession(session: SessionInfo) {
       set((s) => ({ sessions: { ...s.sessions, [session.id]: session } }));
@@ -100,7 +152,9 @@ export function createChatStore() {
         events: omit(s.events, sessionId),
         loaded: omit(s.loaded, sessionId),
         stale: omit(s.stale, sessionId),
+        attention: omit(s.attention, sessionId),
         selectedId: s.selectedId === sessionId ? null : s.selectedId,
+        selectedCodeId: s.selectedCodeId === sessionId ? null : s.selectedCodeId,
       }));
     },
     /** Historique complet (ou à partir d'un seq) d'une session, avec sa fiche à jour. */
@@ -148,6 +202,8 @@ export function createChatStore() {
       if (m.type === 'event') actions.pushEvent(m.event);
       else if (m.type === 'session.updated') actions.upsertSession(m.session);
       else if (m.type === 'session.removed') actions.removeSession(m.sessionId);
+      else if (m.type === 'project.updated') actions.upsertProject(m.project);
+      else if (m.type === 'project.removed') actions.removeProject(m.projectId);
     },
   };
 

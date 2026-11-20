@@ -1,0 +1,102 @@
+import { ProtocolError, type ProjectInfo } from '@lumio/protocol';
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { detectGit, listProjectFiles, pathKey, validateProjectDir } from './projects';
+import type { SessionManager } from './session-manager';
+import type { ProjectRow, Repo } from './storage/repo';
+
+export type ProjectChange =
+  { type: 'updated'; project: ProjectInfo } | { type: 'removed'; projectId: string };
+
+/** Projets = dossiers locaux. Tous les chemins sont validés ici (le renderer n'a aucun accès fichier). */
+export class ProjectService {
+  private readonly listeners = new Set<(c: ProjectChange) => void>();
+
+  constructor(
+    private readonly repo: Repo,
+    private readonly manager: SessionManager,
+  ) {}
+
+  subscribe(l: (c: ProjectChange) => void): () => void {
+    this.listeners.add(l);
+    return () => this.listeners.delete(l);
+  }
+
+  private emit(c: ProjectChange): void {
+    for (const l of this.listeners) l(c);
+  }
+
+  /** Fiche d'un projet : branche et disponibilité relues sur le disque. */
+  toInfo(row: ProjectRow): ProjectInfo {
+    const available = existsSync(row.path);
+    const git = available ? detectGit(row.path) : { isGit: false, branch: null };
+    return {
+      id: row.id,
+      name: row.name,
+      path: row.path,
+      createdAt: row.createdAt,
+      useClaudeSettings: row.useClaudeSettings,
+      isGit: git.isGit,
+      branch: git.branch,
+      available,
+    };
+  }
+
+  list(): ProjectInfo[] {
+    return this.repo.listProjects().map((r) => this.toInfo(r));
+  }
+
+  add(inputPath: string, name?: string): ProjectInfo {
+    const real = validateProjectDir(inputPath);
+    const key = pathKey(real);
+    const existing = this.repo.listProjects().find((p) => pathKey(p.path) === key);
+    if (existing) return this.toInfo(existing); // déjà ajouté : idempotent
+    const row: ProjectRow = {
+      id: randomUUID(),
+      name: name?.trim() || path.basename(real) || real,
+      path: real,
+      createdAt: Date.now(),
+      useClaudeSettings: false,
+    };
+    this.repo.insertProject(row);
+    const info = this.toInfo(row);
+    this.emit({ type: 'updated', project: info });
+    return info;
+  }
+
+  private require(projectId: string): ProjectRow {
+    const p = this.repo.getProject(projectId);
+    if (!p) throw new ProtocolError('unknown_project', `Projet inconnu : ${projectId}`);
+    return p;
+  }
+
+  update(
+    projectId: string,
+    patch: { name?: string | undefined; useClaudeSettings?: boolean | undefined },
+  ): ProjectInfo {
+    this.require(projectId);
+    const set: Partial<Omit<ProjectRow, 'id'>> = {};
+    if (patch.name !== undefined) set.name = patch.name.trim();
+    if (patch.useClaudeSettings !== undefined) set.useClaudeSettings = patch.useClaudeSettings;
+    if (Object.keys(set).length) this.repo.updateProject(projectId, set);
+    const info = this.toInfo(this.require(projectId));
+    this.emit({ type: 'updated', project: info });
+    return info;
+  }
+
+  /** Supprime le projet et ses sessions ; les fichiers du dossier ne sont jamais touchés. */
+  async remove(projectId: string): Promise<void> {
+    this.require(projectId);
+    for (const id of this.repo.sessionIdsOfProject(projectId)) await this.manager.delete(id);
+    this.repo.deleteProject(projectId);
+    this.emit({ type: 'removed', projectId });
+  }
+
+  files(projectId: string, query: string, limit: number): { files: string[]; truncated: boolean } {
+    const p = this.require(projectId);
+    if (!existsSync(p.path))
+      throw new ProtocolError('invalid_path', `Dossier introuvable : ${p.path}`);
+    return listProjectFiles(p.path, query, limit);
+  }
+}

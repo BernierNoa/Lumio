@@ -1,0 +1,17 @@
+{"type": "system", "subtype": "init", "session_id": "fake-code"}
+{"type": "stream_event", "event": {"type": "message_start", "message": {"id": "m1"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Je regard"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "e le proj"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "et."}}, "parent_tool_use_id": null}
+{"type": "assistant", "message": {"id": "m1", "content": [{"type": "text", "text": "Je regarde le projet."}]}}
+{"type": "assistant", "message": {"id": "m1b", "content": [{"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": "/work/README.md"}}, {"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": "ls -la", "description": "Lister les fichiers"}}]}}
+{"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "# Projet\nUn projet de démonstration."}]}}
+{"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t2", "content": "total 8\n-rw-r--r-- 1 u u 120 README.md\n-rw-r--r-- 1 u u  42 hello.txt"}]}}
+{"type": "stream_event", "event": {"type": "message_start", "message": {"id": "m2"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Voici le "}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "contenu :"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " un READM"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "E et hell"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "o.txt."}}, "parent_tool_use_id": null}
+{"type": "assistant", "message": {"id": "m2", "content": [{"type": "text", "text": "Voici le contenu : un README et hello.txt."}]}}
+{"type": "result", "subtype": "success", "is_error": false, "duration_ms": 800, "total_cost_usd": 0, "usage": {"input_tokens": 50, "output_tokens": 20}}

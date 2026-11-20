@@ -1,4 +1,4 @@
-import type { CoreConnection, SessionInfo } from '@lumio/protocol';
+import type { CoreConnection, PermissionMode, ProjectInfo, SessionInfo } from '@lumio/protocol';
 import type { CoreClient } from '../core/client';
 import type { ChatStore } from '../store';
 
@@ -94,7 +94,7 @@ export class ChatController {
   async respondPermission(
     sessionId: string,
     requestId: string,
-    decision: 'allow' | 'deny',
+    decision: 'allow' | 'allowAlways' | 'deny',
   ): Promise<void> {
     try {
       await this.client.request({ type: 'permission.respond', sessionId, requestId, decision });
@@ -128,6 +128,121 @@ export class ChatController {
       await this.client.request({ type: 'session.setModel', sessionId, model });
     } catch (e) {
       this.fail(e);
+    }
+  }
+
+  // ---------- onglet Code ----------
+
+  /** Ouvre le sélecteur de dossier natif (main), puis laisse le core valider et enregistrer le projet. */
+  async addProject(): Promise<ProjectInfo | null> {
+    try {
+      const folder = await window.lumio.pickFolder();
+      if (!folder) return null;
+      const r = await this.client.request({ type: 'project.add', path: folder });
+      if (r.command !== 'project.add') return null;
+      this.store.actions.upsertProject(r.data.project);
+      return r.data.project;
+    } catch (e) {
+      this.fail(e);
+      return null;
+    }
+  }
+
+  async updateProject(
+    projectId: string,
+    patch: { name?: string; useClaudeSettings?: boolean },
+  ): Promise<void> {
+    try {
+      const r = await this.client.request({ type: 'project.update', projectId, ...patch });
+      if (r.command === 'project.update') this.store.actions.upsertProject(r.data.project);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async removeProject(projectId: string): Promise<void> {
+    try {
+      await this.client.request({ type: 'project.remove', projectId });
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async selectCode(sessionId: string | null): Promise<void> {
+    this.store.actions.selectCode(sessionId);
+    if (sessionId && !this.store.getState().loaded[sessionId]) {
+      try {
+        await this.client.loadHistory(sessionId);
+      } catch (e) {
+        this.fail(e);
+      }
+    }
+  }
+
+  /** Nouvelle session de code dans un projet : le core fixe le cwd (dossier du projet) et la branche. */
+  async newCodeSession(
+    projectId: string,
+    mode: PermissionMode = 'default',
+  ): Promise<SessionInfo | null> {
+    try {
+      const r = await this.client.request({
+        type: 'session.create',
+        kind: 'code',
+        engine: this.engine(),
+        projectId,
+        permissionMode: mode,
+      });
+      if (r.command !== 'session.create') return null;
+      this.store.actions.setHistory(r.data.session, []);
+      this.store.actions.selectCode(r.data.session.id);
+      return r.data.session;
+    } catch (e) {
+      this.fail(e);
+      return null;
+    }
+  }
+
+  async sendCode(sessionId: string, text: string, attachments: string[] = []): Promise<void> {
+    const t = text.trim();
+    if (!t) return;
+    try {
+      await this.client.request({
+        type: 'session.send',
+        sessionId,
+        text: t,
+        ...(attachments.length ? { attachments } : {}),
+      });
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async setMode(sessionId: string, mode: PermissionMode): Promise<void> {
+    try {
+      await this.client.request({ type: 'session.setMode', sessionId, mode });
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async archive(sessionId: string, archived: boolean): Promise<void> {
+    try {
+      await this.client.request({
+        type: archived ? 'session.archive' : 'session.unarchive',
+        sessionId,
+      });
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  /** Fichiers du projet pour l'auto-complétion `@` (listés par le core, jamais par le renderer). */
+  async listFiles(projectId: string, query: string): Promise<string[]> {
+    try {
+      const r = await this.client.request({ type: 'project.files', projectId, query, limit: 30 });
+      return r.command === 'project.files' ? r.data.files : [];
+    } catch {
+      return [];
     }
   }
 }

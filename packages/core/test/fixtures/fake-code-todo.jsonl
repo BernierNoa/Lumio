@@ -1,0 +1,15 @@
+{"type": "system", "subtype": "init", "session_id": "fake-code"}
+{"type": "stream_event", "event": {"type": "message_start", "message": {"id": "m1"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Je planif"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ie."}}, "parent_tool_use_id": null}
+{"type": "assistant", "message": {"id": "m1", "content": [{"type": "text", "text": "Je planifie."}]}}
+{"type": "assistant", "message": {"id": "m1b", "content": [{"type": "tool_use", "id": "t1", "name": "TodoWrite", "input": {"todos": [{"content": "Lire le code", "status": "in_progress", "activeForm": "Lecture du code"}, {"content": "Écrire la fonction", "status": "pending", "activeForm": "Écriture de la fonction"}, {"content": "Lancer les tests", "status": "pending", "activeForm": "Lancement des tests"}]}}]}}
+{"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "ok"}]}}
+{"type": "assistant", "message": {"id": "m2b", "content": [{"type": "tool_use", "id": "t2", "name": "TodoWrite", "input": {"todos": [{"content": "Lire le code", "status": "completed", "activeForm": "Lecture du code"}, {"content": "Écrire la fonction", "status": "in_progress", "activeForm": "Écriture de la fonction"}, {"content": "Lancer les tests", "status": "pending", "activeForm": "Lancement des tests"}]}}]}}
+{"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t2", "content": "ok"}]}}
+{"type": "stream_event", "event": {"type": "message_start", "message": {"id": "m3"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Premières"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": " tâches a"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "vancées."}}, "parent_tool_use_id": null}
+{"type": "assistant", "message": {"id": "m3", "content": [{"type": "text", "text": "Premières tâches avancées."}]}}
+{"type": "result", "subtype": "success", "is_error": false, "duration_ms": 800, "total_cost_usd": 0, "usage": {"input_tokens": 50, "output_tokens": 20}}

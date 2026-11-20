@@ -1,0 +1,13 @@
+{"type": "system", "subtype": "init", "session_id": "fake-code"}
+{"type": "stream_event", "event": {"type": "message_start", "message": {"id": "m1"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Je corrig"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "e."}}, "parent_tool_use_id": null}
+{"type": "assistant", "message": {"id": "m1", "content": [{"type": "text", "text": "Je corrige."}]}}
+{"type": "assistant", "message": {"id": "m1b", "content": [{"type": "tool_use", "id": "t1", "name": "Edit", "input": {"file_path": "/work/src/app.ts", "old_string": "const a = 1;\nconst b = 2;", "new_string": "const a = 10;\nconst b = 2;\nconst c = 3;"}}]}}
+{"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "t1", "content": "The file /work/src/app.ts has been updated."}]}}
+{"type": "stream_event", "event": {"type": "message_start", "message": {"id": "m2"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Correctio"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "n appliqu"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "ée."}}, "parent_tool_use_id": null}
+{"type": "assistant", "message": {"id": "m2", "content": [{"type": "text", "text": "Correction appliquée."}]}}
+{"type": "result", "subtype": "success", "is_error": false, "duration_ms": 800, "total_cost_usd": 0, "usage": {"input_tokens": 50, "output_tokens": 20}}

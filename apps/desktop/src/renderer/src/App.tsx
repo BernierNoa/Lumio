@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { useRoute, type Route } from './router';
+import { navigate, useRoute, type Route } from './router';
 import { Sidebar } from './shell/Sidebar';
 import { TitleBar } from './shell/TitleBar';
-import { ChatRuntimeProvider } from './chat/runtime';
+import { ChatRuntimeProvider, useRuntime } from './chat/runtime';
 import { ChatView } from './chat/ChatView';
-import { CodeView, McpView, SettingsView } from './shell/Views';
+import { CodeView } from './code/CodeView';
+import { McpView, SettingsView } from './shell/Views';
 
 // Page /design : chargée uniquement en développement (code mort éliminé du build).
 const DesignPage = import.meta.env.DEV ? lazy(() => import('./pages/Design')) : null;
@@ -18,6 +19,23 @@ const ACCENT: Record<Route, 'chat' | 'code'> = {
   design: 'chat',
 };
 
+/** Tient le store au courant de l'onglet affiché et ouvre la session d'une notification cliquée. */
+function TabSync({ route }: { route: Route }) {
+  const { store, controller } = useRuntime();
+  useEffect(() => {
+    store.actions.setTab(route);
+  }, [store, route]);
+  useEffect(
+    () =>
+      window.lumio.onNotificationClick((sessionId) => {
+        navigate('code');
+        void controller.selectCode(sessionId);
+      }),
+    [controller],
+  );
+  return null;
+}
+
 export function App() {
   const route = useRoute();
   useEffect(() => {
@@ -30,8 +48,11 @@ export function App() {
       <div className="flex min-h-0 flex-1">
         <Sidebar route={route} />
         {/* Le client du core vit toute la durée de l'app : changer d'onglet ne coupe pas le streaming. */}
-        <ChatRuntimeProvider>{route === 'chat' && <ChatView />}</ChatRuntimeProvider>
-        {route === 'code' && <CodeView />}
+        <ChatRuntimeProvider>
+          <TabSync route={route} />
+          {route === 'chat' && <ChatView />}
+          {route === 'code' && <CodeView />}
+        </ChatRuntimeProvider>
         {route === 'mcp' && <McpView />}
         {route === 'settings' && <SettingsView />}
         {route === 'design' && DesignPage && (

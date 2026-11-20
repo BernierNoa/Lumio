@@ -1,0 +1,178 @@
+import {
+  query,
+  type CanUseTool,
+  type Options,
+  type PermissionResult,
+  type PermissionUpdate,
+  type Query,
+  type SDKUserMessage,
+} from '@anthropic-ai/claude-agent-sdk';
+import type { Engine, PermissionDecision, PermissionMode } from '@lumio/protocol';
+import { randomUUID } from 'node:crypto';
+import type { AdapterSession, AdapterSink, AdapterStartOptions, AgentAdapter } from '../adapter';
+import { SdkEventMapper, engineSessionIdOf } from './claude-mapper';
+import { createInputChannel } from './stream-input';
+
+export interface ClaudeAdapterOptions {
+  /**
+   * Sources de réglages Claude Code. Toujours passées explicitement ; `[]` par défaut : on n'hérite ni
+   * des plugins, hooks et MCP de l'utilisateur (5 s au lieu de 42 s avant le 1er delta, docs/spikes.md §2).
+   */
+  settingSources?: Options['settingSources'];
+  /** Retire ANTHROPIC_API_KEY / ANTHROPIC_AUTH_TOKEN de l'environnement du SDK : seule la connexion `claude login` sert. Défaut : true. */
+  stripApiKey?: boolean;
+  /** Environnement de base (défaut : process.env). */
+  env?: NodeJS.ProcessEnv;
+  /** Chemin du binaire Claude Code (utile sous Windows : `.exe` natif vs `.cmd` npm). */
+  pathToClaudeCodeExecutable?: string;
+  /** Surcharge de `query` (tests unitaires uniquement). */
+  queryFn?: typeof query;
+}
+
+/**
+ * Adaptateur Claude Code via le Claude Agent SDK (version épinglée dans package.json).
+ * Le core n'importe jamais les jetons OAuth : on passe uniquement par le SDK/CLI officiel.
+ */
+export class ClaudeAdapter implements AgentAdapter {
+  readonly engine: Engine = 'claude';
+  constructor(private readonly options: ClaudeAdapterOptions = {}) {}
+
+  start(start: AdapterStartOptions, sink: AdapterSink): AdapterSession {
+    return new ClaudeSession(this.options, start, sink);
+  }
+}
+
+interface PendingPermission {
+  input: Record<string, unknown>;
+  suggestions: PermissionUpdate[];
+  resolve: (r: PermissionResult) => void;
+}
+
+class ClaudeSession implements AdapterSession {
+  private readonly channel = createInputChannel<SDKUserMessage>();
+  private readonly mapper = new SdkEventMapper();
+  private readonly abort = new AbortController();
+  private readonly pending = new Map<string, PendingPermission>();
+  private readonly q: Query;
+  private closed = false;
+
+  constructor(
+    opts: ClaudeAdapterOptions,
+    start: AdapterStartOptions,
+    private readonly sink: AdapterSink,
+  ) {
+    const env = { ...(opts.env ?? process.env) };
+    if (opts.stripApiKey !== false) {
+      delete env['ANTHROPIC_API_KEY'];
+      delete env['ANTHROPIC_AUTH_TOKEN'];
+    }
+
+    const canUseTool: CanUseTool = (tool, input, o) =>
+      new Promise<PermissionResult>((resolve) => {
+        const requestId = randomUUID();
+        const suggestions = o.suggestions ?? [];
+        this.pending.set(requestId, { input, suggestions, resolve });
+        o.signal.addEventListener(
+          'abort',
+          () => this.settle(requestId, { behavior: 'deny', message: 'Annulé', interrupt: true }),
+          { once: true },
+        );
+        this.sink.emit({ type: 'permission.request', requestId, tool, input, suggestions });
+      });
+
+    const options: Options = {
+      cwd: start.cwd,
+      env,
+      // Toujours explicites (docs/spikes.md §1-2) : sinon le défaut du CLI peut être `auto`.
+      permissionMode: start.permissionMode,
+      settingSources: opts.settingSources ?? [],
+      includePartialMessages: true,
+      abortController: this.abort,
+      canUseTool,
+      ...(start.model ? { model: start.model } : {}),
+      ...(start.resume ? { resume: start.resume } : {}),
+      ...(opts.pathToClaudeCodeExecutable
+        ? { pathToClaudeCodeExecutable: opts.pathToClaudeCodeExecutable }
+        : {}),
+    };
+
+    this.q = (opts.queryFn ?? query)({ prompt: this.channel.iterable, options });
+    void this.pump();
+  }
+
+  /** Boucle de lecture : traduit chaque message du SDK ; une exception = crash isolé de cette session. */
+  private async pump(): Promise<void> {
+    let engineIdSent = false;
+    try {
+      for await (const raw of this.q) {
+        if (!engineIdSent) {
+          const id = engineSessionIdOf(raw);
+          if (id) {
+            this.sink.setEngineSessionId(id);
+            engineIdSent = true;
+          }
+        }
+        for (const draft of this.mapper.map(raw)) this.sink.emit(draft);
+      }
+    } catch (e) {
+      if (!this.closed) this.sink.crash(e);
+    }
+  }
+
+  send(text: string): void {
+    this.channel.push({
+      type: 'user',
+      message: { role: 'user', content: text },
+      parent_tool_use_id: null,
+    });
+  }
+
+  async interrupt(): Promise<void> {
+    this.mapper.markInterrupted(); // le résultat `error_during_execution` qui suit devient `interrupted`
+    for (const id of [...this.pending.keys()])
+      this.settle(id, { behavior: 'deny', message: 'Interrompu', interrupt: true });
+    await this.q.interrupt();
+  }
+
+  async setMode(mode: PermissionMode): Promise<void> {
+    await this.q.setPermissionMode(mode);
+  }
+
+  async setModel(model: string): Promise<void> {
+    await this.q.setModel(model);
+  }
+
+  respondPermission(requestId: string, decision: PermissionDecision, message?: string): void {
+    const p = this.pending.get(requestId);
+    if (!p) return;
+    if (decision === 'deny') {
+      this.settle(requestId, { behavior: 'deny', message: message ?? "Refusé par l'utilisateur" });
+    } else {
+      this.settle(requestId, {
+        behavior: 'allow',
+        updatedInput: p.input,
+        // « Toujours autoriser » = renvoyer les suggestions du SDK (docs/spikes.md §3).
+        ...(decision === 'allowAlways' && p.suggestions.length
+          ? { updatedPermissions: p.suggestions }
+          : {}),
+      });
+    }
+  }
+
+  private settle(requestId: string, result: PermissionResult): void {
+    const p = this.pending.get(requestId);
+    if (!p) return;
+    this.pending.delete(requestId);
+    p.resolve(result);
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    for (const id of [...this.pending.keys()])
+      this.settle(id, { behavior: 'deny', message: 'Session fermée', interrupt: true });
+    this.channel.close();
+    this.abort.abort();
+    this.q.close();
+    await Promise.resolve();
+  }
+}

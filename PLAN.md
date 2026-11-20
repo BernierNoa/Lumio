@@ -119,7 +119,7 @@ Critères : `docs/spikes.md` répond oui/non à chaque point, avec les limites r
 
 Critères : `pnpm dev` ouvre la coquille fidèle aux maquettes, `pnpm test` et la CI passent.
 
-### Phase 2 — Core, protocole, stockage
+### Phase 2 — Core, protocole, stockage — ✅ fait (intégration Claude réelle validée sous Linux le 2026-11-20 ; à relancer sous Windows : `LUMIO_E2E_CLAUDE=1`)
 
 - `@lumio/protocol` : schémas zod de la section 6.
 - `@lumio/core` : serveur WebSocket (127.0.0.1, port aléatoire, jeton généré par le main process), SQLite + migrations, `SessionManager`, interface `AgentAdapter`, `ClaudeAdapter` (Agent SDK), `FakeAdapter` qui rejoue les fixtures.
@@ -127,6 +127,8 @@ Critères : `pnpm dev` ouvre la coquille fidèle aux maquettes, `pnpm test` et l
 - Client WS côté renderer (reconnexion auto, file d'attente) + store (Zustand).
 
 Critères : tests Vitest du `SessionManager` avec `FakeAdapter`, et une requête réelle de bout en bout affichée en texte brut.
+
+Notes Phase 2 : commandes ajoutées au §6 : `session.resume`, `session.close` ; moteur `fake` (tests/CLI) en plus de `claude` ; `git.*`, `terminal.*`, `mcp.*` sont validées par le protocole mais renvoient `not_implemented` jusqu'aux Phases 5/6 ; `better-sqlite3` sera à recompiler pour l'ABI d'Electron (`@electron/rebuild`) quand le main démarrera le core (Phase 7 au plus tard) ; les fixtures vivent dans `packages/core/test/fixtures/` ; CLI de test : `pnpm --filter @lumio/core cli -- --approve allow`.
 
 ### Phase 3 — Onglet Chat
 

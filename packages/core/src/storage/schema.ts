@@ -1,0 +1,70 @@
+import { index, integer, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
+
+/** Modèle de données — PLAN §5. Les secrets ne sont JAMAIS stockés ici (voir SecretStore). */
+export const projects = sqliteTable('projects', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  path: text('path').notNull(),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const sessions = sqliteTable('sessions', {
+  id: text('id').primaryKey(),
+  kind: text('kind', { enum: ['chat', 'code'] }).notNull(),
+  projectId: text('project_id').references(() => projects.id, { onDelete: 'set null' }),
+  title: text('title').notNull(),
+  engine: text('engine', { enum: ['claude', 'fake'] }).notNull(),
+  model: text('model'),
+  permissionMode: text('permission_mode', { enum: ['default', 'acceptEdits', 'plan'] }).notNull(),
+  cwd: text('cwd').notNull(),
+  branch: text('branch'),
+  engineSessionId: text('engine_session_id'),
+  status: text('status', { enum: ['idle', 'working', 'waiting', 'error'] }).notNull(),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+/** Journal append-only : source de vérité pour réafficher une session. */
+export const events = sqliteTable(
+  'events',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    seq: integer('seq').notNull(),
+    type: text('type').notNull(),
+    payload: text('payload').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    unique('events_session_seq').on(t.sessionId, t.seq),
+    index('events_session_idx').on(t.sessionId, t.seq),
+  ],
+);
+
+export const mcpServers = sqliteTable('mcp_servers', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  transport: text('transport', { enum: ['stdio', 'http'] }).notNull(),
+  command: text('command'),
+  args: text('args'),
+  url: text('url'),
+  /** Noms des variables d'environnement seulement ; les valeurs sont dans le SecretStore. */
+  envKeys: text('env_keys'),
+  enabledGlobal: integer('enabled_global', { mode: 'boolean' }).notNull().default(false),
+  createdAt: integer('created_at').notNull(),
+});
+
+export const mcpBindings = sqliteTable(
+  'mcp_bindings',
+  {
+    mcpServerId: text('mcp_server_id')
+      .notNull()
+      .references(() => mcpServers.id, { onDelete: 'cascade' }),
+    projectId: text('project_id').references(() => projects.id, { onDelete: 'cascade' }),
+    sessionId: text('session_id').references(() => sessions.id, { onDelete: 'cascade' }),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull(),
+  },
+  (t) => [index('mcp_bindings_server_idx').on(t.mcpServerId)],
+);

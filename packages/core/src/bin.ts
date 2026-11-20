@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+/**
+ * Point d'entrée CLI du cœur (`lumio-core`) : démarre le serveur seul, sans Electron.
+ * Le jeton vient de LUMIO_CORE_TOKEN ; sinon il est généré et écrit dans `<dataDir>/token` (chmod 600).
+ * Il n'est JAMAIS affiché ni logué.
+ */
+import { randomBytes } from 'node:crypto';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { parseArgs } from 'node:util';
+import { startCore } from './server';
+
+const { values } = parseArgs({
+  options: {
+    'data-dir': { type: 'string' },
+    port: { type: 'string' },
+    host: { type: 'string' },
+    help: { type: 'boolean', short: 'h' },
+  },
+});
+
+if (values.help) {
+  console.log(
+    'lumio-core [--data-dir <dossier>] [--port <n>] [--host 127.0.0.1]\nJeton : variable LUMIO_CORE_TOKEN, sinon <dataDir>/token',
+  );
+  process.exit(0);
+}
+
+const dataDir = values['data-dir'] ?? join(homedir(), '.lumio');
+mkdirSync(dataDir, { recursive: true });
+let token = process.env['LUMIO_CORE_TOKEN'];
+let tokenFile: string | undefined;
+if (!token) {
+  tokenFile = join(dataDir, 'token');
+  if (existsSync(tokenFile)) token = readFileSync(tokenFile, 'utf8').trim();
+  else {
+    token = randomBytes(32).toString('hex');
+    writeFileSync(tokenFile, token, { mode: 0o600 });
+    try {
+      chmodSync(tokenFile, 0o600);
+    } catch {
+      /* Windows : les ACL du profil utilisateur font foi */
+    }
+  }
+}
+
+const core = await startCore({
+  token,
+  dataDir,
+  ...(values.host ? { host: values.host } : {}),
+  ...(values.port ? { port: Number(values.port) } : {}),
+});
+// Ligne lisible par machine pour le processus parent (sans le jeton).
+console.log(
+  JSON.stringify({
+    event: 'lumio-core.ready',
+    url: core.url,
+    port: core.port,
+    ...(tokenFile ? { tokenFile } : {}),
+  }),
+);
+
+const stop = () => void core.close().then(() => process.exit(0));
+process.on('SIGINT', stop);
+process.on('SIGTERM', stop);

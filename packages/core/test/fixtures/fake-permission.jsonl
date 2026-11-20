@@ -1,0 +1,16 @@
+{"type": "system", "subtype": "init", "session_id": "fake-session", "model": "fake"}
+{"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg_1"}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Je vais créer "}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "le fichier "}}, "parent_tool_use_id": null}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "hello.txt."}}, "parent_tool_use_id": null}
+{"type": "assistant", "message": {"id": "msg_1", "content": [{"type": "text", "text": "Je vais créer le fichier hello.txt."}, {"type": "tool_use", "id": "toolu_1", "name": "Write", "input": {"file_path": "hello.txt", "content": "salut"}}]}}
+{"$fake": "permission", "tool": "Write", "input": {"file_path": "hello.txt", "content": "salut"}, "suggestions": [{"type": "addRules", "rules": [{"toolName": "Write"}], "behavior": "allow", "destination": "session"}]}
+{"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "File created successfully at: hello.txt"}]}, "$when": "allow"}
+{"type": "user", "message": {"content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "Refusé par l'utilisateur", "is_error": true}]}, "$when": "deny"}
+{"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg_2"}}, "parent_tool_use_id": null, "$when": "allow"}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Le fichier hello.txt est créé."}}, "parent_tool_use_id": null, "$when": "allow"}
+{"type": "assistant", "message": {"id": "msg_2", "content": [{"type": "text", "text": "Le fichier hello.txt est créé."}]}, "$when": "allow"}
+{"type": "stream_event", "event": {"type": "message_start", "message": {"id": "msg_2"}}, "parent_tool_use_id": null, "$when": "deny"}
+{"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Je n'ai pas pu créer le fichier."}}, "parent_tool_use_id": null, "$when": "deny"}
+{"type": "assistant", "message": {"id": "msg_2", "content": [{"type": "text", "text": "Je n'ai pas pu créer le fichier."}]}, "$when": "deny"}
+{"type": "result", "subtype": "success", "is_error": false, "duration_ms": 1200, "total_cost_usd": 0.0012, "usage": {"input_tokens": 120, "output_tokens": 48, "cache_read_input_tokens": 0}}

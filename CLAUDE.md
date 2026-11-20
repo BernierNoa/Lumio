@@ -27,5 +27,6 @@ Le plan de référence est dans PLAN.md : suivre la phase en cours, ne pas antic
 - Résultats de la Phase 0 : `docs/spikes.md` (SDK épinglé, `settingSources` et `permissionMode` explicites).
 
 ## Commits
+
 - Le seul auteur des commits est « BernierNoa » (identité git locale du dépôt).
 - Aucune mention de Claude/IA dans les commits : pas de trailer `Co-Authored-By`, pas de « Generated with Claude Code », ni dans les messages ni dans les descriptions de PR.

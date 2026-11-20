@@ -1,0 +1,219 @@
+import {
+  ProtocolError,
+  decodeClientMessage,
+  encodeServerMessage,
+  type AgentEvent,
+  type ClientMessage,
+  type Engine,
+  type ServerMessage,
+} from '@lumio/protocol';
+import { createHash, timingSafeEqual } from 'node:crypto';
+import { createServer, type IncomingMessage } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import type { Duplex } from 'node:stream';
+import { WebSocketServer, type WebSocket } from 'ws';
+import type { AgentAdapter } from './adapter';
+import { ClaudeAdapter } from './adapters/claude';
+import { createLogger, type Logger } from './logger';
+import { MemorySecretStore, type SecretStore } from './secrets';
+import { SessionManager } from './session-manager';
+import { openStorage } from './storage/db';
+import { Repo } from './storage/repo';
+
+export interface CoreOptions {
+  /** Défaut : 127.0.0.1. Tout autre hôte exige `allowNonLoopback` (future version VPS derrière Tailscale). */
+  host?: string;
+  /** 0 = port aléatoire. */
+  port?: number;
+  /** Jeton d'authentification (généré par le processus parent). Au moins 16 caractères. */
+  token: string;
+  /** Dossier de données (SQLite). `:memory:` pour les tests. */
+  dataDir: string;
+  adapters?: Partial<Record<Engine, AgentAdapter>>;
+  /** Stockage de secrets injectable (safeStorage côté Electron). Défaut : mémoire. */
+  secretStore?: SecretStore;
+  logger?: Logger;
+  allowNonLoopback?: boolean;
+}
+
+export interface CoreHandle {
+  host: string;
+  port: number;
+  url: string;
+  manager: SessionManager;
+  secretStore: SecretStore;
+  close(): Promise<void>;
+}
+
+const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
+
+function digest(s: string): Buffer {
+  return createHash('sha256').update(s).digest();
+}
+
+function tokenMatches(expected: string, given: string | null | undefined): boolean {
+  if (!given) return false;
+  return timingSafeEqual(digest(expected), digest(given));
+}
+
+function tokenOf(req: IncomingMessage): string | null {
+  const auth = req.headers.authorization;
+  if (auth?.startsWith('Bearer ')) return auth.slice(7);
+  return new URL(req.url ?? '/', 'http://localhost').searchParams.get('token');
+}
+
+/** Démarre le cœur : SQLite + SessionManager + serveur WebSocket authentifié. Aucune dépendance Electron. */
+export async function startCore(options: CoreOptions): Promise<CoreHandle> {
+  const host = options.host ?? '127.0.0.1';
+  if (!LOOPBACK.has(host) && !options.allowNonLoopback) {
+    throw new Error(`Hôte non local refusé : ${host} (127.0.0.1 par défaut)`);
+  }
+  if (options.token.length < 16) throw new Error('Jeton trop court (16 caractères minimum)');
+
+  const logger = options.logger ?? createLogger({ secrets: [options.token] });
+  const secretStore = options.secretStore ?? new MemorySecretStore();
+  const storage = openStorage(options.dataDir);
+  const repo = new Repo(storage.db);
+  const manager = new SessionManager(
+    repo,
+    options.adapters ?? { claude: new ClaudeAdapter() },
+    logger,
+  );
+
+  const http = createServer((_req, res) => {
+    res.writeHead(426, { 'content-type': 'text/plain' });
+    res.end('WebSocket requis');
+  });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
+
+  http.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
+    if (!tokenMatches(options.token, tokenOf(req))) {
+      logger.warn('connexion refusée : jeton absent ou invalide');
+      socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      socket.destroy();
+      return;
+    }
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws));
+  });
+
+  const send = (ws: WebSocket, message: ServerMessage): void => {
+    if (ws.readyState !== ws.OPEN) return;
+    try {
+      ws.send(encodeServerMessage(message));
+    } catch (e) {
+      // Sortie invalide = bug du cœur : on le signale au client plutôt que de l'ignorer.
+      logger.error('message serveur invalide', {
+        error: e instanceof Error ? e.message : String(e),
+      });
+      const err = new ProtocolError('internal_error', 'Message serveur invalide');
+      ws.send(JSON.stringify({ type: 'error', error: err.toWire() }));
+    }
+  };
+
+  const unsubscribe = manager.subscribe((event: AgentEvent) => {
+    for (const ws of wss.clients) send(ws, { type: 'event', event });
+  });
+
+  wss.on('connection', (ws) => {
+    send(ws, { type: 'ready', protocol: 1 });
+    ws.on('message', (data) => {
+      void onMessage(ws, data.toString());
+    });
+  });
+
+  async function onMessage(ws: WebSocket, raw: string): Promise<void> {
+    let id: string | undefined;
+    try {
+      const message = decodeClientMessage(raw);
+      id = message.id;
+      send(ws, await dispatch(message));
+    } catch (e) {
+      const err =
+        e instanceof ProtocolError
+          ? e
+          : new ProtocolError('internal_error', e instanceof Error ? e.message : 'Erreur interne');
+      if (!(e instanceof ProtocolError)) logger.error('erreur interne', { error: err.message });
+      send(ws, { type: 'error', ...(id ? { id } : {}), error: err.toWire() });
+    }
+  }
+
+  async function dispatch(m: ClientMessage): Promise<ServerMessage> {
+    switch (m.type) {
+      case 'session.create': {
+        const session = manager.create({
+          kind: m.kind,
+          engine: m.engine,
+          cwd: m.cwd,
+          title: m.title,
+          projectId: m.projectId,
+          model: m.model,
+          permissionMode: m.permissionMode,
+        });
+        return { type: 'reply', id: m.id, command: m.type, data: { session } };
+      }
+      case 'session.list':
+        return { type: 'reply', id: m.id, command: m.type, data: { sessions: manager.list() } };
+      case 'session.get':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: manager.get(m.sessionId, m.afterSeq),
+        };
+      case 'session.send':
+        manager.send(m.sessionId, m.text);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'session.interrupt':
+        await manager.interrupt(m.sessionId);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'session.setMode':
+        await manager.setMode(m.sessionId, m.mode);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'session.setModel':
+        await manager.setModel(m.sessionId, m.model);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'permission.respond':
+        manager.respondPermission(m.sessionId, m.requestId, m.decision, m.message);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'session.rename':
+        manager.rename(m.sessionId, m.title);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'session.delete':
+        await manager.delete(m.sessionId);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'session.resume':
+        manager.resume(m.sessionId);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'session.close':
+        await manager.close(m.sessionId);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      default:
+        // git.*, terminal.* (Phase 5) et mcp.* (Phase 6) : schémas validés, pas encore implémentés.
+        throw new ProtocolError('not_implemented', `Commande pas encore disponible : ${m.type}`);
+    }
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    http.once('error', reject);
+    http.listen(options.port ?? 0, host, resolve);
+  });
+  const port = (http.address() as AddressInfo).port;
+  const shownHost = host === '::1' ? '[::1]' : host;
+  logger.info('core démarré', { host, port });
+
+  return {
+    host,
+    port,
+    url: `ws://${shownHost}:${port}`,
+    manager,
+    secretStore,
+    async close() {
+      unsubscribe();
+      for (const ws of wss.clients) ws.terminate();
+      wss.close();
+      await new Promise<void>((resolve) => http.close(() => resolve()));
+      await manager.shutdown();
+      storage.close();
+    },
+  };
+}

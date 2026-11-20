@@ -1,2 +1,11 @@
-/** Placeholder Phase 1 : le cœur (WebSocket, sessions, SQLite) arrive en Phase 2. Aucun import Electron ici. */
-export const CORE_NAME = '@lumio/core';
+/** @lumio/core — ne dépend d'aucun module Electron (PLAN §2, vérifié par tools/arch-check). */
+export type { AdapterSession, AdapterSink, AdapterStartOptions, AgentAdapter } from './adapter';
+export { ClaudeAdapter, type ClaudeAdapterOptions } from './adapters/claude';
+export { SdkEventMapper } from './adapters/claude-mapper';
+export { FakeAdapter, loadFixture, type FakeAdapterOptions } from './adapters/fake';
+export { createLogger, redact, silentLogger, type Logger } from './logger';
+export { MemorySecretStore, type SecretStore } from './secrets';
+export { SessionManager, type CreateSessionParams } from './session-manager';
+export { startCore, type CoreHandle, type CoreOptions } from './server';
+export { openStorage, type Storage } from './storage/db';
+export { Repo } from './storage/repo';

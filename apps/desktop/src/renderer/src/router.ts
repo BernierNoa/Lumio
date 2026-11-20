@@ -1,0 +1,26 @@
+import { useEffect, useState } from 'react';
+
+export type Route = 'chat' | 'code' | 'mcp' | 'settings' | 'design';
+
+const ROUTES: Route[] = ['chat', 'code', 'mcp', 'settings', 'design'];
+
+function parse(hash: string): Route {
+  const id = hash.replace(/^#\/?/, '') as Route;
+  // `/design` n'existe qu'en développement.
+  if (id === 'design' && !import.meta.env.DEV) return 'chat';
+  return ROUTES.includes(id) ? id : 'chat';
+}
+
+export function navigate(route: Route): void {
+  window.location.hash = `/${route}`;
+}
+
+export function useRoute(): Route {
+  const [route, setRoute] = useState<Route>(() => parse(window.location.hash));
+  useEffect(() => {
+    const on = () => setRoute(parse(window.location.hash));
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  return route;
+}

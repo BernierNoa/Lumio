@@ -110,7 +110,7 @@ Critères : `docs/spikes.md` répond oui/non à chaque point, avec les limites r
 
 **À faire en début de Phase 1** : rejouer les spikes sur Windows natif avec le compte Pro (`cd spikes && pnpm install && pnpm spike:win`, `01`, `03`, `06`), et valider `node-pty` avec Electron.
 
-### Phase 1 — Squelette et design system
+### Phase 1 — Squelette et design system — ✅ fait (voir `docs/screenshots/`; reste à valider sur Windows : `pty-smoke`, barre de titre, CI)
 
 - Monorepo, electron-vite, Tailwind avec les tokens de la section 4, polices locales.
 - Coquille de l'app : colonne de fonctionnalités (Chat, Code, MCP, Paramètres actifs ; Projets, Agents, Workflows, Navigateur, Terminal grisés « bientôt »), colonne de liste, zone principale, routing.

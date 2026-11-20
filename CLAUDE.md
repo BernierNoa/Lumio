@@ -1,0 +1,27 @@
+# Lumio
+
+App desktop Electron (pnpm monorepo, TypeScript strict) qui pilote Claude Code via le Claude Agent SDK.
+Le plan de référence est dans PLAN.md : suivre la phase en cours, ne pas anticiper les suivantes.
+
+## Règles
+
+- Le renderer ne communique avec @lumio/core que par WebSocket ; pas d'IPC métier.
+- @lumio/core ne doit importer aucun module Electron.
+- Tout message WS et tout événement d'agent est défini et validé dans @lumio/protocol (zod).
+- Jamais de jeton OAuth Claude/Google lu ou réutilisé par notre code ; on passe par le SDK/CLI officiel.
+- Secrets uniquement via safeStorage, jamais en clair dans SQLite ni dans les logs.
+- Couleurs et polices : utiliser les tokens Tailwind définis, pas de valeur en dur.
+- Chaque fonctionnalité du core a des tests Vitest (utiliser FakeAdapter + fixtures).
+- Cible principale : Windows. Penser aux chemins Windows et à ConPTY pour node-pty.
+
+## Commandes
+
+- pnpm dev — lance l'app
+- pnpm test — tests
+- pnpm lint && pnpm typecheck
+
+## Garde-fous d'architecture (Phase 1)
+
+- `eslint.config.js` (no-restricted-imports) et `tools/arch-check` (lancé par `pnpm lint` et `pnpm test`) font échouer le build si le renderer importe `@lumio/core`/`electron`/Node, ou si le core importe Electron.
+- Fenêtre : `contextIsolation`, `sandbox`, pas de `nodeIntegration` (`apps/desktop/src/main/window-options.ts`, testé). Preload minimal, en CommonJS.
+- Résultats de la Phase 0 : `docs/spikes.md` (SDK épinglé, `settingSources` et `permissionMode` explicites).

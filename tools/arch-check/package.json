@@ -1,0 +1,13 @@
+{
+  "name": "@lumio/arch-check",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "check": "tsx src/cli.ts"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15"
+  }
+}

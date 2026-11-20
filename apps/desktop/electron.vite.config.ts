@@ -1,0 +1,28 @@
+import tailwindcss from '@tailwindcss/vite';
+import react from '@vitejs/plugin-react';
+import { defineConfig } from 'electron-vite';
+
+// CSP stricte en production ; le dev autorise l'inline (React Refresh) et le websocket HMR.
+const CSP_PROD =
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+const CSP_DEV =
+  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' ws://localhost:*; object-src 'none'";
+
+export default defineConfig(({ command }) => ({
+  main: {},
+  preload: {
+    // Un preload sandboxé doit être en CommonJS.
+    build: { rollupOptions: { output: { format: 'cjs', entryFileNames: '[name].cjs' } } },
+  },
+  renderer: {
+    plugins: [
+      react(),
+      tailwindcss(),
+      {
+        name: 'lumio-csp',
+        transformIndexHtml: (html: string) =>
+          html.replace('__CSP__', command === 'serve' ? CSP_DEV : CSP_PROD),
+      },
+    ],
+  },
+}));

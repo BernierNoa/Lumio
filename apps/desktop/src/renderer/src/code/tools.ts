@@ -1,7 +1,7 @@
 import type { TranscriptItem } from '../chat/transcript';
 
 export type ToolItem = Extract<TranscriptItem, { kind: 'tool' }>;
-export type ToolKind = 'bash' | 'read' | 'edit' | 'write' | 'todo' | 'other';
+export type ToolKind = 'bash' | 'read' | 'edit' | 'write' | 'todo' | 'mcp' | 'other';
 
 export interface DiffStats {
   added: number;
@@ -55,11 +55,29 @@ export interface ToolDescription {
   summary: string;
   filePath?: string;
   stats?: DiffStats;
+  /** Outil MCP : nom du serveur (le titre est alors le nom de l'outil). */
+  server?: string;
 }
 
 /** Description lisible d'un appel d'outil : l'en-tête de la carte et, pour Edit/Write, le +/−. */
+/** `mcp__<serveur>__<outil>` → serveur et outil (le nom du serveur ne contient jamais de double tiret bas). */
+export function parseMcpTool(name: string): { server: string; tool: string } | null {
+  const m = /^mcp__([A-Za-z0-9_-]+?)__(.+)$/.exec(name);
+  return m ? { server: m[1] as string, tool: m[2] as string } : null;
+}
+
 export function describeTool(item: Pick<ToolItem, 'name' | 'input'>, cwd = ''): ToolDescription {
   const { name, input } = item;
+  const mcp = parseMcpTool(name);
+  if (mcp) {
+    const first = Object.values(input).find((v) => typeof v === 'string') as string | undefined;
+    return {
+      kind: 'mcp',
+      title: mcp.tool,
+      server: mcp.server,
+      summary: (first ?? '').split('\n')[0]?.slice(0, 120) ?? '',
+    };
+  }
   const file = str(input['file_path']) || str(input['path']) || str(input['notebook_path']);
   const rel = file ? relativePath(cwd, file) : '';
   switch (name) {

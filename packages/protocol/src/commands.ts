@@ -1,5 +1,15 @@
 import { z } from 'zod';
-import { Engine, Id, PermissionDecision, PermissionMode, SessionKind } from './common';
+import {
+  Engine,
+  Id,
+  McpEnvName,
+  McpHeaderName,
+  McpName,
+  McpSecretValue,
+  PermissionDecision,
+  PermissionMode,
+  SessionKind,
+} from './common';
 
 /** Une commande = `{ id, type, ...params }` ; `id` sert à corréler la réponse. */
 function cmd<T extends string, S extends z.ZodRawShape>(type: T, shape: S) {
@@ -10,19 +20,83 @@ const sessionId = { sessionId: Id };
 const projectRef = { projectId: Id };
 /** Chemin relatif au projet (validé de nouveau par le core : pas de `..`, pas d'absolu, pas de lien sortant). */
 const RelPath = z.string().min(1).max(4096);
-const McpTransport = z.enum(['stdio', 'http']);
-const McpServerInput = z.object({
-  name: z.string().min(1),
-  transport: McpTransport,
-  command: z.string().optional(),
-  args: z.array(z.string()).optional(),
-  url: z.string().optional(),
-  /** Noms des variables seulement : les valeurs vivent dans le SecretStore, jamais en base. */
-  envKeys: z.array(z.string()).optional(),
-  enabledGlobal: z.boolean().optional(),
-});
+const mcpBase = {
+  name: McpName,
+  description: z.string().max(500).default(''),
+  enabled: z.boolean().default(true),
+  enabledGlobal: z.boolean().default(false),
+};
+const noLineBreak = (v: string) => !/[\0\r\n]/.test(v);
+const McpUrl = z
+  .string()
+  .max(2048)
+  .refine((v) => {
+    try {
+      const u = new URL(v);
+      return u.protocol === 'http:' || u.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, 'URL http(s) invalide');
+const McpCommand = z.string().min(1).max(1024).refine(noLineBreak, 'Commande invalide');
+const McpArgs = z
+  .array(
+    z
+      .string()
+      .max(4096)
+      .refine((v) => !v.includes('\0')),
+  )
+  .max(100);
 
-/** Commandes client → core (PLAN §6). `mcp.*` est validée mais pas encore implémentée (Phase 6). */
+/** Valeurs d'env / en-têtes : transmises UNE fois, rangées dans le SecretStore, jamais renvoyées. */
+export const McpServerInput = z.discriminatedUnion('transport', [
+  z
+    .object({
+      ...mcpBase,
+      transport: z.literal('stdio'),
+      command: McpCommand,
+      args: McpArgs.default([]),
+      env: z.record(McpEnvName, McpSecretValue).default({}),
+    })
+    .strict(),
+  z
+    .object({
+      ...mcpBase,
+      transport: z.literal('http'),
+      url: McpUrl,
+      headers: z.record(McpHeaderName, McpSecretValue).default({}),
+    })
+    .strict(),
+  z
+    .object({
+      ...mcpBase,
+      transport: z.literal('sse'),
+      url: McpUrl,
+      headers: z.record(McpHeaderName, McpSecretValue).default({}),
+    })
+    .strict(),
+]);
+export type McpServerInput = z.infer<typeof McpServerInput>;
+
+/** Modification partielle (le transport ne change pas : supprimer puis recréer). */
+export const McpServerPatch = z
+  .object({
+    name: McpName.optional(),
+    description: z.string().max(500).optional(),
+    enabled: z.boolean().optional(),
+    enabledGlobal: z.boolean().optional(),
+    command: McpCommand.optional(),
+    args: McpArgs.optional(),
+    url: McpUrl.optional(),
+    env: z.record(McpEnvName, McpSecretValue).optional(),
+    unsetEnv: z.array(McpEnvName).max(100).optional(),
+    headers: z.record(McpHeaderName, McpSecretValue).optional(),
+    unsetHeaders: z.array(McpHeaderName).max(100).optional(),
+  })
+  .strict();
+export type McpServerPatch = z.infer<typeof McpServerPatch>;
+
+/** Commandes client → core (PLAN §6). `mcp.*` : registre des serveurs MCP (Phase 6). */
 export const clientCommands = [
   cmd('session.create', {
     kind: SessionKind,
@@ -98,15 +172,29 @@ export const clientCommands = [
   cmd('terminal.list', projectRef),
   cmd('mcp.list', {}),
   cmd('mcp.add', { server: McpServerInput }),
-  cmd('mcp.update', { serverId: Id, server: McpServerInput.partial() }),
+  cmd('mcp.update', { serverId: Id, patch: McpServerPatch }),
   cmd('mcp.remove', { serverId: Id }),
   cmd('mcp.test', { serverId: Id }),
+  /** Activation d'un serveur pour un projet (ou une session) ; `enabled: null` retire la liaison (retour à la portée globale). */
   cmd('mcp.bind', {
     serverId: Id,
     projectId: Id.optional(),
     sessionId: Id.optional(),
-    enabled: z.boolean(),
+    enabled: z.boolean().nullable(),
   }),
+  /** Lecture SEULE de la section `mcpServers` de `~/.claude.json` (global) ou du `.mcp.json` d'un projet. */
+  cmd('mcp.importPreview', {
+    source: z.enum(['claude-global', 'claude-project']),
+    projectId: Id.optional(),
+  }),
+  cmd('mcp.import', {
+    previewId: Id,
+    names: z.array(McpName).min(1).max(200),
+    /** Global : activer pour tous les projets. Projet (`.mcp.json`) : toujours lié au projet. */
+    enabledGlobal: z.boolean().default(false),
+  }),
+  /** Serveurs MCP effectivement injectés dans les sessions d'un projet (noms seulement). */
+  cmd('mcp.active', { projectId: Id }),
 ] as const;
 
 export const ClientMessageSchema = z.discriminatedUnion('type', [...clientCommands]);

@@ -170,6 +170,8 @@ export class CoreClient {
       if (projects.command === 'project.list') store.actions.setProjects(projects.data.projects);
       const s = store.getState();
       for (const id of Object.keys(s.loaded)) await this.loadHistory(id);
+      const mcp = await this.request({ type: 'mcp.list' });
+      if (mcp.command === 'mcp.list') store.actions.setMcpServers(mcp.data.servers);
     } catch {
       /* la perte du lien relancera resync à la reconnexion */
     }

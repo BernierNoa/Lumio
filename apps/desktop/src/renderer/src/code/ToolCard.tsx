@@ -60,6 +60,15 @@ export function ToolCard({ item, cwd }: { item: ToolItem; cwd: string }) {
         <span className="text-accent">
           <IconTool />
         </span>
+        {d.server && (
+          <span
+            className="rounded border border-accent/40 px-1.5 py-0.5 font-mono text-[11px] text-accent"
+            data-testid="tool-server"
+            title="Serveur MCP"
+          >
+            {d.server}
+          </span>
+        )}
         <span className="text-sm font-medium text-fg">{d.title}</span>
         <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg-2">{d.summary}</span>
         {d.stats && (

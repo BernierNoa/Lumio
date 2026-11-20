@@ -1,7 +1,7 @@
 import { Button, Card, Input, Kbd, Tabs } from '@lumio/ui';
 import { useState } from 'react';
 import { EmptyState } from './EmptyState';
-import { IconChat, IconCode, IconPlug, IconSend, IconSettings } from './icons';
+import { IconChat, IconCode, IconSend, IconSettings } from './icons';
 
 function ListColumn({
   title,
@@ -113,25 +113,6 @@ export function CodeView() {
           {tab === 'terminal' && 'Le terminal de la session apparaîtra ici.'}
         </p>
       </aside>
-    </>
-  );
-}
-
-export function McpView() {
-  return (
-    <>
-      <ListColumn
-        title="Serveurs MCP"
-        empty="Aucun serveur enregistré."
-        action={<Button disabled>Ajouter</Button>}
-      />
-      <main className="min-w-0 flex-1 bg-bg">
-        <EmptyState
-          icon={<IconPlug />}
-          title="Un registre central pour tes MCP"
-          text="Ajoute un serveur une seule fois : il sera injecté dans chaque session concernée."
-        />
-      </main>
     </>
   );
 }

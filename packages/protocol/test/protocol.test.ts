@@ -27,6 +27,7 @@ describe('événements d’agent (PLAN §6)', () => {
         'permission.response',
         'plan.update',
         'turn.completed',
+        'mcp.status',
         'error',
       ].sort(),
     );
@@ -114,11 +115,24 @@ describe('commandes client', () => {
       { type: 'terminal.resize', terminalId: 't', cols: 1, rows: 1 },
       { type: 'terminal.close', terminalId: 't' },
       { type: 'mcp.list' },
-      { type: 'mcp.add', server: { name: 'n', transport: 'stdio' } },
-      { type: 'mcp.update', serverId: 'x', server: { name: 'n2' } },
+      { type: 'mcp.add', server: { name: 'n', transport: 'stdio', command: 'node' } },
+      {
+        type: 'mcp.add',
+        server: {
+          name: 'h',
+          transport: 'http',
+          url: 'https://x.test/mcp',
+          headers: { Authorization: 'Bearer abc' },
+        },
+      },
+      { type: 'mcp.update', serverId: 'x', patch: { name: 'n2', unsetEnv: ['A'] } },
       { type: 'mcp.remove', serverId: 'x' },
       { type: 'mcp.test', serverId: 'x' },
-      { type: 'mcp.bind', serverId: 'x', enabled: true },
+      { type: 'mcp.bind', serverId: 'x', projectId: 'p', enabled: true },
+      { type: 'mcp.bind', serverId: 'x', projectId: 'p', enabled: null },
+      { type: 'mcp.importPreview', source: 'claude-global' },
+      { type: 'mcp.import', previewId: 'p', names: ['a'] },
+      { type: 'mcp.active', projectId: 'p' },
     ];
     for (const [i, c] of cmds.entries())
       expect(() => decodeClientMessage(JSON.stringify({ id: String(i), ...c }))).not.toThrow();
@@ -217,5 +231,62 @@ describe('messages serveur (validés en sortie)', () => {
     expect(() =>
       encodeServerMessage({ type: 'error', error: { code: 'bogus', message: 'x' } } as never),
     ).toThrow(ProtocolError);
+  });
+});
+
+describe('validation stricte des serveurs MCP', () => {
+  const add = (server: unknown) => JSON.stringify({ id: '1', type: 'mcp.add', server });
+  const bad = (server: unknown) => expect(() => decodeClientMessage(add(server))).toThrow();
+  const good = (server: unknown) => expect(() => decodeClientMessage(add(server))).not.toThrow();
+
+  it('nom : restreint (devient le préfixe des outils)', () => {
+    bad({ name: 'a b', transport: 'stdio', command: 'x' });
+    bad({ name: '', transport: 'stdio', command: 'x' });
+    bad({ name: 'x'.repeat(41), transport: 'stdio', command: 'x' });
+    bad({ name: 'a__b/../c', transport: 'stdio', command: 'x' });
+    good({ name: 'mon-serveur_2', transport: 'stdio', command: 'x' });
+  });
+
+  it('stdio : commande obligatoire, pas d’URL ; http : URL http(s) obligatoire, pas de commande', () => {
+    bad({ name: 'a', transport: 'stdio' });
+    bad({ name: 'a', transport: 'stdio', command: 'x', url: 'https://x.test' });
+    bad({ name: 'a', transport: 'http' });
+    bad({ name: 'a', transport: 'http', url: 'file:///etc/passwd' });
+    bad({ name: 'a', transport: 'http', url: 'javascript:alert(1)' });
+    bad({ name: 'a', transport: 'sse', url: 'https://x.test', command: 'x' });
+    good({ name: 'a', transport: 'sse', url: 'http://localhost:3000/sse' });
+  });
+
+  it('variables et en-têtes : noms valides, valeurs non vides sans saut de ligne', () => {
+    bad({ name: 'a', transport: 'stdio', command: 'x', env: { '1BAD': 'v' } });
+    bad({ name: 'a', transport: 'stdio', command: 'x', env: { OK: '' } });
+    bad({ name: 'a', transport: 'stdio', command: 'x', env: { OK: 'a\nb' } });
+    bad({ name: 'a', transport: 'http', url: 'https://x.test', headers: { 'Bad Name': 'v' } });
+    bad({
+      name: 'a',
+      transport: 'http',
+      url: 'https://x.test',
+      headers: { A: 'x\r\nInjected: 1' },
+    });
+    good({ name: 'a', transport: 'stdio', command: 'x', env: { API_KEY: 'v' } });
+  });
+
+  it('champs inconnus et commande avec saut de ligne refusés', () => {
+    bad({ name: 'a', transport: 'stdio', command: 'x', shell: true });
+    bad({ name: 'a', transport: 'stdio', command: 'x\ny' });
+    bad({
+      name: 'a',
+      transport: 'stdio',
+      command: 'x',
+      args: Array.from({ length: 101 }, () => 'a'),
+    });
+  });
+
+  it('mcp.update : patch strict', () => {
+    const upd = (patch: unknown) =>
+      JSON.stringify({ id: '1', type: 'mcp.update', serverId: 's', patch });
+    expect(() => decodeClientMessage(upd({ enabled: false }))).not.toThrow();
+    expect(() => decodeClientMessage(upd({ transport: 'http' }))).toThrow();
+    expect(() => decodeClientMessage(upd({ env: { A: '' } }))).toThrow();
   });
 });

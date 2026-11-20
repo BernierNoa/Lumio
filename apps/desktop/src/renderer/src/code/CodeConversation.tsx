@@ -6,6 +6,7 @@ import { useChat, useRuntime } from '../chat/runtime';
 import { buildTranscript, isThinking } from '../chat/transcript';
 import { EmptyState } from '../shell/EmptyState';
 import { IconBranch, IconCode } from '../shell/icons';
+import { McpIndicator } from '../mcp/McpIndicator';
 import { CodeComposer } from './CodeComposer';
 import { PermissionRequestCard } from './CodePermission';
 import { modeLabel } from './permissions';
@@ -86,6 +87,7 @@ export function CodeConversation() {
             {session.branch}
           </span>
         )}
+        <McpIndicator sessionId={session.id} projectId={session.projectId} />
         <span
           className="rounded-full border border-accent/50 px-2 py-0.5 text-[11px] text-accent"
           data-testid="mode-badge"

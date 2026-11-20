@@ -5,7 +5,8 @@ import { TitleBar } from './shell/TitleBar';
 import { ChatRuntimeProvider, useRuntime } from './chat/runtime';
 import { ChatView } from './chat/ChatView';
 import { CodeView } from './code/CodeView';
-import { McpView, SettingsView } from './shell/Views';
+import { McpView } from './mcp/McpView';
+import { SettingsView } from './shell/Views';
 
 // Page /design : chargée uniquement en développement (code mort éliminé du build).
 const DesignPage = import.meta.env.DEV ? lazy(() => import('./pages/Design')) : null;
@@ -52,8 +53,8 @@ export function App() {
           <TabSync route={route} />
           {route === 'chat' && <ChatView />}
           {route === 'code' && <CodeView />}
+          {route === 'mcp' && <McpView />}
         </ChatRuntimeProvider>
-        {route === 'mcp' && <McpView />}
         {route === 'settings' && <SettingsView />}
         {route === 'design' && DesignPage && (
           <Suspense fallback={null}>

@@ -1,5 +1,6 @@
 import type { AgentEventDraft } from '@lumio/protocol';
 import { classifyError } from '../errors';
+import { redactSecrets } from '../mcp/redact';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -31,6 +32,20 @@ export class SdkEventMapper {
   private currentMessageId: string | undefined;
   private interruptRequested = false;
 
+  /**
+   * `secrets` : valeurs (serveurs MCP) masquées dans les textes complets, sorties d'outils et erreurs.
+   * `onlyServers` : si défini, seuls ces serveurs MCP sont rapportés (les connecteurs du compte Claude, chargés
+   * malgré `settingSources: []`, ne sont pas des serveurs Lumio : docs/spikes.md §2).
+   */
+  constructor(
+    private readonly secrets: readonly string[] = [],
+    private readonly onlyServers?: readonly string[],
+  ) {}
+
+  private clean(text: string): string {
+    return this.secrets.length ? redactSecrets(text, this.secrets) : text;
+  }
+
   /** À appeler quand Lumio demande `interrupt()` : le résultat `error_during_execution` devient `interrupted`. */
   markInterrupted(): void {
     this.interruptRequested = true;
@@ -47,9 +62,26 @@ export class SdkEventMapper {
         return this.mapUser(raw);
       case 'result':
         return this.mapResult(raw);
+      case 'system':
+        return this.mapSystem(raw);
       default:
         return []; // system/*, rate_limit_event… : pas d'équivalent dans le protocole Lumio
     }
+  }
+
+  /** `system/init` : état de connexion des serveurs MCP (le reste de `system/*` n'a pas d'équivalent). */
+  private mapSystem(m: Obj): AgentEventDraft[] {
+    if (m['subtype'] !== 'init' || !Array.isArray(m['mcp_servers'])) return [];
+    const known = ['connected', 'failed', 'needs-auth', 'pending', 'disabled'] as const;
+    const servers = m['mcp_servers'].filter(isObj).flatMap((s) => {
+      const name = str(s['name']);
+      if (name && this.onlyServers && !this.onlyServers.includes(name)) return [];
+      const status = known.find((k) => k === s['status']);
+      if (!name || !status) return [];
+      const error = str(s['error']);
+      return [{ name, status, ...(error ? { error: this.clean(error) } : {}) }];
+    });
+    return servers.length ? [{ type: 'mcp.status', servers }] : [];
   }
 
   private mapStream(m: Obj): AgentEventDraft[] {
@@ -83,7 +115,7 @@ export class SdkEventMapper {
       .filter((b) => b['type'] === 'text')
       .map((b) => str(b['text']) ?? '')
       .join('\n');
-    if (text.trim()) out.push({ type: 'message.completed', messageId, text });
+    if (text.trim()) out.push({ type: 'message.completed', messageId, text: this.clean(text) });
     for (const b of content) {
       if (b['type'] !== 'tool_use') continue;
       const id = str(b['id']);
@@ -119,7 +151,7 @@ export class SdkEventMapper {
       out.push({
         type: 'tool.result',
         id,
-        output: toolResultText(b['content']),
+        output: this.clean(toolResultText(b['content'])),
         isError: b['is_error'] === true,
       });
     }
@@ -138,7 +170,11 @@ export class SdkEventMapper {
         ? m['errors'].filter((e): e is string => typeof e === 'string')
         : [];
       const message = errors.join('; ') || str(m['result']) || 'Le tour a échoué';
-      out.push({ type: 'error', code: classifyError(message) ?? subtype ?? 'error', message });
+      out.push({
+        type: 'error',
+        code: classifyError(message) ?? subtype ?? 'error',
+        message: this.clean(message),
+      });
     }
     const u = isObj(m['usage']) ? m['usage'] : undefined;
     const cacheRead = num(u?.['cache_read_input_tokens']);

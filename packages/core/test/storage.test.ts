@@ -52,7 +52,7 @@ describe('SQLite + migrations', () => {
       const n = again.raw.prepare('select count(*) c from __drizzle_migrations').get() as {
         c: number;
       };
-      expect(n.c).toBe(3);
+      expect(n.c).toBe(4);
       again.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

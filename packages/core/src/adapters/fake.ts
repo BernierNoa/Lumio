@@ -89,6 +89,13 @@ class FakeSession implements AdapterSession {
   ) {
     this.mode = start.permissionMode;
     sink.setEngineSessionId(start.resume ?? `fake-${randomUUID()}`);
+    const mcp = Object.keys(start.mcpServers ?? {});
+    // Comme le `system/init` du SDK : chaque serveur injecté est annoncé connecté.
+    if (mcp.length)
+      sink.emit({
+        type: 'mcp.status',
+        servers: mcp.map((name) => ({ name, status: 'connected' as const })),
+      });
   }
 
   send(text: string): void {

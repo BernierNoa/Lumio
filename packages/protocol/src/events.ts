@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Id, PermissionDecision, SessionStatus, TurnReason } from './common';
+import { Id, McpServerStatusName, PermissionDecision, SessionStatus, TurnReason } from './common';
 
 /**
  * Événements d'agent (PLAN §6). Le format est commun à tous les adaptateurs : le renderer ne voit
@@ -55,6 +55,16 @@ export const eventPayloads = {
     usage: Usage.optional(),
     durationMs: z.number().int().nonnegative(),
     costUsd: z.number().nonnegative().optional(),
+  }),
+  /** État des serveurs MCP de la session (lancement, puis `system/init` du SDK). Jamais de secret. */
+  'mcp.status': z.object({
+    servers: z.array(
+      z.object({
+        name: z.string(),
+        status: McpServerStatusName,
+        error: z.string().optional(),
+      }),
+    ),
   }),
   error: z.object({ code: z.string(), message: z.string() }),
 } as const;

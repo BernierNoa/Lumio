@@ -1,6 +1,17 @@
 import { z } from 'zod';
 import { type AgentEvent, AgentEventSchema } from './events';
-import { GitDiff, GitStatus, Id, ProjectInfo, SessionInfo, TerminalInfo } from './common';
+import {
+  GitDiff,
+  GitStatus,
+  Id,
+  McpImportItem,
+  McpServerInfo,
+  McpTestResult,
+  ProjectInfo,
+  SessionInfo,
+  TerminalInfo,
+  McpTransport,
+} from './common';
 
 /** Codes d'erreur typés : un message invalide n'est jamais ignoré en silence. */
 export const ErrorCode = z.enum([
@@ -20,6 +31,10 @@ export const ErrorCode = z.enum([
   'git_error',
   'unknown_terminal',
   'pty_unavailable',
+  'unknown_mcp',
+  'duplicate_name',
+  'secret_store_unavailable',
+  'import_failed',
   'internal_error',
 ]);
 export type ErrorCode = z.infer<typeof ErrorCode>;
@@ -68,6 +83,26 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('terminal.resize', Ok),
   reply('terminal.close', Ok),
   reply('terminal.list', z.object({ terminals: z.array(TerminalInfo) })),
+  reply('mcp.list', z.object({ servers: z.array(McpServerInfo) })),
+  reply('mcp.add', z.object({ server: McpServerInfo })),
+  reply('mcp.update', z.object({ server: McpServerInfo })),
+  reply('mcp.remove', Ok),
+  reply('mcp.test', z.object({ server: McpServerInfo, result: McpTestResult })),
+  reply('mcp.bind', z.object({ server: McpServerInfo })),
+  reply(
+    'mcp.importPreview',
+    z.object({
+      previewId: Id,
+      source: z.string(),
+      path: z.string(),
+      items: z.array(McpImportItem),
+    }),
+  ),
+  reply('mcp.import', z.object({ servers: z.array(McpServerInfo) })),
+  reply(
+    'mcp.active',
+    z.object({ servers: z.array(z.object({ name: z.string(), transport: McpTransport })) }),
+  ),
 ]);
 
 export const ServerMessageSchema = z.union([
@@ -81,6 +116,8 @@ export const ServerMessageSchema = z.union([
   z.object({ type: z.literal('session.removed'), sessionId: Id }),
   z.object({ type: z.literal('project.updated'), project: ProjectInfo }),
   z.object({ type: z.literal('project.removed'), projectId: Id }),
+  z.object({ type: z.literal('mcp.updated'), server: McpServerInfo }),
+  z.object({ type: z.literal('mcp.removed'), serverId: Id }),
   z.object({ type: z.literal('terminal.data'), terminalId: Id, data: z.string() }),
   z.object({ type: z.literal('terminal.exit'), terminalId: Id, code: z.number().int().nullable() }),
 ]);
@@ -93,5 +130,7 @@ export type ServerMessage =
   | { type: 'session.removed'; sessionId: string }
   | { type: 'project.updated'; project: z.infer<typeof ProjectInfo> }
   | { type: 'project.removed'; projectId: string }
+  | { type: 'mcp.updated'; server: z.infer<typeof McpServerInfo> }
+  | { type: 'mcp.removed'; serverId: string }
   | { type: 'terminal.data'; terminalId: string; data: string }
   | { type: 'terminal.exit'; terminalId: string; code: number | null };

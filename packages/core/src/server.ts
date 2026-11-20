@@ -19,6 +19,7 @@ import { createLogger, type Logger } from './logger';
 import { MemorySecretStore, type SecretStore } from './secrets';
 import { suggestCommitMessage } from './commit-message';
 import { ProjectGit } from './git';
+import { McpRegistry } from './mcp/registry';
 import { ProjectService } from './project-service';
 import { TerminalManager, type PtyFactory } from './terminal';
 import { SessionManager } from './session-manager';
@@ -43,6 +44,10 @@ export interface CoreOptions {
   chatsDir?: string;
   /** Fabrique de pty injectable (tests) ; défaut : node-pty chargé à la demande. */
   ptyFactory?: PtyFactory;
+  /** Dossier personnel dont `.claude.json` est lu (import MCP). Défaut : celui de l'utilisateur. */
+  homeDir?: string;
+  /** Délai maximal d'un test de connexion MCP (ms). */
+  mcpTestTimeoutMs?: number;
 }
 
 export interface CoreHandle {
@@ -87,14 +92,24 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const chatsDir =
     options.chatsDir ??
     (options.dataDir === ':memory:' ? undefined : join(options.dataDir, 'chats'));
+  // Le registre MCP a besoin des projets, et le gestionnaire de sessions du registre : on les relie ensuite.
+  const ref: { mcp?: McpRegistry } = {};
   const manager = new SessionManager(
     repo,
     options.adapters ?? { claude: new ClaudeAdapter() },
     logger,
-    chatsDir ? { chatsDir } : {},
+    {
+      ...(chatsDir ? { chatsDir } : {}),
+      mcp: { resolveSession: (session) => ref.mcp!.resolveSession(session) },
+    },
   );
 
   const projects = new ProjectService(repo, manager);
+  const mcp = new McpRegistry(repo, secretStore, projects, logger, {
+    ...(options.homeDir ? { homeDir: options.homeDir } : {}),
+    ...(options.mcpTestTimeoutMs ? { testTimeoutMs: options.mcpTestTimeoutMs } : {}),
+  });
+  ref.mcp = mcp;
   const adapters = options.adapters ?? { claude: new ClaudeAdapter() };
   const gitOf = (projectId: string) => new ProjectGit(projects.pathOf(projectId));
 
@@ -147,6 +162,15 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           : { type: 'project.removed', projectId: change.projectId },
       );
     }
+  });
+  const unsubscribeMcp = mcp.subscribe((change) => {
+    for (const ws of wss.clients)
+      send(
+        ws,
+        change.type === 'updated'
+          ? { type: 'mcp.updated', server: change.server }
+          : { type: 'mcp.removed', serverId: change.serverId },
+      );
   });
   const unsubscribeEvents = manager.subscribe((event: AgentEvent) => {
     for (const ws of wss.clients) send(ws, { type: 'event', event });
@@ -211,6 +235,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           data: manager.get(m.sessionId, m.afterSeq),
         };
       case 'session.send':
+        await manager.prepareMcp(m.sessionId);
         manager.send(m.sessionId, m.text, m.attachments);
         return { type: 'reply', id: m.id, command: m.type, data: {} };
       case 'session.interrupt':
@@ -232,6 +257,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         await manager.delete(m.sessionId);
         return { type: 'reply', id: m.id, command: m.type, data: {} };
       case 'session.resume':
+        await manager.prepareMcp(m.sessionId);
         manager.resume(m.sessionId);
         return { type: 'reply', id: m.id, command: m.type, data: {} };
       case 'session.close':
@@ -364,9 +390,55 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           command: m.type,
           data: { terminals: terminals.list(m.projectId) },
         };
-      default:
-        // mcp.* (Phase 6) : schémas validés, pas encore implémentés.
-        throw new ProtocolError('not_implemented', `Commande pas encore disponible : ${m.type}`);
+      case 'mcp.list':
+        return { type: 'reply', id: m.id, command: m.type, data: { servers: mcp.list() } };
+      case 'mcp.add':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { server: await mcp.add(m.server) },
+        };
+      case 'mcp.update':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { server: await mcp.update(m.serverId, m.patch) },
+        };
+      case 'mcp.remove':
+        await mcp.remove(m.serverId);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'mcp.test':
+        return { type: 'reply', id: m.id, command: m.type, data: await mcp.test(m.serverId) };
+      case 'mcp.bind':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { server: mcp.bind(m.serverId, m, m.enabled) },
+        };
+      case 'mcp.importPreview':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: mcp.importPreview(m.source, m.projectId),
+        };
+      case 'mcp.import':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { servers: await mcp.import(m.previewId, m.names, m.enabledGlobal) },
+        };
+      case 'mcp.active':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { servers: mcp.active(m.projectId) },
+        };
     }
   }
 
@@ -388,6 +460,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       unsubscribeEvents();
       unsubscribeSessions();
       unsubscribeProjects();
+      unsubscribeMcp();
       for (const ws of wss.clients) ws.terminate();
       wss.close();
       await new Promise<void>((resolve) => http.close(() => resolve()));

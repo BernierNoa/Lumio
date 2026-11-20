@@ -6,6 +6,9 @@ export interface ChildLike {
   stdout: { on(event: 'data', cb: (chunk: Buffer | string) => void): unknown } | null;
   stderr: { on(event: 'data', cb: (chunk: Buffer | string) => void): unknown } | null;
   on(event: 'exit', cb: (code: number | null) => void): unknown;
+  on(event: 'message', cb: (message: unknown) => void): unknown;
+  /** Canal privé vers le core (utilityProcess) : sert au pont de secrets. */
+  postMessage?(message: unknown): void;
   kill(): boolean;
 }
 
@@ -25,6 +28,8 @@ export interface SupervisorOptions {
   backoffMs?: (attempt: number) => number;
   readyTimeoutMs?: number;
   onStatus?: (status: CoreStatus) => void;
+  /** Appelé pour chaque processus lancé (aussi après un redémarrage) : branche le pont de secrets. */
+  onChild?: (child: ChildLike) => void;
   log?: (line: string) => void;
 }
 
@@ -111,6 +116,7 @@ export class CoreSupervisor {
       env,
     );
     this.child = child;
+    this.o.onChild?.(child);
 
     const settle = (ok: boolean) => {
       if (settled) return;

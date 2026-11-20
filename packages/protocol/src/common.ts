@@ -119,3 +119,83 @@ export const TerminalInfo = z.object({
   exitCode: z.number().int().nullable(),
 });
 export type TerminalInfo = z.infer<typeof TerminalInfo>;
+
+// ───────────────────────── MCP (Phase 6) ─────────────────────────
+
+export const McpTransport = z.enum(['stdio', 'http', 'sse']);
+export type McpTransport = z.infer<typeof McpTransport>;
+
+/** Nom d'un serveur : devient le préfixe des outils (`mcp__<nom>__<outil>`), donc restreint. */
+export const McpName = z
+  .string()
+  .regex(/^[A-Za-z0-9_-]{1,40}$/, 'Lettres, chiffres, _ et - (40 max)');
+export const McpEnvName = z
+  .string()
+  .regex(/^[A-Za-z_][A-Za-z0-9_]{0,127}$/, 'Nom de variable invalide');
+export const McpHeaderName = z
+  .string()
+  .regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$/, "Nom d'en-tête invalide");
+/** Valeur sensible (variable ou en-tête) : jamais relue ni renvoyée par le core. */
+export const McpSecretValue = z
+  .string()
+  .min(1, 'Valeur vide')
+  .max(8192)
+  .refine((v) => !/[\0\r\n]/.test(v), 'Saut de ligne ou octet nul interdit');
+
+export const McpToolInfo = z.object({ name: z.string(), description: z.string() });
+export type McpToolInfo = z.infer<typeof McpToolInfo>;
+
+export const McpTestResult = z.object({
+  ok: z.boolean(),
+  /** Durée de la connexion + listage des outils (ms). */
+  ms: z.number().int().nonnegative(),
+  tools: z.array(McpToolInfo),
+  /** Message clair et actionnable (déjà expurgé des secrets). */
+  error: z.string().optional(),
+  at: z.number().int(),
+});
+export type McpTestResult = z.infer<typeof McpTestResult>;
+
+/** Fiche d'un serveur envoyée au renderer : noms de variables/en-têtes seulement, JAMAIS de valeurs. */
+export const McpServerInfo = z.object({
+  id: Id,
+  name: z.string(),
+  description: z.string(),
+  transport: McpTransport,
+  command: z.string().nullable(),
+  args: z.array(z.string()),
+  url: z.string().nullable(),
+  envKeys: z.array(z.string()),
+  headerKeys: z.array(z.string()),
+  enabled: z.boolean(),
+  enabledGlobal: z.boolean(),
+  bindings: z.array(z.object({ projectId: Id, enabled: z.boolean() })),
+  createdAt: z.number().int(),
+  lastTest: McpTestResult.nullable(),
+});
+export type McpServerInfo = z.infer<typeof McpServerInfo>;
+
+/** Entrée d'un aperçu d'import : noms seulement ; les valeurs restent dans le core. */
+export const McpImportItem = z.object({
+  name: z.string(),
+  transport: McpTransport,
+  command: z.string().nullable(),
+  args: z.array(z.string()),
+  url: z.string().nullable(),
+  envKeys: z.array(z.string()),
+  headerKeys: z.array(z.string()),
+  /** `name` : un serveur du même nom existe ; `identical` : même configuration ; null : nouveau. */
+  duplicate: z.enum(['name', 'identical']).nullable(),
+  /** Entrée inutilisable (type inconnu, commande absente…). */
+  invalid: z.string().nullable(),
+});
+export type McpImportItem = z.infer<typeof McpImportItem>;
+
+export const McpServerStatusName = z.enum([
+  'connected',
+  'failed',
+  'needs-auth',
+  'pending',
+  'disabled',
+  'skipped',
+]);

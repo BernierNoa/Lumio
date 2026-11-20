@@ -52,7 +52,7 @@ interface PendingPermission {
 
 class ClaudeSession implements AdapterSession {
   private readonly channel = createInputChannel<SDKUserMessage>();
-  private readonly mapper = new SdkEventMapper();
+  private readonly mapper: SdkEventMapper;
   private readonly abort = new AbortController();
   private readonly pending = new Map<string, PendingPermission>();
   private readonly q: Query;
@@ -63,6 +63,12 @@ class ClaudeSession implements AdapterSession {
     start: AdapterStartOptions,
     private readonly sink: AdapterSink,
   ) {
+    // Avec les réglages Claude de l'utilisateur, tous ses serveurs sont les siens : on les rapporte tous ;
+    // sinon seuls les serveurs injectés par Lumio comptent (pas les connecteurs du compte).
+    this.mapper = new SdkEventMapper(
+      start.secretValues ?? [],
+      start.useClaudeSettings ? undefined : Object.keys(start.mcpServers ?? {}),
+    );
     const env = { ...(opts.env ?? process.env) };
     if (opts.stripApiKey !== false) {
       delete env['ANTHROPIC_API_KEY'];
@@ -95,6 +101,9 @@ class ClaudeSession implements AdapterSession {
       canUseTool,
       // Chat : aucun outil intégré (le dossier de travail est de toute façon isolé).
       ...(start.restrictTools ? { tools: [] } : {}),
+      ...(start.mcpServers && Object.keys(start.mcpServers).length
+        ? { mcpServers: start.mcpServers }
+        : {}),
       ...(start.model ? { model: start.model } : {}),
       ...(start.resume ? { resume: start.resume } : {}),
       ...(opts.pathToClaudeCodeExecutable

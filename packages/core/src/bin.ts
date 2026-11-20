@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ClaudeAdapter } from './adapters/claude';
 import { FakeAdapter } from './adapters/fake';
+import { MemorySecretStore, RemoteSecretStore, type ParentPortLike } from './secrets';
 import { startCore } from './server';
 
 const { values } = parseArgs({
@@ -82,7 +83,13 @@ const fake =
       })
     : undefined;
 
+// Dans Electron (utilityProcess), les secrets sont demandés au processus principal (safeStorage) par le canal
+// privé du parent ; ailleurs (CLI, tests) ils restent en mémoire et ne sont jamais écrits.
+const parentPort = (process as unknown as { parentPort?: ParentPortLike }).parentPort;
+
 const core = await startCore({
+  secretStore: parentPort ? new RemoteSecretStore(parentPort) : new MemorySecretStore(),
+  ...(process.env['LUMIO_CLAUDE_HOME'] ? { homeDir: process.env['LUMIO_CLAUDE_HOME'] } : {}),
   token,
   dataDir,
   adapters: { claude: new ClaudeAdapter(), ...(fake ? { fake } : {}) },

@@ -2,10 +2,12 @@ import type { AgentEvent, AgentEventDraft, SessionInfo, SessionStatus } from '@l
 import { AgentEventSchema } from '@lumio/protocol';
 import { and, asc, desc, eq, gt, max, or } from 'drizzle-orm';
 import type { LumioDb } from './db';
-import { events, projects, sessions } from './schema';
+import { events, mcpBindings, mcpServers, projects, sessions } from './schema';
 
 type SessionRow = typeof sessions.$inferSelect;
 export type ProjectRow = typeof projects.$inferSelect;
+export type McpRow = typeof mcpServers.$inferSelect;
+export type McpBindingRow = typeof mcpBindings.$inferSelect;
 
 function toInfo(r: SessionRow): SessionInfo {
   return { ...r };
@@ -41,6 +43,56 @@ export class Repo {
 
   setStatus(id: string, status: SessionStatus): void {
     this.updateSession(id, { status });
+  }
+
+  // ---------- serveurs MCP (aucune valeur secrète : seulement des noms de clés) ----------
+
+  listMcp(): McpRow[] {
+    return this.db.select().from(mcpServers).orderBy(asc(mcpServers.createdAt)).all();
+  }
+
+  getMcp(id: string): McpRow | undefined {
+    return this.db.select().from(mcpServers).where(eq(mcpServers.id, id)).get();
+  }
+
+  insertMcp(row: McpRow): void {
+    this.db.insert(mcpServers).values(row).run();
+  }
+
+  updateMcp(id: string, patch: Partial<Omit<McpRow, 'id'>>): void {
+    this.db.update(mcpServers).set(patch).where(eq(mcpServers.id, id)).run();
+  }
+
+  /** Les liaisons partent avec le serveur (clé étrangère en cascade). */
+  deleteMcp(id: string): void {
+    this.db.delete(mcpServers).where(eq(mcpServers.id, id)).run();
+  }
+
+  listMcpBindings(): McpBindingRow[] {
+    return this.db.select().from(mcpBindings).all();
+  }
+
+  /** `enabled: null` retire la liaison. Une seule liaison par (serveur, projet) ou (serveur, session). */
+  setMcpBinding(
+    serverId: string,
+    target: { projectId: string } | { sessionId: string },
+    enabled: boolean | null,
+  ): void {
+    const where =
+      'projectId' in target
+        ? and(eq(mcpBindings.mcpServerId, serverId), eq(mcpBindings.projectId, target.projectId))
+        : and(eq(mcpBindings.mcpServerId, serverId), eq(mcpBindings.sessionId, target.sessionId));
+    this.db.delete(mcpBindings).where(where).run();
+    if (enabled === null) return;
+    this.db
+      .insert(mcpBindings)
+      .values({
+        mcpServerId: serverId,
+        projectId: 'projectId' in target ? target.projectId : null,
+        sessionId: 'sessionId' in target ? target.sessionId : null,
+        enabled,
+      })
+      .run();
   }
 
   // ---------- projets ----------

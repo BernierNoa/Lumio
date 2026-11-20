@@ -17,6 +17,7 @@ import { classifyError } from './errors';
 import { detectGit, validateMentions, validateProjectDir } from './projects';
 import type { AdapterSession, AgentAdapter } from './adapter';
 import { silentLogger, type Logger } from './logger';
+import type { McpLaunch, McpLaunchResolver } from './mcp/registry';
 import type { Repo } from './storage/repo';
 
 export interface CreateSessionParams {
@@ -64,8 +65,26 @@ export class SessionManager {
     private readonly repo: Repo,
     private readonly adapters: Partial<Record<Engine, AgentAdapter>>,
     private readonly logger: Logger = silentLogger,
-    private readonly options: { chatsDir?: string } = {},
+    private readonly options: { chatsDir?: string; mcp?: McpLaunchResolver } = {},
   ) {}
+
+  /** Serveurs MCP résolus à l'avance (async : les secrets viennent du processus principal), consommés par `start`. */
+  private readonly mcpPrepared = new Map<string, McpLaunch>();
+
+  /**
+   * À appeler (await) avant `send`/`resume` d'une session de code non démarrée : résout les serveurs MCP actifs
+   * et leurs secrets. Ne lève jamais : un échec devient un avertissement, la session démarre sans ce serveur.
+   */
+  async prepareMcp(sessionId: string): Promise<void> {
+    const resolver = this.options.mcp;
+    const session = this.repo.getSession(sessionId);
+    if (!resolver || !session || session.kind !== 'code' || this.live.has(sessionId)) return;
+    try {
+      this.mcpPrepared.set(sessionId, await resolver.resolveSession(session));
+    } catch (e) {
+      this.logger.warn('résolution MCP impossible', { error: errMessage(e) });
+    }
+  }
 
   subscribe(listener: EventListener): () => void {
     this.listeners.add(listener);
@@ -153,6 +172,11 @@ export class SessionManager {
     const alive = () => this.live.get(sessionId) === live;
     // Enregistré AVANT adapter.start : un adaptateur peut émettre (ex. identifiant moteur) dès son constructeur.
     this.live.set(sessionId, live);
+    const mcp = this.mcpPrepared.get(sessionId);
+    this.mcpPrepared.delete(sessionId);
+    // Avertissements visibles (serveur ignoré, secret manquant) AVANT le démarrage du moteur.
+    if (mcp?.statuses.length)
+      this.emit(sessionId, { type: 'mcp.status', servers: mcp.statuses }, live);
     try {
       live.adapterSession = adapter.start(
         {
@@ -162,6 +186,9 @@ export class SessionManager {
           resume: session.engineSessionId,
           restrictTools: session.kind === 'chat',
           useClaudeSettings: this.useClaudeSettings(session),
+          ...(mcp && Object.keys(mcp.servers).length
+            ? { mcpServers: mcp.servers, secretValues: mcp.secretValues }
+            : {}),
         },
         {
           emit: (draft) => {

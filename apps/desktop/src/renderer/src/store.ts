@@ -3,6 +3,7 @@ import type {
   CoreStatus,
   GitDiff,
   GitStatus,
+  McpServerInfo,
   ProjectInfo,
   ServerMessage,
   SessionInfo,
@@ -63,7 +64,19 @@ export interface TerminalTab {
   exitCode: number | null;
 }
 
+/** Registre MCP côté renderer : fiches sans aucune valeur secrète. */
+export interface McpState {
+  servers: McpServerInfo[];
+  loaded: boolean;
+  /** Serveur affiché dans l'onglet MCP ; `'new'` = formulaire d'ajout. */
+  selectedId: string | 'new' | null;
+  testing: Record<string, true>;
+  /** Serveurs effectivement injectés par projet (indicateur de l'onglet Code). */
+  active: Record<string, Array<{ name: string; transport: string }>>;
+}
+
 export interface ChatState {
+  mcp: McpState;
   panel: PanelState;
   git: Record<string, GitPanelState>;
   terminals: Record<string, TerminalTab[]>;
@@ -102,6 +115,7 @@ export const DEFAULT_PANEL: PanelState = {
 };
 
 const initial = (): ChatState => ({
+  mcp: { servers: [], loaded: false, selectedId: null, testing: {}, active: {} },
   panel: DEFAULT_PANEL,
   git: {},
   terminals: {},
@@ -190,6 +204,56 @@ export function createChatStore() {
         terminals: omit(s.terminals, projectId),
         activeTerminal: omit(s.activeTerminal, projectId),
       }));
+    },
+    setMcpServers(servers: readonly McpServerInfo[]) {
+      set((s) => ({
+        mcp: {
+          ...s.mcp,
+          servers: [...servers],
+          loaded: true,
+          selectedId:
+            s.mcp.selectedId === 'new' || servers.some((x) => x.id === s.mcp.selectedId)
+              ? s.mcp.selectedId
+              : null,
+        },
+      }));
+    },
+    upsertMcp(server: McpServerInfo) {
+      set((s) => {
+        const exists = s.mcp.servers.some((x) => x.id === server.id);
+        return {
+          mcp: {
+            ...s.mcp,
+            servers: exists
+              ? s.mcp.servers.map((x) => (x.id === server.id ? server : x))
+              : [...s.mcp.servers, server],
+          },
+        };
+      });
+    },
+    removeMcp(serverId: string) {
+      set((s) => ({
+        mcp: {
+          ...s.mcp,
+          servers: s.mcp.servers.filter((x) => x.id !== serverId),
+          selectedId: s.mcp.selectedId === serverId ? null : s.mcp.selectedId,
+          testing: omit(s.mcp.testing, serverId),
+        },
+      }));
+    },
+    selectMcp(id: string | 'new' | null) {
+      set((s) => ({ mcp: { ...s.mcp, selectedId: id } }));
+    },
+    setMcpTesting(id: string, on: boolean) {
+      set((s) => ({
+        mcp: {
+          ...s.mcp,
+          testing: on ? { ...s.mcp.testing, [id]: true as const } : omit(s.mcp.testing, id),
+        },
+      }));
+    },
+    setMcpActive(projectId: string, servers: Array<{ name: string; transport: string }>) {
+      set((s) => ({ mcp: { ...s.mcp, active: { ...s.mcp.active, [projectId]: servers } } }));
     },
     setPanel(patch: Partial<PanelState>) {
       set((s) => ({ panel: { ...s.panel, ...patch } }));
@@ -325,6 +389,8 @@ export function createChatStore() {
       else if (m.type === 'project.updated') actions.upsertProject(m.project);
       else if (m.type === 'project.removed') actions.removeProject(m.projectId);
       else if (m.type === 'terminal.exit') actions.markTerminalExited(m.terminalId, m.code);
+      else if (m.type === 'mcp.updated') actions.upsertMcp(m.server);
+      else if (m.type === 'mcp.removed') actions.removeMcp(m.serverId);
     },
   };
 

@@ -1,4 +1,5 @@
 import type { AgentEventDraft, Engine, PermissionDecision, PermissionMode } from '@lumio/protocol';
+import type { SdkMcpServer } from './mcp/launch';
 
 export interface AdapterStartOptions {
   cwd: string;
@@ -10,6 +11,10 @@ export interface AdapterStartOptions {
   restrictTools?: boolean;
   /** Charger les réglages Claude Code de l'utilisateur (CLAUDE.md, skills, hooks). Défaut : non. */
   useClaudeSettings?: boolean;
+  /** Serveurs MCP injectés (secrets résolus) : à passer tels quels au moteur, jamais à journaliser. */
+  mcpServers?: Record<string, SdkMcpServer>;
+  /** Valeurs à masquer dans tout ce que l'adaptateur remonte (sorties d'outils, erreurs, statuts). */
+  secretValues?: readonly string[];
 }
 
 /** Canal par lequel un adaptateur remonte ce qui se passe, sans jamais connaître le stockage ni le WebSocket. */

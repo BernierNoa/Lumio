@@ -6,6 +6,7 @@ import { createChatStore, type ChatState, type ChatStore } from '../store';
 import { newlyWaiting } from '../code/attention';
 import { ChatController } from './controller';
 import { PanelController } from '../code/panel-controller';
+import { McpController } from '../mcp/mcp-controller';
 import { xtermHost } from '../code/terminal-registry';
 
 export interface Runtime {
@@ -14,6 +15,8 @@ export interface Runtime {
   controller: ChatController;
   /** Diff, commit et terminaux de l'onglet Code. */
   panel: PanelController;
+  /** Registre MCP. */
+  mcp: McpController;
   /** Moteur annoncé par le main (« fake » en développement/test). */
   engine: () => CoreConnection['engine'];
 }
@@ -59,6 +62,7 @@ export function createRuntime(): Runtime {
     client,
     controller: new ChatController(client, store, getEngine),
     panel: new PanelController(client, store, xtermHost),
+    mcp: new McpController(client, store),
     engine: getEngine,
   };
 }

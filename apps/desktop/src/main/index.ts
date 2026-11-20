@@ -1,10 +1,25 @@
 import { CoreStatus } from '@lumio/protocol';
-import { app, BrowserWindow, dialog, ipcMain, Notification, shell, utilityProcess } from 'electron';
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  ipcMain,
+  Notification,
+  safeStorage,
+  shell,
+  utilityProcess,
+} from 'electron';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CoreSupervisor, findFreePort, type ChildLike } from './core-supervisor';
+import {
+  attachSecretBridge,
+  MemorySecretStoreLike,
+  SafeStorageSecretStore,
+  type SecretStoreLike,
+} from './secret-store';
 import { windowOptions } from './window-options';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -18,7 +33,15 @@ let pickCount = 0;
 
 const log = (line: string) => process.stderr.write(`[core] ${line}\n`);
 
+/** Secrets MCP : chiffrés par safeStorage, écrits par ce processus seulement (docs/mcp-secrets.md). */
+function createSecretStore(): SecretStoreLike {
+  // Hook de test de bout en bout (tests uniquement) : safeStorage n'a pas de trousseau sous xvfb.
+  if (process.env['LUMIO_E2E_SECRET_STORE'] === 'memory') return new MemorySecretStoreLike();
+  return new SafeStorageSecretStore(join(app.getPath('userData'), 'secrets.json'), safeStorage);
+}
+
 async function startCore(): Promise<CoreSupervisor> {
+  const secretStore = createSecretStore();
   const engine = process.env['LUMIO_ENGINE'] === 'fake' ? 'fake' : 'claude';
   const entry =
     process.env['LUMIO_CORE_ENTRY'] ?? join(app.getAppPath(), '../../packages/core/dist/bin.js');
@@ -28,6 +51,8 @@ async function startCore(): Promise<CoreSupervisor> {
     const v = process.env[k];
     if (v) extraEnv[k] = v;
   }
+  if (process.env['LUMIO_CLAUDE_HOME'])
+    extraEnv['LUMIO_CLAUDE_HOME'] = process.env['LUMIO_CLAUDE_HOME']; // tests : faux ~/.claude.json
   if (existsSync(native)) extraEnv['LUMIO_SQLITE_NATIVE'] = native; // repli si recompilé (rebuild:electron)
 
   const s = new CoreSupervisor({
@@ -43,6 +68,7 @@ async function startCore(): Promise<CoreSupervisor> {
     port: await findFreePort(),
     token: randomBytes(32).toString('hex'),
     extraEnv,
+    onChild: (child) => attachSecretBridge(child, secretStore),
     log,
     onStatus: (status) => {
       for (const w of BrowserWindow.getAllWindows())

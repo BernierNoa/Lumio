@@ -159,8 +159,8 @@ describe('serveur WebSocket — validation des messages', () => {
     const c = await client(await boot());
     const r1 = await c.reply(c.cmd('session.send', { sessionId: 'inconnue', text: 'x' }));
     expect(r1).toMatchObject({ type: 'error', error: { code: 'unknown_session' } });
-    const r2 = await c.reply(c.cmd('mcp.list'));
-    expect(r2).toMatchObject({ type: 'error', error: { code: 'not_implemented' } });
+    const r2 = await c.reply(c.cmd('mcp.test', { serverId: 'inconnu' }));
+    expect(r2).toMatchObject({ type: 'error', error: { code: 'unknown_mcp' } });
   });
 
   it('toute sortie est valide : chaque message reçu se décode avec le schéma serveur', async () => {

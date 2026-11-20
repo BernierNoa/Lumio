@@ -1,4 +1,4 @@
-import { index, integer, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
+import { index, integer, sqliteTable, text, unique, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 /** Modèle de données — PLAN §5. Les secrets ne sont JAMAIS stockés ici (voir SecretStore). */
 export const projects = sqliteTable('projects', {
@@ -47,18 +47,34 @@ export const events = sqliteTable(
   ],
 );
 
-export const mcpServers = sqliteTable('mcp_servers', {
-  id: text('id').primaryKey(),
-  name: text('name').notNull(),
-  transport: text('transport', { enum: ['stdio', 'http'] }).notNull(),
-  command: text('command'),
-  args: text('args'),
-  url: text('url'),
-  /** Noms des variables d'environnement seulement ; les valeurs sont dans le SecretStore. */
-  envKeys: text('env_keys'),
-  enabledGlobal: integer('enabled_global', { mode: 'boolean' }).notNull().default(false),
-  createdAt: integer('created_at').notNull(),
-});
+export const mcpServers = sqliteTable(
+  'mcp_servers',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    transport: text('transport', { enum: ['stdio', 'http', 'sse'] }).notNull(),
+    command: text('command'),
+    args: text('args'),
+    url: text('url'),
+    /** Noms des variables d'environnement seulement ; les valeurs sont dans le SecretStore. */
+    envKeys: text('env_keys'),
+    /** Noms des en-têtes HTTP seulement ; les valeurs sont dans le SecretStore. */
+    headerKeys: text('header_keys'),
+    /** Interrupteur maître : faux = jamais injecté, quelle que soit la portée. */
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    /** Vrai = appliqué à tous les projets (sauf liaison projet qui le désactive). */
+    enabledGlobal: integer('enabled_global', { mode: 'boolean' }).notNull().default(false),
+    createdAt: integer('created_at').notNull(),
+    /** Dernier test de connexion (statut conservé après redémarrage). */
+    lastTestAt: integer('last_test_at'),
+    lastTestOk: integer('last_test_ok', { mode: 'boolean' }),
+    lastTestMs: integer('last_test_ms'),
+    lastTestTools: text('last_test_tools'),
+    lastTestError: text('last_test_error'),
+  },
+  (t) => [uniqueIndex('mcp_servers_name_unique').on(t.name)],
+);
 
 export const mcpBindings = sqliteTable(
   'mcp_bindings',

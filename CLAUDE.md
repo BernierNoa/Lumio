@@ -25,3 +25,7 @@ Le plan de référence est dans PLAN.md : suivre la phase en cours, ne pas antic
 - `eslint.config.js` (no-restricted-imports) et `tools/arch-check` (lancé par `pnpm lint` et `pnpm test`) font échouer le build si le renderer importe `@lumio/core`/`electron`/Node, ou si le core importe Electron.
 - Fenêtre : `contextIsolation`, `sandbox`, pas de `nodeIntegration` (`apps/desktop/src/main/window-options.ts`, testé). Preload minimal, en CommonJS.
 - Résultats de la Phase 0 : `docs/spikes.md` (SDK épinglé, `settingSources` et `permissionMode` explicites).
+
+## Commits
+- Le seul auteur des commits est « BernierNoa » (identité git locale du dépôt).
+- Aucune mention de Claude/IA dans les commits : pas de trailer `Co-Authored-By`, pas de « Generated with Claude Code », ni dans les messages ni dans les descriptions de PR.

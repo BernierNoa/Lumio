@@ -4,15 +4,19 @@ import { defineConfig } from 'electron-vite';
 
 // CSP stricte en production ; le dev autorise l'inline (React Refresh) et le websocket HMR.
 const CSP_PROD =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:*; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 const CSP_DEV =
-  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' ws://localhost:*; object-src 'none'";
+  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src 'self' ws://localhost:* ws://127.0.0.1:*; object-src 'none'";
 
 export default defineConfig(({ command }) => ({
-  main: {},
+  // Les paquets du workspace (TypeScript) sont embarqués dans le bundle ; les dépendances npm restent externes.
+  main: { build: { externalizeDeps: { exclude: ['@lumio/protocol'] } } },
   preload: {
     // Un preload sandboxé doit être en CommonJS.
-    build: { rollupOptions: { output: { format: 'cjs', entryFileNames: '[name].cjs' } } },
+    build: {
+      externalizeDeps: { exclude: ['@lumio/protocol'] },
+      rollupOptions: { output: { format: 'cjs', entryFileNames: '[name].cjs' } },
+    },
   },
   renderer: {
     plugins: [

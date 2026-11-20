@@ -1,0 +1,94 @@
+import { Button, Card } from '@lumio/ui';
+import { useState } from 'react';
+import { IconCheck, IconCopy } from '../shell/icons';
+import type { TranscriptItem } from './transcript';
+
+function CopyCommand({ command }: { command: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-line bg-panel-2 px-3 py-2">
+      <code className="font-mono text-sm text-fg">{command}</code>
+      <button
+        type="button"
+        aria-label={copied ? 'Copié' : `Copier « ${command} »`}
+        onClick={() => {
+          void navigator.clipboard.writeText(command).then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+          });
+        }}
+        className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-fg-2 hover:bg-panel-3 hover:text-fg"
+      >
+        {copied ? <IconCheck /> : <IconCopy />}
+        {copied ? 'Copié' : 'Copier'}
+      </button>
+    </div>
+  );
+}
+
+/** Erreur d'un tour, avec un message clair pour l'authentification Claude et le binaire introuvable. */
+export function ErrorCard({ item }: { item: Extract<TranscriptItem, { kind: 'error' }> }) {
+  if (item.code === 'auth_required') {
+    return (
+      <Card role="alert" className="border-danger/50" data-testid="error-auth">
+        <h3 className="text-sm font-semibold text-danger">Claude n’est pas connecté</h3>
+        <p className="mt-1 text-sm text-fg-2">
+          Lumio utilise ta connexion Claude Code (ton abonnement), jamais une clé API. Ouvre un
+          terminal, connecte-toi, puis renvoie ton message :
+        </p>
+        <CopyCommand command="claude login" />
+      </Card>
+    );
+  }
+  if (item.code === 'claude_not_found') {
+    return (
+      <Card role="alert" className="border-danger/50" data-testid="error-not-found">
+        <h3 className="text-sm font-semibold text-danger">Claude Code est introuvable</h3>
+        <p className="mt-1 text-sm text-fg-2">
+          Installe Claude Code, connecte-toi, puis relance Lumio :
+        </p>
+        <CopyCommand command="npm install -g @anthropic-ai/claude-code" />
+      </Card>
+    );
+  }
+  return (
+    <Card role="alert" className="border-danger/50" data-testid="error-generic">
+      <h3 className="text-sm font-semibold text-danger">Une erreur est survenue</h3>
+      <p className="mt-1 font-mono text-xs break-words text-fg-2">{item.message}</p>
+    </Card>
+  );
+}
+
+/** Demande de permission (le chat n'a aucun outil, mais si une demande arrive on l'affiche proprement). */
+export function PermissionCard({
+  item,
+  onRespond,
+}: {
+  item: Extract<TranscriptItem, { kind: 'permission' }>;
+  onRespond: (decision: 'allow' | 'deny') => void;
+}) {
+  const pending = item.state === 'pending';
+  return (
+    <Card
+      className="border-warn/50"
+      data-testid="permission-card"
+      role={pending ? 'alertdialog' : undefined}
+      aria-label="Demande d’autorisation"
+    >
+      <h3 className="text-sm font-semibold text-warn">Autorisation demandée : {item.tool}</h3>
+      <pre className="mt-2 max-h-40 overflow-auto rounded-lg border border-line bg-panel-2 p-2 font-mono text-xs text-fg-2">
+        {JSON.stringify(item.input, null, 2)}
+      </pre>
+      {pending ? (
+        <div className="mt-3 flex gap-2">
+          <Button onClick={() => onRespond('allow')}>Autoriser</Button>
+          <Button variant="ghost" onClick={() => onRespond('deny')}>
+            Refuser
+          </Button>
+        </div>
+      ) : (
+        <p className="mt-2 text-xs text-fg-2">{item.state === 'deny' ? 'Refusé' : 'Autorisé'}</p>
+      )}
+    </Card>
+  );
+}

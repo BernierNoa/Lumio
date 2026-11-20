@@ -12,6 +12,9 @@ describe('@lumio/ui — contrastes (≥ 4.5:1, PLAN §4)', () => {
     ['texte secondaire / panneau', tokens.fg2, tokens.panel3],
     ['accent chat / fond', tokens.chat, tokens.bg],
     ['accent code / fond', tokens.code, tokens.bg],
+    ['danger / fond', tokens.danger, tokens.bg],
+    ['avertissement / fond', tokens.warn, tokens.bg],
+    ['danger / panneau', tokens.danger, tokens.panel],
     ['texte bouton / bouton chat', tokens.ink, tokens.chatBtn],
     ['texte bouton / bouton code', tokens.ink, tokens.codeBtn],
   ];

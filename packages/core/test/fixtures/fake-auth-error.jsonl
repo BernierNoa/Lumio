@@ -1,0 +1,2 @@
+{"type": "system", "subtype": "init", "session_id": "fake-auth"}
+{"type": "result", "subtype": "error_during_execution", "is_error": true, "errors": ["Invalid API key \u00b7 Please run /login"], "duration_ms": 120}

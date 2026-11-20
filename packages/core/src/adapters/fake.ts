@@ -25,6 +25,18 @@ export function loadFixture(path: string): Record<string, unknown>[] {
     .map((l) => JSON.parse(l) as Record<string, unknown>);
 }
 
+/** Remplace `{{prompt}}` dans toutes les chaînes d'une ligne de fixture (réponses « écho » réalistes). */
+function substitute<T>(value: T, prompt: string): T {
+  if (typeof value === 'string') return value.split('{{prompt}}').join(prompt) as T;
+  if (Array.isArray(value)) return value.map((v) => substitute(v, prompt)) as T;
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, substitute(v, prompt)]),
+    ) as T;
+  }
+  return value;
+}
+
 const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 
 export class FakeAdapter implements AgentAdapter {
@@ -50,6 +62,9 @@ class FakeSession implements AdapterSession {
     (d: { decision: PermissionDecision; message?: string }) => void
   >();
   private permissionCounter = 0;
+  private turns = 0;
+  /** Rend les identifiants uniques aussi après une reprise (nouvelle instance de session). */
+  private readonly salt = randomUUID().slice(0, 8);
 
   constructor(
     private readonly lines: Record<string, unknown>[],
@@ -61,11 +76,11 @@ class FakeSession implements AdapterSession {
     sink.setEngineSessionId(start.resume ?? `fake-${randomUUID()}`);
   }
 
-  send(): void {
+  send(text: string): void {
     if (this.running) return;
     this.running = true;
     this.aborted = false;
-    this.runTurn()
+    this.runTurn(text)
       .catch((e: unknown) => this.sink.crash(e))
       .finally(() => {
         this.running = false;
@@ -84,10 +99,19 @@ class FakeSession implements AdapterSession {
     this.wake = undefined;
   }
 
-  private async runTurn(): Promise<void> {
+  private async runTurn(prompt: string): Promise<void> {
     const mapper = new SdkEventMapper();
     let last: 'allow' | 'deny' | undefined;
-    const emit = (drafts: AgentEventDraft[]) => drafts.forEach((d) => this.sink.emit(d));
+    // Les vrais identifiants de message du SDK sont uniques ; on les rend uniques par tour dans les fixtures.
+    const turn = ++this.turns;
+    const emit = (drafts: AgentEventDraft[]) =>
+      drafts.forEach((d) =>
+        this.sink.emit(
+          d.type === 'message.delta' || d.type === 'message.completed'
+            ? { ...d, messageId: `${d.messageId}#${this.salt}-${turn}` }
+            : d,
+        ),
+      );
 
     for (const [index, line] of this.lines.entries()) {
       if (this.aborted) break;
@@ -122,7 +146,7 @@ class FakeSession implements AdapterSession {
         );
         last = answer.decision === 'deny' ? 'deny' : 'allow';
       } else {
-        emit(mapper.map(line));
+        emit(mapper.map(substitute(line, prompt)));
       }
     }
 

@@ -10,6 +10,7 @@ import {
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { AgentAdapter } from './adapter';
@@ -34,6 +35,8 @@ export interface CoreOptions {
   secretStore?: SecretStore;
   logger?: Logger;
   allowNonLoopback?: boolean;
+  /** Dossier des espaces de travail isolés des chats. Défaut : <dataDir>/chats. */
+  chatsDir?: string;
 }
 
 export interface CoreHandle {
@@ -74,10 +77,15 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const secretStore = options.secretStore ?? new MemorySecretStore();
   const storage = openStorage(options.dataDir);
   const repo = new Repo(storage.db);
+  repo.resetStaleStatuses();
+  const chatsDir =
+    options.chatsDir ??
+    (options.dataDir === ':memory:' ? undefined : join(options.dataDir, 'chats'));
   const manager = new SessionManager(
     repo,
     options.adapters ?? { claude: new ClaudeAdapter() },
     logger,
+    chatsDir ? { chatsDir } : {},
   );
 
   const http = createServer((_req, res) => {
@@ -110,7 +118,17 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     }
   };
 
-  const unsubscribe = manager.subscribe((event: AgentEvent) => {
+  const unsubscribeSessions = manager.subscribeSessions((change) => {
+    for (const ws of wss.clients) {
+      send(
+        ws,
+        change.type === 'updated'
+          ? { type: 'session.updated', session: change.session }
+          : { type: 'session.removed', sessionId: change.sessionId },
+      );
+    }
+  });
+  const unsubscribeEvents = manager.subscribe((event: AgentEvent) => {
     for (const ws of wss.clients) send(ws, { type: 'event', event });
   });
 
@@ -208,7 +226,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     manager,
     secretStore,
     async close() {
-      unsubscribe();
+      unsubscribeEvents();
+      unsubscribeSessions();
       for (const ws of wss.clients) ws.terminate();
       wss.close();
       await new Promise<void>((resolve) => http.close(() => resolve()));

@@ -6,18 +6,22 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "pnpm --filter @lumio/desktop dev",
+    "dev": "pnpm --filter @lumio/core build && pnpm --filter @lumio/desktop dev",
     "build": "pnpm -r --workspace-concurrency=1 build",
     "test": "vitest run",
     "lint": "eslint . && pnpm --filter @lumio/arch-check check",
     "typecheck": "pnpm -r typecheck",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "dev:fake": "cross-env LUMIO_ENGINE=fake pnpm dev",
+    "e2e": "pnpm --filter @lumio/desktop e2e",
+    "rebuild:electron": "pnpm --filter @lumio/desktop rebuild:electron"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.6",
+    "cross-env": "^10.1.0",
     "eslint": "^10.15.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "globals": "^17.14.0",

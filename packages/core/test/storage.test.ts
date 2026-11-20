@@ -17,6 +17,7 @@ const session = (id: string): SessionInfo => ({
   cwd: '/x',
   branch: null,
   engineSessionId: null,
+  preview: null,
   status: 'idle',
   createdAt: 1,
   updatedAt: 1,
@@ -50,7 +51,7 @@ describe('SQLite + migrations', () => {
       const n = again.raw.prepare('select count(*) c from __drizzle_migrations').get() as {
         c: number;
       };
-      expect(n.c).toBe(1);
+      expect(n.c).toBe(2);
       again.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

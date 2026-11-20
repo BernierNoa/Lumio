@@ -4,3 +4,6 @@ dist/
 *.tsbuildinfo
 spikes/results/*.log
 spikes/results/.*
+apps/desktop/test-results/
+apps/desktop/playwright-report/
+packages/core/native/

@@ -89,6 +89,8 @@ class ClaudeSession implements AdapterSession {
       includePartialMessages: true,
       abortController: this.abort,
       canUseTool,
+      // Chat : aucun outil intégré (le dossier de travail est de toute façon isolé).
+      ...(start.restrictTools ? { tools: [] } : {}),
       ...(start.model ? { model: start.model } : {}),
       ...(start.resume ? { resume: start.resume } : {}),
       ...(opts.pathToClaudeCodeExecutable

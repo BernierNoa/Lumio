@@ -1,0 +1,243 @@
+import { Button, Input } from '@lumio/ui';
+import type { SessionInfo } from '@lumio/protocol';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { IconPencil, IconPlus, IconSearch, IconTrash } from '../shell/icons';
+import { formatWhen, groupConversations } from './groups';
+import { useChat, useRuntime } from './runtime';
+
+function ConfirmDelete({
+  session,
+  onCancel,
+  onConfirm,
+}: {
+  session: SessionInfo;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    cancelRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onCancel();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onCancel]);
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/80 p-4"
+      onClick={onCancel}
+    >
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="del-title"
+        aria-describedby="del-desc"
+        className="w-full max-w-sm rounded-xl border border-line bg-panel p-5 shadow-halo"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 id="del-title" className="text-base font-semibold">
+          Supprimer cette conversation ?
+        </h2>
+        <p id="del-desc" className="mt-2 text-sm text-fg-2">
+          « {session.title} » et tout son historique seront supprimés définitivement.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button ref={cancelRef} variant="ghost" onClick={onCancel}>
+            Annuler
+          </Button>
+          <Button onClick={onConfirm} className="bg-danger! text-ink" data-testid="confirm-delete">
+            Supprimer
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Row({ session, selected }: { session: SessionInfo; selected: boolean }) {
+  const { controller } = useRuntime();
+  const now = useChat((s) => s.now);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(session.title);
+  const [confirming, setConfirming] = useState(false);
+  const working = session.status === 'working' || session.status === 'waiting';
+
+  function commit() {
+    setEditing(false);
+    if (draft.trim() && draft.trim() !== session.title) void controller.rename(session.id, draft);
+  }
+
+  return (
+    <li className="group/row relative">
+      {editing ? (
+        <div className="px-2 py-1.5">
+          <Input
+            autoFocus
+            value={draft}
+            aria-label="Nouveau titre"
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commit}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commit();
+              if (e.key === 'Escape') {
+                setDraft(session.title);
+                setEditing(false);
+              }
+            }}
+          />
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => void controller.select(session.id)}
+          aria-current={selected ? 'true' : undefined}
+          data-testid="conversation-item"
+          className={`flex w-full flex-col gap-0.5 rounded-lg px-3 py-2 text-left transition ${
+            selected ? 'bg-panel-3 shadow-[inset_2px_0_0_var(--accent)]' : 'hover:bg-panel-3'
+          }`}
+        >
+          <span className="flex items-center gap-2">
+            <span className="flex-1 truncate text-sm font-medium text-fg">{session.title}</span>
+            {working ? (
+              <span
+                className="size-1.5 shrink-0 rounded-full bg-accent shadow-accent"
+                role="status"
+                aria-label="Réponse en cours"
+              />
+            ) : (
+              <span className="shrink-0 text-[11px] text-fg-2">
+                {formatWhen(session.updatedAt, now)}
+              </span>
+            )}
+          </span>
+          <span className="truncate text-xs text-fg-2">
+            {session.preview ?? 'Conversation vide'}
+          </span>
+        </button>
+      )}
+      {!editing && (
+        <div className="absolute top-1.5 right-1.5 hidden gap-0.5 rounded-md bg-panel-3 group-focus-within/row:flex group-hover/row:flex">
+          <button
+            type="button"
+            aria-label={`Renommer « ${session.title} »`}
+            onClick={() => {
+              setDraft(session.title);
+              setEditing(true);
+            }}
+            className="rounded-md p-1.5 text-fg-2 hover:text-fg"
+          >
+            <IconPencil />
+          </button>
+          <button
+            type="button"
+            aria-label={`Supprimer « ${session.title} »`}
+            onClick={() => setConfirming(true)}
+            className="rounded-md p-1.5 text-fg-2 hover:text-danger"
+          >
+            <IconTrash />
+          </button>
+        </div>
+      )}
+      {confirming && (
+        <ConfirmDelete
+          session={session}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => {
+            setConfirming(false);
+            void controller.remove(session.id);
+          }}
+        />
+      )}
+    </li>
+  );
+}
+
+function ListSkeleton() {
+  return (
+    <div
+      className="space-y-2 px-3 py-2"
+      aria-busy="true"
+      aria-label="Chargement des conversations"
+      data-testid="list-skeleton"
+    >
+      {[0, 1, 2, 3].map((i) => (
+        <div key={i} className="animate-pulse rounded-lg bg-panel-3 p-3">
+          <div className="h-3 w-2/3 rounded bg-line" />
+          <div className="mt-2 h-2.5 w-full rounded bg-line/70" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function ConversationList() {
+  const { controller, store } = useRuntime();
+  const sessions = useChat((s) => s.sessions);
+  const selectedId = useChat((s) => s.selectedId);
+  const search = useChat((s) => s.search);
+  const listLoaded = useChat((s) => s.listLoaded);
+  const now = useChat((s) => s.now);
+  const groups = useMemo(
+    () => groupConversations(Object.values(sessions), now, search),
+    [sessions, search, now],
+  );
+  const total = Object.values(sessions).filter((s) => s.kind === 'chat').length;
+
+  return (
+    <section
+      aria-label="Conversations"
+      className="flex w-[280px] shrink-0 flex-col border-r border-line bg-panel"
+    >
+      <div className="flex items-center justify-between gap-2 p-3">
+        <h2 className="text-sm font-medium">Conversations</h2>
+        <Button
+          onClick={() => controller.newChat()}
+          data-testid="new-chat"
+          aria-label="Nouveau chat"
+        >
+          <IconPlus />
+          Nouveau chat
+        </Button>
+      </div>
+      <div className="relative px-3 pb-2">
+        <span className="pointer-events-none absolute top-2.5 left-5 text-fg-2">
+          <IconSearch />
+        </span>
+        <Input
+          className="pl-8"
+          placeholder="Rechercher…"
+          aria-label="Rechercher dans les conversations"
+          value={search}
+          onChange={(e) => store.actions.setSearch(e.target.value)}
+        />
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto pb-3">
+        {!listLoaded ? (
+          <ListSkeleton />
+        ) : total === 0 ? (
+          <p className="px-5 py-8 text-center text-sm text-fg-2" data-testid="list-empty">
+            Aucune conversation pour l’instant.
+            <br />
+            Écris un message pour commencer.
+          </p>
+        ) : groups.length === 0 ? (
+          <p className="px-5 py-8 text-center text-sm text-fg-2">
+            Aucun résultat pour « {search} ».
+          </p>
+        ) : (
+          groups.map((g) => (
+            <div key={g.id} className="mt-2">
+              <h3 className="px-4 py-1 text-[11px] font-medium tracking-wider text-fg-2 uppercase">
+                {g.label}
+              </h3>
+              <ul className="px-1.5">
+                {g.sessions.map((s) => (
+                  <Row key={s.id} session={s} selected={s.id === selectedId} />
+                ))}
+              </ul>
+            </div>
+          ))
+        )}
+      </div>
+    </section>
+  );
+}

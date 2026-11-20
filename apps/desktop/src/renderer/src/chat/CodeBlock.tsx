@@ -1,0 +1,63 @@
+import { useEffect, useState } from 'react';
+import { IconCheck, IconCopy } from '../shell/icons';
+import { highlight } from './highlight';
+
+/** Bloc de code coloré (Shiki, chargé à la demande) avec bouton « Copier ». */
+export function CodeBlock({ code, language }: { code: string; language?: string | undefined }) {
+  const [html, setHtml] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    highlight(code, language)
+      .then((out) => {
+        if (!cancelled) setHtml(out);
+      })
+      .catch(() => {
+        if (!cancelled) setHtml(null); // repli : code brut
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [code, language]);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    } catch {
+      /* presse-papiers indisponible */
+    }
+  }
+
+  return (
+    <div
+      className="group/code my-3 overflow-hidden rounded-xl border border-line bg-panel-2"
+      data-testid="code-block"
+    >
+      <div className="flex items-center justify-between border-b border-line px-3 py-1.5">
+        <span className="font-mono text-[11px] text-fg-2">{language || 'texte'}</span>
+        <button
+          type="button"
+          onClick={() => void copy()}
+          aria-label={copied ? 'Copié' : 'Copier le code'}
+          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-fg-2 transition hover:bg-panel-3 hover:text-fg"
+        >
+          {copied ? <IconCheck /> : <IconCopy />}
+          {copied ? 'Copié' : 'Copier'}
+        </button>
+      </div>
+      {html ? (
+        <div
+          className="code-html overflow-x-auto p-3 text-[13px] leading-relaxed"
+          dangerouslySetInnerHTML={{ __html: html }}
+        />
+      ) : (
+        <pre className="overflow-x-auto p-3 font-mono text-[13px] leading-relaxed text-fg">
+          <code>{code}</code>
+        </pre>
+      )}
+    </div>
+  );
+}

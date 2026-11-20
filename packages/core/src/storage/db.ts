@@ -32,7 +32,9 @@ export function openStorage(dataDirOrMemory: string): Storage {
     mkdirSync(dataDirOrMemory, { recursive: true });
     file = join(dataDirOrMemory, 'lumio.db');
   }
-  const raw = new Database(file);
+  // ABI : Electron et Node n'utilisent pas le même binaire natif (voir `pnpm rebuild:electron`).
+  const nativeBinding = process.env['LUMIO_SQLITE_NATIVE'];
+  const raw = new Database(file, nativeBinding ? { nativeBinding } : {});
   raw.pragma('journal_mode = WAL');
   raw.pragma('foreign_keys = ON');
   const db = drizzle(raw, { schema });

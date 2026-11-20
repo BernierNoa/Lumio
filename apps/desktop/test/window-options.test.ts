@@ -19,9 +19,13 @@ describe('@lumio/desktop — isolation du renderer (PLAN §2)', () => {
     expect(o.backgroundColor).toBe('#07070B');
   });
 
-  it('le preload reste minimal : uniquement contextBridge', () => {
+  it('le preload reste minimal : amorçage du core uniquement, aucun IPC métier', () => {
     const src = readFileSync(resolve(import.meta.dirname, '../src/preload/index.ts'), 'utf8');
-    expect(src).not.toMatch(/ipcRenderer|require\(|child_process|fs/);
+    expect(src).not.toMatch(/require\(|child_process|\bfs\b|ipcRenderer\.send\(/);
     expect(src.match(/exposeInMainWorld/g)).toHaveLength(1);
+    // Seuls canaux autorisés : l'amorçage du core (connexion + état).
+    const channels = [...src.matchAll(/ipcRenderer\.\w+\(\s*'([^']+)'/g)].map((m) => m[1]);
+    expect(channels.length).toBeGreaterThan(0);
+    for (const c of channels) expect(c).toMatch(/^lumio:core-(connection|status)$/);
   });
 });

@@ -1,0 +1,10 @@
+import { defineConfig } from '@playwright/test';
+
+export default defineConfig({
+  testDir: 'e2e',
+  timeout: 90_000,
+  expect: { timeout: 15_000 },
+  workers: 1, // une seule instance d'Electron à la fois
+  reporter: [['list']],
+  use: { trace: 'off' },
+});

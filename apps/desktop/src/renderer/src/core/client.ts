@@ -1,0 +1,219 @@
+import {
+  decodeServerMessage,
+  encodeClientMessage,
+  ProtocolError,
+  type ClientMessage,
+  type CoreConnection,
+  type ServerMessage,
+} from '@lumio/protocol';
+import type { ChatStore } from '../store';
+
+/** Sous-ensemble de WebSocket utilisé ici (permet un faux socket en test). */
+export interface SocketLike {
+  readyState: number;
+  send(data: string): void;
+  close(): void;
+  onopen: (() => void) | null;
+  onclose: (() => void) | null;
+  onerror: (() => void) | null;
+  onmessage: ((e: { data: unknown }) => void) | null;
+}
+
+export interface ClientOptions {
+  store: ChatStore;
+  /** Adresse + jeton du core (fournis par le main via le preload). */
+  getConnection: () => Promise<CoreConnection>;
+  createSocket?: (url: string) => SocketLike;
+  /** Délai avant la n-ième tentative de reconnexion (ms). */
+  backoffMs?: (attempt: number) => number;
+  requestTimeoutMs?: number;
+}
+
+type CommandInput = {
+  [K in ClientMessage['type']]: Omit<Extract<ClientMessage, { type: K }>, 'id'>;
+}[ClientMessage['type']];
+type Reply = Extract<ServerMessage, { type: 'reply' }>;
+
+const OPEN = 1;
+
+/**
+ * Client WebSocket du core : reconnexion automatique, requêtes corrélées par id, validation zod de
+ * chaque message reçu (un message invalide est signalé, jamais ignoré en silence).
+ */
+export class CoreClient {
+  private socket: SocketLike | undefined;
+  private attempt = 0;
+  private closedByUser = false;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private counter = 0;
+  private unwatch: (() => void) | undefined;
+  private resyncing = new Set<string>();
+  private pending = new Map<
+    string,
+    {
+      resolve: (r: Reply) => void;
+      reject: (e: Error) => void;
+      timer: ReturnType<typeof setTimeout>;
+    }
+  >();
+
+  constructor(private readonly o: ClientOptions) {}
+
+  connect(): void {
+    this.closedByUser = false;
+    // Trou de séquence détecté par le store : on recharge depuis le dernier seq connu.
+    this.unwatch ??= this.o.store.subscribe((state) => {
+      if (state.link !== 'open') return;
+      for (const id of Object.keys(state.stale)) {
+        if (this.resyncing.has(id)) continue;
+        this.resyncing.add(id);
+        void this.loadHistory(id)
+          .catch(() => undefined)
+          .finally(() => this.resyncing.delete(id));
+      }
+    });
+    void this.open();
+  }
+
+  close(): void {
+    this.closedByUser = true;
+    this.unwatch?.();
+    this.unwatch = undefined;
+    clearTimeout(this.timer);
+    this.socket?.close();
+    this.socket = undefined;
+    this.rejectAll(new Error('Connexion fermée'));
+  }
+
+  private async open(): Promise<void> {
+    const { store } = this.o;
+    store.actions.setLink('connecting');
+    let connection: CoreConnection;
+    try {
+      connection = await this.o.getConnection();
+    } catch (e) {
+      store.actions.addNotice(
+        'request',
+        `Connexion au cœur impossible : ${e instanceof Error ? e.message : String(e)}`,
+      );
+      return this.scheduleReconnect();
+    }
+    const url = `${connection.url}/?token=${encodeURIComponent(connection.token)}`;
+    const socket = (
+      this.o.createSocket ?? ((u: string) => new WebSocket(u) as unknown as SocketLike)
+    )(url);
+    this.socket = socket;
+
+    socket.onopen = () => {
+      this.attempt = 0;
+      store.actions.setLink('open');
+      void this.resync();
+    };
+    socket.onmessage = (e) => this.onRaw(String(e.data));
+    socket.onerror = () => undefined; // onclose suit toujours : la reconnexion s'y fait
+    socket.onclose = () => {
+      if (this.socket !== socket) return;
+      this.socket = undefined;
+      store.actions.setLink('closed');
+      this.rejectAll(new Error('Le cœur est injoignable'));
+      if (!this.closedByUser) this.scheduleReconnect();
+    };
+  }
+
+  private scheduleReconnect(): void {
+    clearTimeout(this.timer);
+    const delay = (this.o.backoffMs ?? ((n) => Math.min(400 * 2 ** n, 5000)))(this.attempt++);
+    this.timer = setTimeout(() => void this.open(), delay);
+  }
+
+  private onRaw(raw: string): void {
+    let message: ServerMessage;
+    try {
+      message = decodeServerMessage(raw);
+    } catch (e) {
+      const detail = e instanceof ProtocolError ? e.message : String(e);
+      this.o.store.actions.addNotice('protocol', `Message du cœur invalide (${detail})`);
+      return;
+    }
+    if (message.type === 'reply' || (message.type === 'error' && message.id)) {
+      const p = this.pending.get(message.id!);
+      if (!p) return;
+      this.pending.delete(message.id!);
+      clearTimeout(p.timer);
+      if (message.type === 'error')
+        p.reject(new CoreError(message.error.code, message.error.message));
+      else p.resolve(message);
+      return;
+    }
+    if (message.type === 'error') {
+      this.o.store.actions.addNotice('request', `${message.error.code} : ${message.error.message}`);
+      return;
+    }
+    this.o.store.actions.applyServerMessage(message);
+  }
+
+  /** Après (re)connexion : liste des sessions, et rattrapage des sessions ouvertes. */
+  private async resync(): Promise<void> {
+    const { store } = this.o;
+    try {
+      const list = await this.request({ type: 'session.list' });
+      if (list.command === 'session.list') store.actions.setSessions(list.data.sessions);
+      const s = store.getState();
+      for (const id of Object.keys(s.loaded)) await this.loadHistory(id);
+    } catch {
+      /* la perte du lien relancera resync à la reconnexion */
+    }
+  }
+
+  /** Charge (ou complète) l'historique d'une session depuis le dernier seq connu. */
+  async loadHistory(sessionId: string): Promise<void> {
+    const { store } = this.o;
+    const known = store.getState().events[sessionId];
+    const afterSeq = known?.length ? known.at(-1)!.seq : undefined;
+    const r = await this.request({
+      type: 'session.get',
+      sessionId,
+      ...(afterSeq === undefined ? {} : { afterSeq }),
+    });
+    if (r.command === 'session.get') store.actions.setHistory(r.data.session, r.data.events);
+  }
+
+  request(cmd: CommandInput): Promise<Reply> {
+    const socket = this.socket;
+    if (!socket || socket.readyState !== OPEN)
+      return Promise.reject(new CoreError('unavailable', 'Le cœur est injoignable'));
+    const id = `r${++this.counter}`;
+    return new Promise<Reply>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(new CoreError('timeout', 'Le cœur ne répond pas'));
+      }, this.o.requestTimeoutMs ?? 15_000);
+      this.pending.set(id, { resolve, reject, timer });
+      try {
+        socket.send(encodeClientMessage({ ...cmd, id } as ClientMessage));
+      } catch (e) {
+        this.pending.delete(id);
+        clearTimeout(timer);
+        reject(e instanceof Error ? e : new Error(String(e)));
+      }
+    });
+  }
+
+  private rejectAll(error: Error): void {
+    for (const [id, p] of this.pending) {
+      clearTimeout(p.timer);
+      p.reject(error);
+      this.pending.delete(id);
+    }
+  }
+}
+
+export class CoreError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'CoreError';
+  }
+}

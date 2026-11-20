@@ -18,6 +18,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # better-sqlite3 (Node-API) doit se charger dans Electron ; recompile @electron/rebuild sinon.
+      - run: pnpm rebuild:electron
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
@@ -25,3 +27,6 @@ jobs:
       # Phase 1 point 8 : node-pty doit se charger dans le processus Electron sous Windows.
       - name: node-pty se charge dans Electron
         run: pnpm --filter @lumio/desktop pty-smoke
+      # Phase 3 : parcours du Chat avec le moteur fake (aucun appel à Claude).
+      - name: e2e Playwright (Electron, moteur fake)
+        run: pnpm e2e

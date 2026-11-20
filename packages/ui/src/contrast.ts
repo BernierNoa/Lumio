@@ -11,6 +11,8 @@ export const tokens = {
   code: '#60A5FA',
   codeBtn: '#3B82F6',
   ink: '#07070B',
+  danger: '#F87171',
+  warn: '#FBBF24',
 } as const;
 
 function channel(v: number): number {

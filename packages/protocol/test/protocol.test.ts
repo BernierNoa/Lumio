@@ -171,6 +171,7 @@ describe('messages serveur (validés en sortie)', () => {
     cwd: '/x',
     branch: null,
     engineSessionId: null,
+    preview: null,
     status: 'idle',
     createdAt: 1,
     updatedAt: 1,

@@ -19,6 +19,7 @@ export const sessions = sqliteTable('sessions', {
   cwd: text('cwd').notNull(),
   branch: text('branch'),
   engineSessionId: text('engine_session_id'),
+  preview: text('preview'),
   status: text('status', { enum: ['idle', 'working', 'waiting', 'error'] }).notNull(),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),

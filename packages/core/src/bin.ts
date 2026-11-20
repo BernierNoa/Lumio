@@ -8,7 +8,10 @@ import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { ClaudeAdapter } from './adapters/claude';
+import { FakeAdapter } from './adapters/fake';
 import { startCore } from './server';
 
 const { values } = parseArgs({
@@ -45,9 +48,21 @@ if (!token) {
   }
 }
 
+// Moteur `fake` (développement et tests UI, sans consommer de quota) : LUMIO_ENGINE=fake.
+const fake =
+  process.env['LUMIO_ENGINE'] === 'fake'
+    ? new FakeAdapter({
+        fixture:
+          process.env['LUMIO_FAKE_FIXTURE'] ??
+          fileURLToPath(new URL('../test/fixtures/fake-chat.jsonl', import.meta.url)),
+        delayMs: Number(process.env['LUMIO_FAKE_DELAY'] ?? 25),
+      })
+    : undefined;
+
 const core = await startCore({
   token,
   dataDir,
+  adapters: { claude: new ClaudeAdapter(), ...(fake ? { fake } : {}) },
   ...(values.host ? { host: values.host } : {}),
   ...(values.port ? { port: Number(values.port) } : {}),
 });

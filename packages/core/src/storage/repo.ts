@@ -1,6 +1,6 @@
 import type { AgentEvent, AgentEventDraft, SessionInfo, SessionStatus } from '@lumio/protocol';
 import { AgentEventSchema } from '@lumio/protocol';
-import { and, asc, desc, eq, gt, max } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, max, or } from 'drizzle-orm';
 import type { LumioDb } from './db';
 import { events, sessions } from './schema';
 
@@ -40,6 +40,15 @@ export class Repo {
 
   setStatus(id: string, status: SessionStatus): void {
     this.updateSession(id, { status });
+  }
+
+  /** Au démarrage du core, aucun adaptateur n'est vivant : « working/waiting » est obsolète. */
+  resetStaleStatuses(): void {
+    this.db
+      .update(sessions)
+      .set({ status: 'idle' })
+      .where(or(eq(sessions.status, 'working'), eq(sessions.status, 'waiting')))
+      .run();
   }
 
   deleteSession(id: string): void {

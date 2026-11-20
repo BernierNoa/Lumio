@@ -74,3 +74,41 @@ export const IconSend = () => (
     <path d="M5 12h14M13 6l6 6-6 6" />
   </Svg>
 );
+
+export const IconPlus = () => (
+  <Svg>
+    <path d="M12 5v14M5 12h14" />
+  </Svg>
+);
+export const IconPencil = () => (
+  <Svg>
+    <path d="M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4" />
+  </Svg>
+);
+export const IconTrash = () => (
+  <Svg>
+    <path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3" />
+  </Svg>
+);
+export const IconCopy = () => (
+  <Svg>
+    <rect x="9" y="9" width="11" height="11" rx="2" />
+    <path d="M5 15V6a2 2 0 0 1 2-2h9" />
+  </Svg>
+);
+export const IconCheck = () => (
+  <Svg>
+    <path d="m5 12 5 5L20 7" />
+  </Svg>
+);
+export const IconStop = () => (
+  <Svg>
+    <rect x="6" y="6" width="12" height="12" rx="2" />
+  </Svg>
+);
+export const IconSearch = () => (
+  <Svg>
+    <circle cx="11" cy="11" r="6" />
+    <path d="m20 20-4-4" />
+  </Svg>
+);

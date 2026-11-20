@@ -32,6 +32,8 @@ export const SessionInfo = z.object({
   cwd: z.string(),
   branch: z.string().nullable(),
   engineSessionId: z.string().nullable(),
+  /** Début du dernier message (aperçu dans la liste des conversations). */
+  preview: z.string().nullable(),
   status: SessionStatus,
   createdAt: z.number().int(),
   updatedAt: z.number().int(),

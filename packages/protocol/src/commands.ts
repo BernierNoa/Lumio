@@ -24,7 +24,8 @@ export const clientCommands = [
   cmd('session.create', {
     kind: SessionKind,
     engine: Engine.default('claude'),
-    cwd: z.string().min(1),
+    /** Obligatoire pour `code` ; pour `chat`, le core crée un dossier de travail isolé. */
+    cwd: z.string().min(1).optional(),
     title: z.string().optional(),
     projectId: Id.optional(),
     model: z.string().optional(),

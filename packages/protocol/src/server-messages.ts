@@ -50,9 +50,14 @@ export const ServerMessageSchema = z.union([
   /** `id` présent si l'erreur répond à une commande identifiable. */
   z.object({ type: z.literal('error'), id: Id.optional(), error: WireError }),
   z.object({ type: z.literal('ready'), protocol: z.literal(1) }),
+  /** Synchronisation de la liste : une session créée, renommée, changée de statut… */
+  z.object({ type: z.literal('session.updated'), session: SessionInfo }),
+  z.object({ type: z.literal('session.removed'), sessionId: Id }),
 ]);
 export type ServerMessage =
   | { type: 'event'; event: AgentEvent }
   | z.infer<typeof ReplySchema>
   | { type: 'error'; id?: string; error: WireError }
-  | { type: 'ready'; protocol: 1 };
+  | { type: 'ready'; protocol: 1 }
+  | { type: 'session.updated'; session: z.infer<typeof SessionInfo> }
+  | { type: 'session.removed'; sessionId: string };

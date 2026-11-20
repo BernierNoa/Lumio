@@ -2,7 +2,9 @@ import { lazy, Suspense, useEffect } from 'react';
 import { useRoute, type Route } from './router';
 import { Sidebar } from './shell/Sidebar';
 import { TitleBar } from './shell/TitleBar';
-import { ChatView, CodeView, McpView, SettingsView } from './shell/Views';
+import { ChatRuntimeProvider } from './chat/runtime';
+import { ChatView } from './chat/ChatView';
+import { CodeView, McpView, SettingsView } from './shell/Views';
 
 // Page /design : chargée uniquement en développement (code mort éliminé du build).
 const DesignPage = import.meta.env.DEV ? lazy(() => import('./pages/Design')) : null;
@@ -27,7 +29,8 @@ export function App() {
       <TitleBar />
       <div className="flex min-h-0 flex-1">
         <Sidebar route={route} />
-        {route === 'chat' && <ChatView />}
+        {/* Le client du core vit toute la durée de l'app : changer d'onglet ne coupe pas le streaming. */}
+        <ChatRuntimeProvider>{route === 'chat' && <ChatView />}</ChatRuntimeProvider>
         {route === 'code' && <CodeView />}
         {route === 'mcp' && <McpView />}
         {route === 'settings' && <SettingsView />}

@@ -1,4 +1,5 @@
 import type { AgentEventDraft } from '@lumio/protocol';
+import { classifyError } from '../errors';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -136,11 +137,8 @@ export class SdkEventMapper {
       const errors = Array.isArray(m['errors'])
         ? m['errors'].filter((e): e is string => typeof e === 'string')
         : [];
-      out.push({
-        type: 'error',
-        code: subtype ?? 'error',
-        message: errors.join('; ') || str(m['result']) || 'Le tour a échoué',
-      });
+      const message = errors.join('; ') || str(m['result']) || 'Le tour a échoué';
+      out.push({ type: 'error', code: classifyError(message) ?? subtype ?? 'error', message });
     }
     const u = isObj(m['usage']) ? m['usage'] : undefined;
     const cacheRead = num(u?.['cache_read_input_tokens']);

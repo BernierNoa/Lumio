@@ -130,7 +130,7 @@ Critères : tests Vitest du `SessionManager` avec `FakeAdapter`, et une requête
 
 Notes Phase 2 : commandes ajoutées au §6 : `session.resume`, `session.close` ; moteur `fake` (tests/CLI) en plus de `claude` ; `git.*`, `terminal.*`, `mcp.*` sont validées par le protocole mais renvoient `not_implemented` jusqu'aux Phases 5/6 ; `better-sqlite3` sera à recompiler pour l'ABI d'Electron (`@electron/rebuild`) quand le main démarrera le core (Phase 7 au plus tard) ; les fixtures vivent dans `packages/core/test/fixtures/` ; CLI de test : `pnpm --filter @lumio/core cli -- --approve allow`.
 
-### Phase 3 — Onglet Chat
+### Phase 3 — Onglet Chat — ✅ fait (e2e Playwright + conversation réelle validés sous Linux le 2026-11-20 ; à valider sous Windows : `pnpm dev`, `LUMIO_E2E_CLAUDE=1 pnpm e2e`)
 
 - Liste des chats groupée (Aujourd'hui, Hier, 7 derniers jours), recherche, renommer, supprimer, « Nouveau chat ».
 - Conversation : rendu markdown + code coloré, streaming, bouton Stop, sélecteur de modèle, appels MCP affichés en ligne.
@@ -138,6 +138,8 @@ Notes Phase 2 : commandes ajoutées au §6 : `session.resume`, `session.close` ;
 - Titre auto du chat après le premier échange.
 
 Critères : créer, reprendre après redémarrage de l'app, et supprimer un chat ; le streaming est fluide.
+
+Notes Phase 3 : le core tourne dans un `utilityProcess` supervisé par le main (même port et même jeton après redémarrage) ; `pnpm dev` compile le core puis lance l'app ; `pnpm dev:fake` (moteur fake, sans quota) ; `pnpm e2e` (Playwright + Electron, fake) ; `better-sqlite3` ≥ 12 est en Node-API avec binaires précompilés : il se charge tel quel dans Electron (`pnpm rebuild:electron` le vérifie et ne recompile qu'en repli) ; chat = dossier isolé `<données>/core/chats/<id>` + aucun outil intégré (`tools: []`) ; titre auto = début du 1er message ; modèles : Sonnet 5.5 (défaut), Opus 5.5, Haiku 5.5.
 
 ### Phase 4 — Onglet Code (cœur)
 

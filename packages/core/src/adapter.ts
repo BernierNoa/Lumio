@@ -6,6 +6,8 @@ export interface AdapterStartOptions {
   permissionMode: PermissionMode;
   /** Identifiant de session du moteur à reprendre (`resume`). */
   resume?: string | null;
+  /** Conversation sans outil : aucun outil intégré (pas de fichiers, pas de terminal). */
+  restrictTools?: boolean;
 }
 
 /** Canal par lequel un adaptateur remonte ce qui se passe, sans jamais connaître le stockage ni le WebSocket. */

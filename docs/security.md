@@ -11,8 +11,9 @@
 
 ## Ce que Lumio ne fait jamais
 
-- Lire, copier, stocker ou réutiliser les identifiants/jetons OAuth de Claude (`claude auth status` : seul le booléen `loggedIn` est lu).
-- Utiliser une clé API (`ANTHROPIC_API_KEY` est retirée de l'environnement).
+- Lire, copier, stocker ou réutiliser les identifiants/jetons OAuth des CLI (`claude auth status`, `codex login status`, `agy models` uniquement).
+- Utiliser une clé API (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY` sont retirées de l'environnement).
+- Laisser des secrets MCP sur le disque : les dossiers temporaires par session (`0700`, fichiers `0600`) générés pour Codex/Antigravity sont supprimés à la fermeture de la session ; pour Codex, les valeurs transitent uniquement par l'environnement enfant, jamais dans `argv`.
 - Lire autre chose que la section `mcpServers` de `~/.claude.json`.
 - Exécuter une commande Git destructive (reset, clean, checkout de fichier, push, force).
 - Laisser l'agent piloter le terminal intégré, ni choisir lui-même un dossier hors projet.

@@ -1,6 +1,6 @@
 # Lumio
 
-Application desktop (Windows d'abord) qui pilote **Claude Code** avec **ton abonnement Claude** — pas de clé API.
+Application desktop (Windows d'abord) qui pilote **Claude Code**, **Codex CLI (ChatGPT)** et **Antigravity CLI (Gemini)** avec **tes abonnements personnels** — pas de clé API.
 Chat en streaming, sessions de code avec permissions validées dans l'interface, diff / terminal / commit,
 registre central de serveurs MCP.
 
@@ -52,4 +52,4 @@ Le cœur démarre aussi seul : `node packages/core/dist/bin.js --data-dir <dossi
 
 ## Documentation
 
-[Sécurité](docs/security.md) · [Secrets MCP](docs/mcp-secrets.md) · [Limites connues](docs/known-limits.md) · [Checklist MVP](docs/mvp-checklist.md) · [Spikes](docs/spikes.md)
+[Fournisseurs](docs/providers.md) · [Spikes fournisseurs](docs/spikes-providers.md) · [Sécurité](docs/security.md) · [Secrets MCP](docs/mcp-secrets.md) · [Limites connues](docs/known-limits.md) · [Checklist MVP](docs/mvp-checklist.md) · [Spikes](docs/spikes.md)

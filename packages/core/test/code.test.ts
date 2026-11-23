@@ -7,6 +7,7 @@ import type { AdapterStartOptions, AgentAdapter } from '../src/adapter';
 import { FakeAdapter } from '../src/adapters/fake';
 import { ProjectService, type ProjectChange } from '../src/project-service';
 import { SessionManager } from '../src/session-manager';
+import { SettingsService } from '../src/settings';
 import { openStorage, type Storage } from '../src/storage/db';
 import { Repo } from '../src/storage/repo';
 import { fixture, record, waitFor } from './helpers';
@@ -38,9 +39,12 @@ const routes = () => ({
 
 function setup(adapter?: AgentAdapter) {
   const a = adapter ?? new FakeAdapter({ fixture: fixture('fake-chat.jsonl'), routes: routes() });
-  const manager = new SessionManager(repo, { fake: a });
+  const settings = new SettingsService(repo);
+  const manager = new SessionManager(repo, { fake: a }, undefined, {
+    claude: (id) => settings.effective(id ? repo.getProject(id) : undefined),
+  });
   managers.push(manager);
-  return { manager, projects: new ProjectService(repo, manager) };
+  return { manager, projects: new ProjectService(repo, manager, settings) };
 }
 
 const mkProject = (name = 'proj') => {

@@ -18,3 +18,6 @@ export const CoreStatus = z.object({
   restarts: z.number().int().nonnegative(),
 });
 export type CoreStatus = z.infer<typeof CoreStatus>;
+
+/** Message du processus principal au cœur pour demander un arrêt propre (sessions, terminaux, serveurs MCP). */
+export const CORE_SHUTDOWN = 'lumio:shutdown';

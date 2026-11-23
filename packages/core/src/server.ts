@@ -1,8 +1,10 @@
 import {
+  HOME_TERMINAL_ID,
   ProtocolError,
   decodeClientMessage,
   encodeServerMessage,
   type AgentEvent,
+  type ClaudeCheck,
   type ClientMessage,
   type Engine,
   type ServerMessage,
@@ -10,6 +12,7 @@ import {
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
@@ -20,6 +23,9 @@ import { MemorySecretStore, type SecretStore } from './secrets';
 import { suggestCommitMessage } from './commit-message';
 import { ProjectGit } from './git';
 import { McpRegistry } from './mcp/registry';
+import { checkClaude } from './claude-check';
+import { SettingsService } from './settings';
+import { CORE_VERSION } from './version';
 import { ProjectService } from './project-service';
 import { TerminalManager, type PtyFactory } from './terminal';
 import { SessionManager } from './session-manager';
@@ -48,6 +54,8 @@ export interface CoreOptions {
   homeDir?: string;
   /** Délai maximal d'un test de connexion MCP (ms). */
   mcpTestTimeoutMs?: number;
+  /** Contrôle de connexion Claude (injectable : tests et e2e sans binaire réel). */
+  claudeCheck?: () => Promise<ClaudeCheck>;
 }
 
 export interface CoreHandle {
@@ -93,6 +101,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     options.chatsDir ??
     (options.dataDir === ':memory:' ? undefined : join(options.dataDir, 'chats'));
   // Le registre MCP a besoin des projets, et le gestionnaire de sessions du registre : on les relie ensuite.
+  const settings = new SettingsService(repo);
   const ref: { mcp?: McpRegistry } = {};
   const manager = new SessionManager(
     repo,
@@ -101,10 +110,11 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     {
       ...(chatsDir ? { chatsDir } : {}),
       mcp: { resolveSession: (session) => ref.mcp!.resolveSession(session) },
+      claude: (projectId) => settings.effective(projectId ? repo.getProject(projectId) : undefined),
     },
   );
 
-  const projects = new ProjectService(repo, manager);
+  const projects = new ProjectService(repo, manager, settings);
   const mcp = new McpRegistry(repo, secretStore, projects, logger, {
     ...(options.homeDir ? { homeDir: options.homeDir } : {}),
     ...(options.mcpTestTimeoutMs ? { testTimeoutMs: options.mcpTestTimeoutMs } : {}),
@@ -162,6 +172,10 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           : { type: 'project.removed', projectId: change.projectId },
       );
     }
+  });
+  const unsubscribeSettings = settings.subscribe((next) => {
+    for (const ws of wss.clients) send(ws, { type: 'settings.updated', settings: next });
+    projects.refreshAll(); // les valeurs effectives des projets changent avec les défauts globaux
   });
   const unsubscribeMcp = mcp.subscribe((change) => {
     for (const ws of wss.clients)
@@ -287,6 +301,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
             project: projects.update(m.projectId, {
               name: m.name,
               useClaudeSettings: m.useClaudeSettings,
+              claudeSettings: m.claudeSettings,
+              connectors: m.connectors,
             }),
           },
         };
@@ -365,12 +381,10 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           id: m.id,
           command: m.type,
           data: {
-            terminal: await terminals.open(
-              m.projectId,
-              projects.pathOf(m.projectId),
-              m.cols,
-              m.rows,
-            ),
+            terminal: m.projectId
+              ? await terminals.open(m.projectId, projects.pathOf(m.projectId), m.cols, m.rows)
+              : // Accueil (`claude login`) : dossier personnel, choisi ici — jamais par le client.
+                await terminals.open(HOME_TERMINAL_ID, homedir(), m.cols, m.rows),
           },
         };
       case 'terminal.write':
@@ -383,12 +397,46 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         await terminals.close(m.terminalId);
         return { type: 'reply', id: m.id, command: m.type, data: {} };
       case 'terminal.list':
-        projects.pathOf(m.projectId);
+        if (m.projectId !== HOME_TERMINAL_ID) projects.pathOf(m.projectId);
         return {
           type: 'reply',
           id: m.id,
           command: m.type,
           data: { terminals: terminals.list(m.projectId) },
+        };
+      case 'settings.get':
+        return { type: 'reply', id: m.id, command: m.type, data: { settings: settings.get() } };
+      case 'settings.update':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { settings: settings.update(m.patch) },
+        };
+      case 'claude.check':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { check: await (options.claudeCheck ?? checkClaude)() },
+        };
+      case 'core.info':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: {
+            info: {
+              version: CORE_VERSION,
+              protocol: 1,
+              engine: adapters.fake && !adapters.claude ? 'fake' : 'claude',
+              node: process.version,
+              platform: process.platform,
+              sessions: manager.list().length,
+              projects: projects.list().length,
+              mcpServers: mcp.list().length,
+            },
+          },
         };
       case 'mcp.list':
         return { type: 'reply', id: m.id, command: m.type, data: { servers: mcp.list() } };
@@ -461,6 +509,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       unsubscribeSessions();
       unsubscribeProjects();
       unsubscribeMcp();
+      unsubscribeSettings();
       for (const ws of wss.clients) ws.terminate();
       wss.close();
       await new Promise<void>((resolve) => http.close(() => resolve()));

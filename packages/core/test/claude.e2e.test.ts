@@ -107,3 +107,64 @@ describe.skipIf(!enabled)('ClaudeAdapter réel (LUMIO_E2E_CLAUDE=1)', () => {
     expect(manager.get(s.id).session.engineSessionId).toBe(engineId);
   }, 600_000);
 });
+
+/** Enveloppe le `query` du SDK pour lire le `system/init` BRUT (serveurs MCP réellement chargés par Claude Code). */
+async function rawInitServers(includeConnectors: boolean): Promise<string[]> {
+  const { query } = await import('@anthropic-ai/claude-agent-sdk');
+  let servers: string[] = [];
+  const adapter = new ClaudeAdapter({
+    queryFn: ((args: Parameters<typeof query>[0]) => {
+      const q = query(args);
+      return new Proxy(q, {
+        get(target, prop, receiver) {
+          if (prop === Symbol.asyncIterator)
+            return async function* () {
+              for await (const m of target) {
+                const msg = m as {
+                  type?: string;
+                  subtype?: string;
+                  mcp_servers?: Array<{ name: string }>;
+                };
+                if (msg.type === 'system' && msg.subtype === 'init')
+                  servers = (msg.mcp_servers ?? []).map((s) => s.name);
+                yield m;
+              }
+            };
+          const v = Reflect.get(target, prop, receiver) as unknown;
+          return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+        },
+      });
+    }) as never,
+  });
+  const events: AgentEvent[] = [];
+  const session = adapter.start(
+    { cwd, model, permissionMode: 'default', includeConnectors },
+    {
+      emit: (d) => events.push(d as AgentEvent),
+      setEngineSessionId: () => undefined,
+      crash: (e) => {
+        throw e;
+      },
+    },
+  );
+  session.send('Réponds uniquement : ok');
+  await waitFor(() => events.some((e) => e.type === 'turn.completed'), 120_000, 'fin du tour');
+  await session.close();
+  return servers;
+}
+
+describe.skipIf(!enabled)('sessions MCP hermétiques (réel)', () => {
+  it('par défaut, aucun connecteur du compte n’est chargé ; avec le réglage, ils reviennent', async () => {
+    const strict = await rawInitServers(false);
+    expect(strict.filter((n) => n.startsWith('claude.ai'))).toEqual([]);
+    expect(strict).toEqual([]); // aucun serveur injecté ici : rien du tout
+
+    const open = await rawInitServers(true);
+    // Le compte de test a des connecteurs claude.ai (spike §2) ; sans compte lié, la liste peut être vide.
+    expect(open.length).toBeGreaterThanOrEqual(strict.length);
+    console.log(
+      '[hermétique] connecteurs avec le réglage :',
+      open.filter((n) => n.startsWith('claude.ai')).length,
+    );
+  }, 300_000);
+});

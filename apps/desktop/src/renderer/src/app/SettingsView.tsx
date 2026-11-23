@@ -1,0 +1,310 @@
+import { Button } from '@lumio/ui';
+import { useEffect, useState, type ReactNode } from 'react';
+import { MODELS } from '../chat/controller';
+import { useChat, useRuntime } from '../chat/runtime';
+import { modeLabel } from '../code/permissions';
+import type { AppInfo } from '../env';
+import { SHORTCUTS, displayKeys } from '../shortcuts';
+import { IconCheck, IconCopy } from '../shell/icons';
+import { buildDiagnostic } from './diagnostic';
+
+const SECTIONS = [
+  { id: 'general', label: 'Général' },
+  { id: 'model', label: 'Modèle et permissions' },
+  { id: 'claude', label: 'Claude Code' },
+  { id: 'shortcuts', label: 'Raccourcis' },
+] as const;
+type SectionId = (typeof SECTIONS)[number]['id'];
+
+const MODES = ['default', 'acceptEdits', 'plan'] as const;
+
+function Row({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) {
+  return (
+    <div className="flex items-start justify-between gap-6 border-b border-line py-4 last:border-0">
+      <div className="min-w-0">
+        <div className="text-sm font-medium">{title}</div>
+        {hint && <div className="mt-1 max-w-md text-xs leading-relaxed text-fg-2">{hint}</div>}
+      </div>
+      <div className="shrink-0">{children}</div>
+    </div>
+  );
+}
+
+const selectCls = 'h-9 rounded-lg border border-line bg-panel-2 px-3 text-sm text-fg';
+
+function Toggle({
+  checked,
+  onChange,
+  label,
+  testId,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  testId: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      data-testid={testId}
+      onClick={() => onChange(!checked)}
+      className={`relative h-6 w-11 rounded-full border transition ${checked ? 'border-accent bg-accent-btn' : 'border-line bg-panel-3'}`}
+    >
+      <span
+        className={`absolute top-0.5 size-4.5 rounded-full bg-fg transition-all ${checked ? 'left-[22px]' : 'left-0.5'}`}
+      />
+    </button>
+  );
+}
+
+/** Réglages : général, modèle et permissions par défaut, Claude Code (hérité, connecteurs), raccourcis. */
+export function SettingsView() {
+  const { app } = useRuntime();
+  const [section, setSection] = useState<SectionId>('general');
+  const settings = useChat((s) => s.settings);
+  const link = useChat((s) => s.link);
+  const claude = useChat((s) => s.claude);
+  const core = useChat((s) => s.coreInfo);
+  const coreStatus = useChat((s) => s.core);
+  const [info, setInfo] = useState<AppInfo | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [openError, setOpenError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void window.lumio.appInfo().then(setInfo, () => undefined);
+  }, []);
+  useEffect(() => {
+    if (link === 'open') void app.loadCoreInfo();
+  }, [link, app]);
+
+  const platform = window.lumio.platform;
+  const diagnostic = () =>
+    buildDiagnostic({
+      app: info,
+      core,
+      coreStatus,
+      link,
+      settings,
+      claude: claude.phase === 'done' ? claude.check : null,
+      platform,
+    });
+
+  return (
+    <>
+      <nav
+        aria-label="Sections des réglages"
+        className="flex w-[260px] shrink-0 flex-col gap-1 border-r border-line bg-panel p-3"
+      >
+        <h2 className="px-2 py-1 text-sm font-medium">Réglages</h2>
+        {SECTIONS.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            data-testid={`settings-tab-${s.id}`}
+            aria-current={section === s.id ? 'page' : undefined}
+            onClick={() => setSection(s.id)}
+            className={`h-9 rounded-lg px-3 text-left text-sm transition ${section === s.id ? 'bg-panel-3 text-fg shadow-[inset_2px_0_0_var(--accent)]' : 'text-fg-2 hover:bg-panel-3 hover:text-fg'}`}
+          >
+            {s.label}
+          </button>
+        ))}
+      </nav>
+      <main className="min-w-0 flex-1 overflow-y-auto bg-bg" aria-label="Réglages">
+        <div className="mx-auto max-w-2xl p-8" data-testid={`settings-${section}`}>
+          {section === 'general' && (
+            <>
+              <h1 className="text-lg font-semibold">Général</h1>
+              <div className="mt-4 rounded-xl border border-line px-5">
+                <Row title="Lumio">
+                  <span className="font-mono text-sm" data-testid="version-app">
+                    v{info?.version ?? '…'}
+                  </span>
+                </Row>
+                <Row
+                  title="Cœur"
+                  hint={
+                    core
+                      ? `protocole ${core.protocol} · moteur ${core.engine} · Node ${core.node}`
+                      : 'Le cœur ne répond pas.'
+                  }
+                >
+                  <span className="font-mono text-sm" data-testid="version-core">
+                    v{core?.version ?? '?'}
+                  </span>
+                </Row>
+                <Row title="Electron">
+                  <span className="font-mono text-sm">{info?.electron ?? '…'}</span>
+                </Row>
+                <Row
+                  title="Claude Code"
+                  hint="Constaté en lançant Claude Code ; Lumio ne lit aucun identifiant."
+                >
+                  <span className="text-sm" data-testid="claude-state">
+                    {claude.phase === 'done'
+                      ? {
+                          ok: 'Connecté',
+                          not_logged_in: 'Non connecté',
+                          not_found: 'Introuvable',
+                          error: 'Indéterminé',
+                        }[claude.check.state]
+                      : 'Vérification…'}
+                    {claude.phase === 'done' && claude.check.version
+                      ? ` · ${claude.check.version}`
+                      : ''}
+                  </span>
+                </Row>
+                <Row
+                  title="Dossier de données"
+                  hint={
+                    <span className="font-mono break-all" data-testid="data-dir">
+                      {info?.dataDir ?? '…'}
+                    </span>
+                  }
+                >
+                  <Button
+                    variant="ghost"
+                    className="h-8 px-3 text-xs"
+                    data-testid="open-data-dir"
+                    onClick={() => {
+                      setOpenError(null);
+                      void window.lumio.openDataDir().then((err) => err && setOpenError(err));
+                    }}
+                  >
+                    Ouvrir
+                  </Button>
+                </Row>
+                <Row
+                  title="Diagnostic"
+                  hint="Copie les versions et l’état de Lumio, à coller dans un ticket. Aucun secret, identifiant, conversation ni chemin de projet."
+                >
+                  <Button
+                    variant="ghost"
+                    className="h-8 gap-1.5 px-3 text-xs"
+                    data-testid="copy-diagnostic"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(diagnostic()).then(() => {
+                        setCopied(true);
+                        setTimeout(() => setCopied(false), 1800);
+                      });
+                    }}
+                  >
+                    {copied ? <IconCheck /> : <IconCopy />}
+                    {copied ? 'Copié' : 'Copier'}
+                  </Button>
+                </Row>
+              </div>
+              {openError && (
+                <p role="alert" className="mt-3 text-sm text-danger">
+                  {openError}
+                </p>
+              )}
+            </>
+          )}
+
+          {section === 'model' && (
+            <>
+              <h1 className="text-lg font-semibold">Modèle et permissions</h1>
+              <div className="mt-4 rounded-xl border border-line px-5">
+                <Row
+                  title="Modèle par défaut"
+                  hint="Utilisé pour les nouvelles conversations du Chat (modifiable à chaque conversation)."
+                >
+                  <select
+                    aria-label="Modèle par défaut"
+                    data-testid="setting-model"
+                    value={settings.defaultModel}
+                    onChange={(e) => void app.updateSettings({ defaultModel: e.target.value })}
+                    className={selectCls}
+                  >
+                    {MODELS.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </Row>
+                <Row
+                  title="Mode de permission par défaut"
+                  hint="Appliqué aux nouvelles sessions de code. « Demander » valide chaque action sensible dans l’interface."
+                >
+                  <select
+                    aria-label="Mode de permission par défaut"
+                    data-testid="setting-mode"
+                    value={settings.defaultPermissionMode}
+                    onChange={(e) =>
+                      void app.updateSettings({
+                        defaultPermissionMode: e.target.value as (typeof MODES)[number],
+                      })
+                    }
+                    className={selectCls}
+                  >
+                    {MODES.map((m) => (
+                      <option key={m} value={m}>
+                        {modeLabel(m)}
+                      </option>
+                    ))}
+                  </select>
+                </Row>
+              </div>
+            </>
+          )}
+
+          {section === 'claude' && (
+            <>
+              <h1 className="text-lg font-semibold">Claude Code</h1>
+              <div className="mt-4 rounded-xl border border-line px-5">
+                <Row
+                  title="Inclure les connecteurs de mon compte Claude"
+                  hint="Désactivé (recommandé) : une session ne charge que les serveurs du registre Lumio (onglet MCP) — démarrage plus rapide, comportement prévisible. Activé : les connecteurs claude.ai de ton compte sont aussi chargés. Chaque projet peut surcharger ce choix."
+                >
+                  <Toggle
+                    label="Inclure les connecteurs de mon compte Claude"
+                    testId="setting-connectors"
+                    checked={settings.includeAccountConnectors}
+                    onChange={(v) => void app.updateSettings({ includeAccountConnectors: v })}
+                  />
+                </Row>
+                <Row
+                  title="Utiliser mes réglages Claude Code"
+                  hint="Charge ton CLAUDE.md, tes skills, hooks et plugins. Démarrage nettement plus lent (≈ 42 s au lieu de ≈ 5 s). Défaut global ; chaque projet peut le surcharger."
+                >
+                  <Toggle
+                    label="Utiliser mes réglages Claude Code"
+                    testId="setting-claude-settings"
+                    checked={settings.useClaudeSettings}
+                    onChange={(v) => void app.updateSettings({ useClaudeSettings: v })}
+                  />
+                </Row>
+              </div>
+              <p className="mt-3 text-xs text-fg-2">
+                Les surcharges par projet (« Selon le défaut / Activé / Désactivé ») se règlent dans
+                l’onglet Code, via la roue dentée du projet. Elles s’appliquent aux prochaines
+                sessions démarrées.
+              </p>
+            </>
+          )}
+
+          {section === 'shortcuts' && (
+            <>
+              <h1 className="text-lg font-semibold">Raccourcis</h1>
+              <p className="mt-1 text-sm text-fg-2">
+                Ctrl+K ouvre la palette de commandes, Ctrl+/ cette liste.
+              </p>
+              <dl className="mt-4 divide-y divide-line rounded-xl border border-line">
+                {SHORTCUTS.map((s) => (
+                  <div key={s.id} className="flex items-center justify-between px-5 py-2 text-sm">
+                    <dt>{s.label}</dt>
+                    <dd className="font-mono text-xs text-fg-2">{displayKeys(s.keys, platform)}</dd>
+                  </div>
+                ))}
+              </dl>
+            </>
+          )}
+        </div>
+      </main>
+    </>
+  );
+}

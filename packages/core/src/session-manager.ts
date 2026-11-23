@@ -18,6 +18,7 @@ import { detectGit, validateMentions, validateProjectDir } from './projects';
 import type { AdapterSession, AgentAdapter } from './adapter';
 import { silentLogger, type Logger } from './logger';
 import type { McpLaunch, McpLaunchResolver } from './mcp/registry';
+import type { EffectiveClaude } from './settings';
 import type { Repo } from './storage/repo';
 
 export interface CreateSessionParams {
@@ -65,7 +66,12 @@ export class SessionManager {
     private readonly repo: Repo,
     private readonly adapters: Partial<Record<Engine, AgentAdapter>>,
     private readonly logger: Logger = silentLogger,
-    private readonly options: { chatsDir?: string; mcp?: McpLaunchResolver } = {},
+    private readonly options: {
+      chatsDir?: string;
+      mcp?: McpLaunchResolver;
+      /** Réglages effectifs d'une session (surcharge du projet sinon réglage global). */
+      claude?: (projectId: string | null) => EffectiveClaude;
+    } = {},
   ) {}
 
   /** Serveurs MCP résolus à l'avance (async : les secrets viennent du processus principal), consommés par `start`. */
@@ -185,7 +191,8 @@ export class SessionManager {
           permissionMode: session.permissionMode,
           resume: session.engineSessionId,
           restrictTools: session.kind === 'chat',
-          useClaudeSettings: this.useClaudeSettings(session),
+          useClaudeSettings: this.effectiveClaude(session).useClaudeSettings,
+          includeConnectors: this.effectiveClaude(session).includeConnectors,
           ...(mcp && Object.keys(mcp.servers).length
             ? { mcpServers: mcp.servers, secretValues: mcp.secretValues }
             : {}),
@@ -324,10 +331,13 @@ export class SessionManager {
     this.patch(sessionId, { archivedAt: null });
   }
 
-  private useClaudeSettings(session: SessionInfo): boolean {
-    return session.projectId
-      ? Boolean(this.repo.getProject(session.projectId)?.useClaudeSettings)
-      : false;
+  private effectiveClaude(session: SessionInfo): EffectiveClaude {
+    return (
+      this.options.claude?.(session.projectId) ?? {
+        useClaudeSettings: false,
+        includeConnectors: false,
+      }
+    );
   }
 
   rename(sessionId: string, title: string): void {

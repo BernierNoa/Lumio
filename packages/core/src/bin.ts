@@ -19,8 +19,15 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { ClaudeAdapter } from './adapters/claude';
 import { FakeAdapter } from './adapters/fake';
+import { CORE_SHUTDOWN } from '@lumio/protocol';
 import { MemorySecretStore, RemoteSecretStore, type ParentPortLike } from './secrets';
 import { startCore } from './server';
+
+// Diagnostic de l'application empaquetée : `--self-test` (voir apps/desktop/src/main/self-test.ts).
+if (process.argv.includes('--self-test')) {
+  const { runSelfTest } = await import('./self-test');
+  process.exit(await runSelfTest());
+}
 
 const { values } = parseArgs({
   options: {
@@ -87,7 +94,20 @@ const fake =
 // privé du parent ; ailleurs (CLI, tests) ils restent en mémoire et ne sont jamais écrits.
 const parentPort = (process as unknown as { parentPort?: ParentPortLike }).parentPort;
 
+// Tests e2e uniquement : état de connexion simulé (fichier contenant `ok` ou `not_logged_in`).
+const claudeStateFile = process.env['LUMIO_E2E_CLAUDE_STATE_FILE'];
+
 const core = await startCore({
+  ...(claudeStateFile
+    ? {
+        claudeCheck: () =>
+          Promise.resolve({
+            state: (readFileSync(claudeStateFile, 'utf8').trim() === 'ok'
+              ? 'ok'
+              : 'not_logged_in') as 'ok' | 'not_logged_in',
+          }),
+      }
+    : {}),
   secretStore: parentPort ? new RemoteSecretStore(parentPort) : new MemorySecretStore(),
   ...(process.env['LUMIO_CLAUDE_HOME'] ? { homeDir: process.env['LUMIO_CLAUDE_HOME'] } : {}),
   token,
@@ -109,3 +129,7 @@ console.log(
 const stop = () => void core.close().then(() => process.exit(0));
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
+// Arrêt demandé par le processus principal (Windows : `kill()` ne laisse aucune chance de nettoyer).
+(
+  parentPort as { on(e: 'message', l: (m: { data?: { type?: string } }) => void): void } | undefined
+)?.on('message', (m) => m.data?.type === CORE_SHUTDOWN && stop());

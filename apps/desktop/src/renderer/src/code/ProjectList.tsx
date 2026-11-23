@@ -164,23 +164,54 @@ function ProjectSettings({ project, onClose }: { project: ProjectInfo; onClose: 
         <p className="mt-1 font-mono text-xs break-all text-fg-2" data-testid="project-path">
           {project.path}
         </p>
-        <label className="mt-5 flex cursor-pointer items-start gap-3">
-          <input
-            type="checkbox"
-            checked={project.useClaudeSettings}
-            onChange={(e) =>
-              void controller.updateProject(project.id, { useClaudeSettings: e.target.checked })
-            }
-            data-testid="use-claude-settings"
-            className="mt-1 size-4 accent-[var(--accent)]"
-          />
-          <span>
-            <span className="block text-sm font-medium">Utiliser mes réglages Claude Code</span>
-            <span className="mt-1 block text-xs leading-relaxed text-fg-2">
+        <div className="mt-5 space-y-4">
+          <div>
+            <label htmlFor="proj-claude-settings" className="block text-sm font-medium">
+              Utiliser mes réglages Claude Code
+            </label>
+            <p className="mt-1 text-xs leading-relaxed text-fg-2">
               Charge ton <code className="font-mono">CLAUDE.md</code>, tes skills, hooks et plugins.
-            </span>
-          </span>
-        </label>
+            </p>
+            <select
+              id="proj-claude-settings"
+              value={project.claudeSettings}
+              onChange={(e) =>
+                void controller.updateProject(project.id, {
+                  claudeSettings: e.target.value as 'inherit' | 'on' | 'off',
+                })
+              }
+              data-testid="use-claude-settings"
+              className="mt-2 h-9 w-full rounded-lg border border-line bg-panel-2 px-3 text-sm text-fg"
+            >
+              <option value="inherit">Selon le défaut (Réglages)</option>
+              <option value="on">Activé</option>
+              <option value="off">Désactivé</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="proj-connectors" className="block text-sm font-medium">
+              Connecteurs de mon compte Claude
+            </label>
+            <p className="mt-1 text-xs leading-relaxed text-fg-2">
+              Désactivés : la session ne charge que les serveurs MCP du registre Lumio.
+            </p>
+            <select
+              id="proj-connectors"
+              value={project.connectors}
+              onChange={(e) =>
+                void controller.updateProject(project.id, {
+                  connectors: e.target.value as 'inherit' | 'on' | 'off',
+                })
+              }
+              data-testid="project-connectors"
+              className="mt-2 h-9 w-full rounded-lg border border-line bg-panel-2 px-3 text-sm text-fg"
+            >
+              <option value="inherit">Selon le défaut (Réglages)</option>
+              <option value="on">Inclus</option>
+              <option value="off">Exclus</option>
+            </select>
+          </div>
+        </div>
         <p
           role="note"
           className="mt-3 rounded-lg border border-warn/50 bg-warn/10 p-3 text-xs leading-relaxed text-warn"

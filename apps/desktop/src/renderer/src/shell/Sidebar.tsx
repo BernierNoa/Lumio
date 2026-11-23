@@ -1,4 +1,5 @@
 import { SidebarItem } from '@lumio/ui';
+import type { KeyboardEvent } from 'react';
 import { navigate, type Route } from '../router';
 import {
   IconBot,
@@ -27,10 +28,30 @@ const SOON = [
   { label: 'Terminal', icon: <IconTerminal /> },
 ];
 
+/** Navigation au clavier : ↑/↓ entre les entrées actives, Début/Fin aux extrémités (les « bientôt » sont ignorées). */
+function onNavKey(e: KeyboardEvent<HTMLElement>): void {
+  const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
+  if (!keys.includes(e.key)) return;
+  const items = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+  if (items.length === 0) return;
+  const i = items.indexOf(document.activeElement as HTMLButtonElement);
+  const next =
+    e.key === 'Home'
+      ? 0
+      : e.key === 'End'
+        ? items.length - 1
+        : e.key === 'ArrowDown'
+          ? (i + 1) % items.length
+          : (i - 1 + items.length) % items.length;
+  e.preventDefault();
+  items[next]?.focus();
+}
+
 export function Sidebar({ route }: { route: Route }) {
   return (
     <nav
       aria-label="Fonctionnalités"
+      onKeyDown={onNavKey}
       className="flex w-[216px] shrink-0 flex-col gap-1 border-r border-line bg-panel-2 p-3"
     >
       {ACTIVE.map((it) => (

@@ -1,0 +1,46 @@
+# Empaquetage de Lumio (electron-builder). Voir docs/installation-windows.md.
+appId: com.lumio.app
+productName: Lumio
+copyright: Lumio
+directories:
+  output: release
+  buildResources: build
+# asar : uniquement l'app Electron compilée (le main n'importe que `electron` et @lumio/protocol, déjà embarqué).
+files:
+  - out/**
+  - build/icon.png
+  - package.json
+  - '!node_modules/**'
+asar: true
+# Le cœur (Node) vit hors de l'asar : modules natifs (better-sqlite3, node-pty) et binaire de Claude Code du SDK
+# sont de vrais fichiers sous resources/core. Préparé par `pnpm stage:core`, copié par le hook afterPack
+# (electron-builder ignore les dossiers node_modules dans extraResources).
+afterPack: scripts/after-pack.cjs
+npmRebuild: false
+nodeGypRebuild: false
+buildDependenciesFromSource: false
+# Pas de mise à jour automatique dans le MVP (aucune dépendance electron-updater, aucune publication).
+publish: null
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  icon: build/icon.ico
+  artifactName: Lumio-Setup-${version}.${ext}
+  # Pas de signature de code pour l'instant : SmartScreen avertira (docs/installation-windows.md).
+  signAndEditExecutable: true
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: Lumio
+  # Les données (%APPDATA%\Lumio) sont conservées par défaut ; le désinstalleur propose de les supprimer.
+  deleteAppDataOnUninstall: false
+  include: build/installer.nsh
+linux:
+  target: dir
+  icon: build/icon.png
+  category: Development
+  executableName: lumio

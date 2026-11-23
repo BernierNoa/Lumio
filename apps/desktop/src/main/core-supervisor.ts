@@ -1,4 +1,4 @@
-import type { CoreConnection, CoreStatus } from '@lumio/protocol';
+import { CORE_SHUTDOWN, type CoreConnection, type CoreStatus } from '@lumio/protocol';
 import { createServer } from 'node:net';
 
 /** Processus enfant minimal (utilityProcess en production, faux en test). */
@@ -27,6 +27,8 @@ export interface SupervisorOptions {
   maxRestarts?: number;
   backoffMs?: (attempt: number) => number;
   readyTimeoutMs?: number;
+  /** Délai laissé au cœur pour s'arrêter proprement avant `kill()`. */
+  stopGraceMs?: number;
   onStatus?: (status: CoreStatus) => void;
   /** Appelé pour chaque processus lancé (aussi après un redémarrage) : branche le pont de secrets. */
   onChild?: (child: ChildLike) => void;
@@ -65,6 +67,11 @@ export class CoreSupervisor {
     return { url: `ws://127.0.0.1:${this.o.port}`, token: this.o.token, engine: this.o.engine };
   }
 
+  /** Tests : simule un plantage du cœur (le superviseur doit le redémarrer). */
+  crashForTest(): void {
+    this.child?.kill();
+  }
+
   get currentStatus(): CoreStatus {
     return this.status;
   }
@@ -81,12 +88,16 @@ export class CoreSupervisor {
     const child = this.child;
     if (!child) return;
     await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, 3000);
+      // Arrêt propre d'abord (le cœur ferme sessions, terminaux et serveurs MCP) ; kill() en dernier recours.
+      const force = setTimeout(() => child.kill(), this.o.stopGraceMs ?? 5000);
+      const giveUp = setTimeout(resolve, (this.o.stopGraceMs ?? 5000) + 3000);
       child.on('exit', () => {
-        clearTimeout(timer);
+        clearTimeout(force);
+        clearTimeout(giveUp);
         resolve();
       });
-      child.kill();
+      if (child.postMessage) child.postMessage({ type: CORE_SHUTDOWN });
+      else child.kill();
     });
     this.child = undefined;
   }

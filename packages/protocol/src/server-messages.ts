@@ -1,6 +1,9 @@
 import { z } from 'zod';
 import { type AgentEvent, AgentEventSchema } from './events';
 import {
+  AppSettings,
+  ClaudeCheck,
+  CoreInfo,
   GitDiff,
   GitStatus,
   Id,
@@ -83,6 +86,10 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('terminal.resize', Ok),
   reply('terminal.close', Ok),
   reply('terminal.list', z.object({ terminals: z.array(TerminalInfo) })),
+  reply('settings.get', z.object({ settings: AppSettings })),
+  reply('settings.update', z.object({ settings: AppSettings })),
+  reply('claude.check', z.object({ check: ClaudeCheck })),
+  reply('core.info', z.object({ info: CoreInfo })),
   reply('mcp.list', z.object({ servers: z.array(McpServerInfo) })),
   reply('mcp.add', z.object({ server: McpServerInfo })),
   reply('mcp.update', z.object({ server: McpServerInfo })),
@@ -116,6 +123,7 @@ export const ServerMessageSchema = z.union([
   z.object({ type: z.literal('session.removed'), sessionId: Id }),
   z.object({ type: z.literal('project.updated'), project: ProjectInfo }),
   z.object({ type: z.literal('project.removed'), projectId: Id }),
+  z.object({ type: z.literal('settings.updated'), settings: AppSettings }),
   z.object({ type: z.literal('mcp.updated'), server: McpServerInfo }),
   z.object({ type: z.literal('mcp.removed'), serverId: Id }),
   z.object({ type: z.literal('terminal.data'), terminalId: Id, data: z.string() }),
@@ -130,6 +138,7 @@ export type ServerMessage =
   | { type: 'session.removed'; sessionId: string }
   | { type: 'project.updated'; project: z.infer<typeof ProjectInfo> }
   | { type: 'project.removed'; projectId: string }
+  | { type: 'settings.updated'; settings: z.infer<typeof AppSettings> }
   | { type: 'mcp.updated'; server: z.infer<typeof McpServerInfo> }
   | { type: 'mcp.removed'; serverId: string }
   | { type: 'terminal.data'; terminalId: string; data: string }

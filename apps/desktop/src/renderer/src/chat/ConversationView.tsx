@@ -2,7 +2,7 @@ import { Logo } from '@lumio/ui';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { EmptyState } from '../shell/EmptyState';
 import { IconChat } from '../shell/icons';
-import { MODELS, loadModel } from './controller';
+import { MODELS } from './controller';
 import { Composer } from './Composer';
 import { ErrorCard, PermissionCard } from './ErrorCards';
 import { Markdown } from './Markdown';
@@ -85,7 +85,10 @@ export function ConversationView() {
   const loaded = useChat((s) => (s.selectedId ? Boolean(s.loaded[s.selectedId]) : true));
   const link = useChat((s) => s.link);
   const coreState = useChat((s) => s.core?.state);
-  const [draftModel, setDraftModel] = useState(loadModel);
+  // Modèle du prochain chat : celui choisi ici, sinon le modèle par défaut des Réglages.
+  const defaultModel = useChat((s) => s.settings.defaultModel);
+  const [picked, setDraftModel] = useState<string | null>(null);
+  const draftModel = picked ?? defaultModel;
   const model = session?.model ?? draftModel;
 
   const items = useMemo(() => buildTranscript(events ?? []), [events]);
@@ -163,7 +166,10 @@ export function ConversationView() {
             action={<Logo size={16} className="mt-2 text-xs text-fg-2" />}
           />
         ) : (
-          <div className="mx-auto flex max-w-3xl flex-col gap-5 px-6 py-6" data-testid="transcript">
+          <div
+            className="cv-children mx-auto flex max-w-3xl flex-col gap-5 px-6 py-6"
+            data-testid="transcript"
+          >
             {items.map((item) => {
               switch (item.kind) {
                 case 'user':

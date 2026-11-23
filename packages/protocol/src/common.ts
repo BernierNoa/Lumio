@@ -50,7 +50,13 @@ export const ProjectInfo = z.object({
   path: z.string(),
   createdAt: z.number().int(),
   /** Charger les réglages Claude Code de l'utilisateur (CLAUDE.md, skills, hooks) : lent, désactivé par défaut. */
+  /** Valeur EFFECTIVE (surcharge du projet, sinon réglage global). */
   useClaudeSettings: z.boolean(),
+  /** Surcharges du projet : `inherit` = réglage global. */
+  claudeSettings: z.enum(['inherit', 'on', 'off']),
+  connectors: z.enum(['inherit', 'on', 'off']),
+  /** Valeur EFFECTIVE : connecteurs du compte Claude chargés (sinon sessions hermétiques, `strictMcpConfig`). */
+  includeConnectors: z.boolean(),
   isGit: z.boolean(),
   /** Branche courante (ou commit court en HEAD détaché). */
   branch: z.string().nullable(),
@@ -199,3 +205,45 @@ export const McpServerStatusName = z.enum([
   'disabled',
   'skipped',
 ]);
+
+// ───────────────────────── Réglages et état de connexion (Phase 7) ─────────────────────────
+
+export const AppSettings = z.object({
+  defaultModel: z.string(),
+  defaultPermissionMode: PermissionMode,
+  /** Défaut global : charger les réglages Claude Code de l'utilisateur (CLAUDE.md, skills, hooks). */
+  useClaudeSettings: z.boolean(),
+  /** Défaut global : inclure les connecteurs du compte Claude (sinon seuls les serveurs du registre Lumio). */
+  includeAccountConnectors: z.boolean(),
+});
+export type AppSettings = z.infer<typeof AppSettings>;
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  defaultModel: 'claude-sonnet-5-5',
+  defaultPermissionMode: 'default',
+  useClaudeSettings: false,
+  includeAccountConnectors: false,
+};
+
+/** Constaté en lançant le binaire officiel de Claude Code ; Lumio ne lit ni ne garde aucun identifiant. */
+export const ClaudeCheck = z.object({
+  state: z.enum(['ok', 'not_logged_in', 'not_found', 'error']),
+  version: z.string().optional(),
+  message: z.string().optional(),
+});
+export type ClaudeCheck = z.infer<typeof ClaudeCheck>;
+
+export const CoreInfo = z.object({
+  version: z.string(),
+  protocol: z.number().int(),
+  engine: z.string(),
+  node: z.string(),
+  platform: z.string(),
+  sessions: z.number().int().nonnegative(),
+  projects: z.number().int().nonnegative(),
+  mcpServers: z.number().int().nonnegative(),
+});
+export type CoreInfo = z.infer<typeof CoreInfo>;
+
+/** Terminal « accueil » : dossier personnel choisi par le core (jamais par le client). */
+export const HOME_TERMINAL_ID = '__home__';

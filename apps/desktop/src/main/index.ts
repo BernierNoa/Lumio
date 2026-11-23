@@ -20,9 +20,16 @@ import {
   SafeStorageSecretStore,
   type SecretStoreLike,
 } from './secret-store';
+import { sanitizeEnv } from './env';
+import { runSelfTest } from './self-test';
+import { RotatingLog } from './log-file';
 import { windowOptions } from './window-options';
 
 const here = dirname(fileURLToPath(import.meta.url));
+
+// Production : aucune variable de test ne doit rester active (moteur factice, dossiers de test, crochets e2e…).
+const sanitized = sanitizeEnv(process.env, app.isPackaged);
+for (const name of sanitized.removed) delete process.env[name];
 
 // Tests (Playwright) : dossier de données isolé.
 if (process.env['LUMIO_USER_DATA']) app.setPath('userData', process.env['LUMIO_USER_DATA']);
@@ -31,7 +38,28 @@ let supervisor: CoreSupervisor | undefined;
 let quitting = false;
 let pickCount = 0;
 
-const log = (line: string) => process.stderr.write(`[core] ${line}\n`);
+let logFile: RotatingLog | undefined;
+let coreToken = '';
+/** Journal : stderr + `userData/logs/lumio.log` (rotation 1 Mo × 5, secrets masqués). */
+const log = (line: string) => {
+  process.stderr.write(`[core] ${line}\n`);
+  try {
+    logFile ??= new RotatingLog(join(app.getPath('userData'), 'logs'), {
+      secrets: () => (coreToken ? [coreToken] : []),
+    });
+    logFile.write(line);
+  } catch {
+    /* journal indisponible : jamais bloquant */
+  }
+};
+
+/** Cœur et ressources : sources du dépôt en développement, `resources/` une fois empaqueté. */
+function coreEntry(): string {
+  if (process.env['LUMIO_CORE_ENTRY']) return process.env['LUMIO_CORE_ENTRY'];
+  return app.isPackaged
+    ? join(process.resourcesPath, 'core', 'dist', 'bin.js')
+    : join(app.getAppPath(), '../../packages/core/dist/bin.js');
+}
 
 /** Secrets MCP : chiffrés par safeStorage, écrits par ce processus seulement (docs/mcp-secrets.md). */
 function createSecretStore(): SecretStoreLike {
@@ -43,11 +71,16 @@ function createSecretStore(): SecretStoreLike {
 async function startCore(): Promise<CoreSupervisor> {
   const secretStore = createSecretStore();
   const engine = process.env['LUMIO_ENGINE'] === 'fake' ? 'fake' : 'claude';
-  const entry =
-    process.env['LUMIO_CORE_ENTRY'] ?? join(app.getAppPath(), '../../packages/core/dist/bin.js');
+  const entry = coreEntry();
   const native = join(dirname(entry), '../native/electron/better_sqlite3.node');
   const extraEnv: NodeJS.ProcessEnv = {};
-  for (const k of ['LUMIO_FAKE_FIXTURE', 'LUMIO_FAKE_DELAY']) {
+  // (ces variables n'existent plus dans l'app empaquetée : `sanitizeEnv` les a retirées au démarrage)
+  for (const k of [
+    'LUMIO_FAKE_FIXTURE',
+    'LUMIO_FAKE_DELAY',
+    'LUMIO_E2E_CLAUDE_STATE_FILE',
+    'LUMIO_E2E_CLAUDE_BIN',
+  ]) {
     const v = process.env[k];
     if (v) extraEnv[k] = v;
   }
@@ -66,7 +99,7 @@ async function startCore(): Promise<CoreSupervisor> {
     dataDir: join(app.getPath('userData'), 'core'),
     engine,
     port: await findFreePort(),
-    token: randomBytes(32).toString('hex'),
+    token: (coreToken = randomBytes(32).toString('hex')),
     extraEnv,
     onChild: (child) => attachSecretBridge(child, secretStore),
     log,
@@ -85,7 +118,10 @@ function trusted(url: string | undefined): boolean {
 }
 
 function createWindow(): void {
-  const win = new BrowserWindow(windowOptions(join(here, '../preload/index.cjs')));
+  const icon = join(app.getAppPath(), 'build/icon.png');
+  const win = new BrowserWindow(
+    windowOptions(join(here, '../preload/index.cjs'), existsSync(icon) ? icon : undefined),
+  );
   win.once('ready-to-show', () => win.show());
 
   // Aucune navigation ni nouvelle fenêtre dans l'app : les liens externes partent au navigateur.
@@ -102,7 +138,31 @@ function createWindow(): void {
   else void win.loadFile(join(here, '../renderer/index.html'));
 }
 
+// Une seule instance à la fois (par dossier de données) : la seconde met la première au premier plan.
+const selfTest = process.argv.includes('--self-test');
+if (!selfTest && !app.requestSingleInstanceLock()) {
+  app.quit();
+} else if (!selfTest) {
+  app.on('second-instance', () => {
+    const w = BrowserWindow.getAllWindows()[0];
+    if (!w) return;
+    if (w.isMinimized()) w.restore();
+    w.show();
+    w.focus();
+  });
+}
+
 void app.whenReady().then(async () => {
+  if (selfTest) return void runSelfTest(coreEntry()); // diagnostic de l'app empaquetée : aucune fenêtre
+  if (!app.hasSingleInstanceLock()) return;
+  if (sanitized.removed.length)
+    log(`variables de test ignorées en production : ${sanitized.removed.join(', ')}`);
+  // Crochets de test (jamais en production : LUMIO_E2E_* est retiré plus haut).
+  if (process.env['LUMIO_E2E_HOOKS'] === '1')
+    (globalThis as Record<string, unknown>)['__lumioTest'] = {
+      crashCore: () => supervisor?.crashForTest(),
+    };
+
   // Amorçage uniquement (pas d'IPC métier) : adresse + jeton du core, et son état.
   ipcMain.handle('lumio:core-connection', (e) => {
     if (!trusted(e.senderFrame?.url)) throw new Error('appelant non autorisé');
@@ -131,6 +191,21 @@ void app.whenReady().then(async () => {
       ? await dialog.showOpenDialog(win, options)
       : await dialog.showOpenDialog(options);
     return r.canceled ? null : (r.filePaths[0] ?? null);
+  });
+
+  // Informations d'app (affichées dans Réglages) et ouverture du dossier de données : IPC étroits, sans paramètre.
+  ipcMain.handle('lumio:app-info', (e) => {
+    if (!trusted(e.senderFrame?.url)) throw new Error('appelant non autorisé');
+    return {
+      version: app.getVersion(),
+      electron: process.versions.electron,
+      dataDir: app.getPath('userData'),
+      packaged: app.isPackaged,
+    };
+  });
+  ipcMain.handle('lumio:open-data-dir', async (e) => {
+    if (!trusted(e.senderFrame?.url)) throw new Error('appelant non autorisé');
+    return (await shell.openPath(app.getPath('userData'))) || null; // chaîne d'erreur vide = succès
   });
 
   // Notification système discrète quand une session non affichée attend ta réponse.

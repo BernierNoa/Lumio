@@ -7,3 +7,7 @@ spikes/results/.*
 apps/desktop/test-results/
 apps/desktop/playwright-report/
 packages/core/native/
+
+# Empaquetage
+apps/desktop/build/core/
+apps/desktop/release/

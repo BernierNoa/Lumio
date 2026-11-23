@@ -14,7 +14,7 @@ export function webPreferences(
   };
 }
 
-export function windowOptions(preload: string): BrowserWindowConstructorOptions {
+export function windowOptions(preload: string, icon?: string): BrowserWindowConstructorOptions {
   return {
     width: 1280,
     height: 800,
@@ -23,6 +23,7 @@ export function windowOptions(preload: string): BrowserWindowConstructorOptions 
     show: false,
     backgroundColor: '#07070B',
     title: 'Lumio',
+    ...(icon ? { icon } : {}),
     // Sans cadre natif : la barre de titre est dessinée par le renderer ; sous Windows/Linux
     // `titleBarOverlay` conserve les boutons natifs (réduire/agrandir/fermer).
     titleBarStyle: 'hidden',

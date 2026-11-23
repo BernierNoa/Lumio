@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { IconCheck, IconCopy } from '../shell/icons';
 import type { TranscriptItem } from './transcript';
 
-function CopyCommand({ command }: { command: string }) {
+export function CopyCommand({ command }: { command: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="mt-2 flex items-center justify-between gap-3 rounded-lg border border-line bg-panel-2 px-3 py-2">
@@ -37,6 +37,31 @@ export function ErrorCard({ item }: { item: Extract<TranscriptItem, { kind: 'err
           terminal, connecte-toi, puis renvoie ton message :
         </p>
         <CopyCommand command="claude login" />
+      </Card>
+    );
+  }
+  if (item.code === 'rate_limit') {
+    return (
+      <Card role="alert" className="border-warn/50" data-testid="error-rate-limit">
+        <h3 className="text-sm font-semibold text-warn">Limite d’usage atteinte</h3>
+        <p className="mt-1 text-sm text-fg-2">
+          Ton abonnement Claude a atteint sa limite pour le moment. Attends la réinitialisation
+          indiquée par Claude (en général quelques heures), puis renvoie ton message — tes
+          conversations sont conservées.
+        </p>
+        <p className="mt-2 text-xs text-fg-2">{item.message}</p>
+      </Card>
+    );
+  }
+  if (item.code === 'network') {
+    return (
+      <Card role="alert" className="border-warn/50" data-testid="error-network">
+        <h3 className="text-sm font-semibold text-warn">Réseau indisponible</h3>
+        <p className="mt-1 text-sm text-fg-2">
+          Lumio n’arrive pas à joindre Claude. Vérifie ta connexion Internet (VPN, proxy, pare-feu),
+          puis renvoie ton message.
+        </p>
+        <p className="mt-2 text-xs text-fg-2">{item.message}</p>
       </Card>
     );
   }

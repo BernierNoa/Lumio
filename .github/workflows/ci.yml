@@ -30,3 +30,9 @@ jobs:
       # Phase 3 : parcours du Chat avec le moteur fake (aucun appel à Claude).
       - name: e2e Playwright (Electron, moteur fake)
         run: pnpm e2e
+      # Phase 7 : l'application empaquetée démarre, charge better-sqlite3 / node-pty et le cœur répond.
+      - name: Smoke test de l'application empaquetée
+        run: |
+          pnpm --filter @lumio/desktop stage:core
+          pnpm --filter @lumio/desktop exec electron-builder --win dir --x64 --config electron-builder.yml
+          pnpm --filter @lumio/desktop smoke:packaged

@@ -1,12 +1,16 @@
-import type {
-  AgentEvent,
-  CoreStatus,
-  GitDiff,
-  GitStatus,
-  McpServerInfo,
-  ProjectInfo,
-  ServerMessage,
-  SessionInfo,
+import {
+  DEFAULT_SETTINGS,
+  type AgentEvent,
+  type AppSettings,
+  type ClaudeCheck,
+  type CoreInfo,
+  type CoreStatus,
+  type GitDiff,
+  type GitStatus,
+  type McpServerInfo,
+  type ProjectInfo,
+  type ServerMessage,
+  type SessionInfo,
 } from '@lumio/protocol';
 import { createStore } from 'zustand/vanilla';
 
@@ -75,7 +79,20 @@ export interface McpState {
   active: Record<string, Array<{ name: string; transport: string }>>;
 }
 
+/** Connexion à Claude Code : constatée par le cœur (booléen), jamais d'identifiants. */
+export type ClaudeState =
+  | { phase: 'unknown' }
+  | { phase: 'checking'; previous?: ClaudeCheck }
+  | { phase: 'done'; check: ClaudeCheck };
+
+export type Overlay = 'palette' | 'help' | null;
+
 export interface ChatState {
+  settings: AppSettings;
+  settingsLoaded: boolean;
+  claude: ClaudeState;
+  coreInfo: CoreInfo | null;
+  overlay: Overlay;
   mcp: McpState;
   panel: PanelState;
   git: Record<string, GitPanelState>;
@@ -115,6 +132,11 @@ export const DEFAULT_PANEL: PanelState = {
 };
 
 const initial = (): ChatState => ({
+  settings: DEFAULT_SETTINGS,
+  settingsLoaded: false,
+  claude: { phase: 'unknown' },
+  coreInfo: null,
+  overlay: null,
   mcp: { servers: [], loaded: false, selectedId: null, testing: {}, active: {} },
   panel: DEFAULT_PANEL,
   git: {},
@@ -255,6 +277,18 @@ export function createChatStore() {
     setMcpActive(projectId: string, servers: Array<{ name: string; transport: string }>) {
       set((s) => ({ mcp: { ...s.mcp, active: { ...s.mcp.active, [projectId]: servers } } }));
     },
+    setSettings(settings: AppSettings) {
+      set({ settings, settingsLoaded: true });
+    },
+    setClaude(claude: ClaudeState) {
+      set({ claude });
+    },
+    setCoreInfo(coreInfo: CoreInfo) {
+      set({ coreInfo });
+    },
+    setOverlay(overlay: Overlay) {
+      set({ overlay });
+    },
     setPanel(patch: Partial<PanelState>) {
       set((s) => ({ panel: { ...s.panel, ...patch } }));
     },
@@ -366,6 +400,27 @@ export function createChatStore() {
       }
       set({ events: { ...s.events, [event.sessionId]: [...list, event] } });
     },
+    /** Plusieurs événements d'un coup (un seul rendu) : même règles d'ordre et de trou que `pushEvent`. */
+    pushEvents(batch: readonly AgentEvent[]) {
+      const s = get();
+      const events = { ...s.events };
+      let stale = s.stale;
+      let changed = false;
+      for (const event of batch) {
+        if (!s.loaded[event.sessionId]) continue;
+        const list = events[event.sessionId] ?? [];
+        const last = list.at(-1)?.seq ?? -1;
+        if (event.seq <= last) continue;
+        if (event.seq !== last + 1) {
+          stale = { ...stale, [event.sessionId]: true as const };
+          changed = true;
+          continue;
+        }
+        events[event.sessionId] = [...list, event];
+        changed = true;
+      }
+      if (changed) set({ events, stale });
+    },
     select(sessionId: string | null) {
       set({ selectedId: sessionId });
     },
@@ -389,6 +444,7 @@ export function createChatStore() {
       else if (m.type === 'project.updated') actions.upsertProject(m.project);
       else if (m.type === 'project.removed') actions.removeProject(m.projectId);
       else if (m.type === 'terminal.exit') actions.markTerminalExited(m.terminalId, m.code);
+      else if (m.type === 'settings.updated') actions.setSettings(m.settings);
       else if (m.type === 'mcp.updated') actions.upsertMcp(m.server);
       else if (m.type === 'mcp.removed') actions.removeMcp(m.serverId);
     },

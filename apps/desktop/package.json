@@ -1,6 +1,6 @@
 {
   "name": "@lumio/desktop",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "main": "./out/main/index.js",
@@ -11,7 +11,12 @@
     "typecheck": "tsc -p tsconfig.json",
     "pty-smoke": "electron scripts/pty-smoke.cjs",
     "rebuild:electron": "node scripts/rebuild-electron.mjs",
-    "e2e": "pnpm --filter @lumio/core build && electron-vite build && playwright test"
+    "e2e": "pnpm --filter @lumio/core build && electron-vite build && playwright test",
+    "stage:core": "node scripts/stage-core.mjs",
+    "pack:dir": "node scripts/stage-core.mjs && electron-vite build && electron-builder --linux dir --config electron-builder.yml",
+    "pack:win": "node scripts/stage-core.mjs --platform win32 && electron-vite build && electron-builder --win nsis --x64 --config electron-builder.yml",
+    "smoke:packaged": "node scripts/smoke-packaged.mjs",
+    "icons": "node scripts/make-icons.mjs"
   },
   "devDependencies": {
     "@electron/rebuild": "^4.2.1",
@@ -21,6 +26,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
     "electron": "^45.4.1",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "tailwindcss": "^4.3.5",
     "vite": "^8.3.8"
@@ -41,5 +47,8 @@
     "remark-gfm": "^4.0.1",
     "shiki": "^4.6.0",
     "zustand": "^5.1.0"
-  }
+  },
+  "productName": "Lumio",
+  "description": "Lumio — interface desktop pour Claude Code (abonnement Claude, sans clé API).",
+  "author": "BernierNoa"
 }

@@ -115,7 +115,7 @@ export function CodeConversation() {
           />
         ) : (
           <div
-            className="mx-auto flex max-w-3xl flex-col gap-4 px-6 py-6"
+            className="cv-children mx-auto flex max-w-3xl flex-col gap-4 px-6 py-6"
             data-testid="code-transcript"
           >
             {entries.map((entry) => {

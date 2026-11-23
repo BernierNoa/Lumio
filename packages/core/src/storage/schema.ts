@@ -8,6 +8,16 @@ export const projects = sqliteTable('projects', {
   createdAt: integer('created_at').notNull(),
   /** Charger les réglages Claude Code de l'utilisateur (CLAUDE.md, skills, hooks) : lent, désactivé par défaut. */
   useClaudeSettings: integer('use_claude_settings', { mode: 'boolean' }).notNull().default(false),
+  /** Surcharge tri-état (null = hérite du réglage global) : réglages Claude Code de l'utilisateur. */
+  useClaudeSettingsOverride: integer('use_claude_settings_override', { mode: 'boolean' }),
+  /** Surcharge tri-état (null = hérite) : connecteurs du compte Claude (sinon `strictMcpConfig`). */
+  includeConnectorsOverride: integer('include_connectors_override', { mode: 'boolean' }),
+});
+
+/** Réglages globaux de l'app : clé → valeur JSON. Jamais de secret ici. */
+export const settings = sqliteTable('settings', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
 });
 
 export const sessions = sqliteTable('sessions', {

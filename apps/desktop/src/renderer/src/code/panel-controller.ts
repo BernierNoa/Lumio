@@ -1,4 +1,4 @@
-import type { ServerMessage, TerminalInfo } from '@lumio/protocol';
+import { HOME_TERMINAL_ID, type ServerMessage, type TerminalInfo } from '@lumio/protocol';
 import type { CoreClient } from '../core/client';
 import type { ChatStore } from '../store';
 import { clampPanelHeight, loadPanelPrefs, savePanelPrefs } from './panel-logic';
@@ -235,7 +235,13 @@ export class PanelController {
   async openTerminal(projectId: string): Promise<void> {
     try {
       const { cols, rows } = this.host.size();
-      const r = await this.client.request({ type: 'terminal.open', projectId, cols, rows });
+      // Terminal « accueil » (`claude login`) : aucun projectId, le cœur choisit le dossier personnel.
+      const r = await this.client.request({
+        type: 'terminal.open',
+        ...(projectId === HOME_TERMINAL_ID ? {} : { projectId }),
+        cols,
+        rows,
+      });
       if (r.command !== 'terminal.open') return;
       const t = r.data.terminal;
       this.attach(t);
@@ -245,7 +251,7 @@ export class PanelController {
         exited: t.exited,
         exitCode: t.exitCode,
       });
-      this.show('terminal');
+      if (projectId !== HOME_TERMINAL_ID) this.show('terminal');
     } catch (e) {
       this.store.actions.addNotice('request', message(e));
     }

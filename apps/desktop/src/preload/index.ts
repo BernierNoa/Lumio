@@ -8,6 +8,11 @@ contextBridge.exposeInMainWorld('lumio', {
   electron: process.versions.electron,
   /** Sélecteur de dossier natif : renvoie le chemin choisi (validé ensuite par le core) ou null. */
   pickFolder: (): Promise<string | null> => ipcRenderer.invoke('lumio:pick-folder'),
+  /** Version, dossier de données, mode empaqueté (affichés dans Réglages). */
+  appInfo: (): Promise<{ version: string; electron: string; dataDir: string; packaged: boolean }> =>
+    ipcRenderer.invoke('lumio:app-info'),
+  /** Ouvre le dossier de données dans l'explorateur (le chemin est connu du processus principal seul). */
+  openDataDir: (): Promise<string | null> => ipcRenderer.invoke('lumio:open-data-dir'),
   notify: (title: string, body: string, sessionId: string): void =>
     ipcRenderer.send('lumio:notify', { title, body, sessionId }),
   onNotificationClick: (cb: (sessionId: string) => void): (() => void) => {

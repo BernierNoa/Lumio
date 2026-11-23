@@ -27,6 +27,8 @@ describe('@lumio/desktop — isolation du renderer (PLAN §2)', () => {
     const channels = [...src.matchAll(/ipcRenderer\.\w+\(\s*'([^']+)'/g)].map((m) => m[1]);
     expect(channels.length).toBeGreaterThan(0);
     for (const c of channels)
-      expect(c).toMatch(/^lumio:(core-(connection|status)|pick-folder|notify|notification-click)$/);
+      expect(c).toMatch(
+        /^lumio:(core-(connection|status)|pick-folder|app-info|open-data-dir|notify|notification-click)$/,
+      );
   });
 });

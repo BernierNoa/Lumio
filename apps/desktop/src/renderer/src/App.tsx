@@ -6,7 +6,9 @@ import { ChatRuntimeProvider, useRuntime } from './chat/runtime';
 import { ChatView } from './chat/ChatView';
 import { CodeView } from './code/CodeView';
 import { McpView } from './mcp/McpView';
-import { SettingsView } from './shell/Views';
+import { GlobalShortcuts } from './shell/Overlays';
+import { SettingsView } from './app/SettingsView';
+import { ClaudeWatcher, WelcomeGate } from './app/WelcomeGate';
 
 // Page /design : chargée uniquement en développement (code mort éliminé du build).
 const DesignPage = import.meta.env.DEV ? lazy(() => import('./pages/Design')) : null;
@@ -51,11 +53,14 @@ export function App() {
         {/* Le client du core vit toute la durée de l'app : changer d'onglet ne coupe pas le streaming. */}
         <ChatRuntimeProvider>
           <TabSync route={route} />
-          {route === 'chat' && <ChatView />}
-          {route === 'code' && <CodeView />}
+          <GlobalShortcuts route={route} />
+          <ClaudeWatcher />
+          {(route === 'chat' || route === 'code') && (
+            <WelcomeGate>{route === 'chat' ? <ChatView /> : <CodeView />}</WelcomeGate>
+          )}
           {route === 'mcp' && <McpView />}
+          {route === 'settings' && <SettingsView />}
         </ChatRuntimeProvider>
-        {route === 'settings' && <SettingsView />}
         {route === 'design' && DesignPage && (
           <Suspense fallback={null}>
             <DesignPage />

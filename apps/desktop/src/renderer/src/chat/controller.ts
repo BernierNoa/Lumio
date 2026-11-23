@@ -150,7 +150,12 @@ export class ChatController {
 
   async updateProject(
     projectId: string,
-    patch: { name?: string; useClaudeSettings?: boolean },
+    patch: {
+      name?: string;
+      useClaudeSettings?: boolean;
+      claudeSettings?: 'inherit' | 'on' | 'off';
+      connectors?: 'inherit' | 'on' | 'off';
+    },
   ): Promise<void> {
     try {
       const r = await this.client.request({ type: 'project.update', projectId, ...patch });
@@ -182,7 +187,7 @@ export class ChatController {
   /** Nouvelle session de code dans un projet : le core fixe le cwd (dossier du projet) et la branche. */
   async newCodeSession(
     projectId: string,
-    mode: PermissionMode = 'default',
+    mode: PermissionMode = this.store.getState().settings.defaultPermissionMode,
   ): Promise<SessionInfo | null> {
     try {
       const r = await this.client.request({

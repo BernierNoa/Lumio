@@ -233,13 +233,13 @@ test('réglages de projet : réglages Claude Code désactivés par défaut avec 
 
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByTestId('project-path')).toContainText('reglages');
-  await expect(dialog.getByTestId('use-claude-settings')).not.toBeChecked();
+  await expect(dialog.getByTestId('use-claude-settings')).toHaveValue('inherit');
   await expect(dialog.getByTestId('settings-warning')).toContainText('nettement plus lent');
-  await dialog.getByTestId('use-claude-settings').check();
-  await expect(dialog.getByTestId('use-claude-settings')).toBeChecked();
+  await dialog.getByTestId('use-claude-settings').selectOption('on');
+  await expect(dialog.getByTestId('use-claude-settings')).toHaveValue('on');
   await dialog.getByRole('button', { name: 'Fermer' }).click();
   await page.getByRole('button', { name: /Réglages du projet reglages/ }).click(); // persisté
-  await expect(page.getByRole('dialog').getByTestId('use-claude-settings')).toBeChecked();
+  await expect(page.getByRole('dialog').getByTestId('use-claude-settings')).toHaveValue('on');
 
   await page.getByRole('button', { name: 'Retirer le projet' }).click();
   await expect(page.getByRole('alertdialog')).toContainText('ne sont jamais touchés');

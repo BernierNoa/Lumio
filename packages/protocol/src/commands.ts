@@ -6,6 +6,7 @@ import {
   McpHeaderName,
   McpName,
   McpSecretValue,
+  AppSettings,
   PermissionDecision,
   PermissionMode,
   SessionKind,
@@ -20,6 +21,8 @@ const sessionId = { sessionId: Id };
 const projectRef = { projectId: Id };
 /** Chemin relatif au projet (validé de nouveau par le core : pas de `..`, pas d'absolu, pas de lien sortant). */
 const RelPath = z.string().min(1).max(4096);
+const AppSettingsPatch = AppSettings.partial().strict();
+
 const mcpBase = {
   name: McpName,
   description: z.string().max(500).default(''),
@@ -138,6 +141,8 @@ export const clientCommands = [
     projectId: Id,
     name: z.string().min(1).optional(),
     useClaudeSettings: z.boolean().optional(),
+    claudeSettings: z.enum(['inherit', 'on', 'off']).optional(),
+    connectors: z.enum(['inherit', 'on', 'off']).optional(),
   }),
   /** Supprime le projet ET ses sessions (les fichiers du dossier ne sont jamais touchés). */
   cmd('project.remove', { projectId: Id }),
@@ -158,7 +163,8 @@ export const clientCommands = [
   cmd('git.suggestMessage', projectRef),
   /** Terminal (Phase 5) : ni cwd ni shell dans les messages — le core impose le dossier du projet. */
   cmd('terminal.open', {
-    ...projectRef,
+    /** Absent : terminal « accueil » dans le dossier personnel (ex. `claude login`), toujours choisi par le core. */
+    projectId: Id.optional(),
     cols: z.number().int().min(1).max(1000),
     rows: z.number().int().min(1).max(1000),
   }),
@@ -170,6 +176,11 @@ export const clientCommands = [
   }),
   cmd('terminal.close', { terminalId: Id }),
   cmd('terminal.list', projectRef),
+  cmd('settings.get', {}),
+  cmd('settings.update', { patch: AppSettingsPatch }),
+  /** Vérifie que Claude Code est utilisable et connecté (booléen constaté, aucun identifiant lu). */
+  cmd('claude.check', {}),
+  cmd('core.info', {}),
   cmd('mcp.list', {}),
   cmd('mcp.add', { server: McpServerInput }),
   cmd('mcp.update', { serverId: Id, patch: McpServerPatch }),

@@ -28,7 +28,7 @@ let storage: Storage | undefined;
 afterEach(() => storage?.close());
 
 describe('SQLite + migrations', () => {
-  it('crée les 5 tables du PLAN §5', () => {
+  it('crée les tables du PLAN §5 (+ réglages)', () => {
     storage = openStorage(':memory:');
     const names = storage.raw
       .prepare(
@@ -41,6 +41,7 @@ describe('SQLite + migrations', () => {
       'mcp_servers',
       'projects',
       'sessions',
+      'settings',
     ]);
   });
 
@@ -52,7 +53,7 @@ describe('SQLite + migrations', () => {
       const n = again.raw.prepare('select count(*) c from __drizzle_migrations').get() as {
         c: number;
       };
-      expect(n.c).toBe(4);
+      expect(n.c).toBe(5);
       again.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

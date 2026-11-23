@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { detectGit, listProjectFiles, pathKey, validateProjectDir } from './projects';
+import { SettingsService, fromTriState, triState } from './settings';
 import type { SessionManager } from './session-manager';
 import type { ProjectRow, Repo } from './storage/repo';
 
@@ -16,6 +17,7 @@ export class ProjectService {
   constructor(
     private readonly repo: Repo,
     private readonly manager: SessionManager,
+    private readonly settings: SettingsService = new SettingsService(repo),
   ) {}
 
   subscribe(l: (c: ProjectChange) => void): () => void {
@@ -29,6 +31,7 @@ export class ProjectService {
 
   /** Fiche d'un projet : branche et disponibilité relues sur le disque. */
   toInfo(row: ProjectRow): ProjectInfo {
+    const eff = this.settings.effective(row);
     const available = existsSync(row.path);
     const git = available ? detectGit(row.path) : { isGit: false, branch: null };
     return {
@@ -36,11 +39,19 @@ export class ProjectService {
       name: row.name,
       path: row.path,
       createdAt: row.createdAt,
-      useClaudeSettings: row.useClaudeSettings,
+      useClaudeSettings: eff.useClaudeSettings,
+      claudeSettings: triState(row.useClaudeSettingsOverride),
+      connectors: triState(row.includeConnectorsOverride),
+      includeConnectors: eff.includeConnectors,
       isGit: git.isGit,
       branch: git.branch,
       available,
     };
+  }
+
+  /** Rediffuse toutes les fiches (les valeurs effectives dépendent des réglages globaux). */
+  refreshAll(): void {
+    for (const p of this.list()) this.emit({ type: 'updated', project: p });
   }
 
   list(): ProjectInfo[] {
@@ -58,6 +69,8 @@ export class ProjectService {
       path: real,
       createdAt: Date.now(),
       useClaudeSettings: false,
+      useClaudeSettingsOverride: null,
+      includeConnectorsOverride: null,
     };
     this.repo.insertProject(row);
     const info = this.toInfo(row);
@@ -81,12 +94,23 @@ export class ProjectService {
 
   update(
     projectId: string,
-    patch: { name?: string | undefined; useClaudeSettings?: boolean | undefined },
+    patch: {
+      name?: string | undefined;
+      useClaudeSettings?: boolean | undefined;
+      claudeSettings?: 'inherit' | 'on' | 'off' | undefined;
+      connectors?: 'inherit' | 'on' | 'off' | undefined;
+    },
   ): ProjectInfo {
     this.require(projectId);
     const set: Partial<Omit<ProjectRow, 'id'>> = {};
     if (patch.name !== undefined) set.name = patch.name.trim();
-    if (patch.useClaudeSettings !== undefined) set.useClaudeSettings = patch.useClaudeSettings;
+    // Ancien booléen (Phase 4) : « activé » = surcharge `on`, « désactivé » = hérite du global.
+    if (patch.useClaudeSettings !== undefined)
+      set.useClaudeSettingsOverride = patch.useClaudeSettings ? true : null;
+    if (patch.claudeSettings !== undefined)
+      set.useClaudeSettingsOverride = fromTriState(patch.claudeSettings);
+    if (patch.connectors !== undefined)
+      set.includeConnectorsOverride = fromTriState(patch.connectors);
     if (Object.keys(set).length) this.repo.updateProject(projectId, set);
     const info = this.toInfo(this.require(projectId));
     this.emit({ type: 'updated', project: info });

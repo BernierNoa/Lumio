@@ -13,6 +13,7 @@ export const tokens = {
   ink: '#07070B',
   danger: '#F87171',
   warn: '#FBBF24',
+  ok: '#4ADE80',
 } as const;
 
 function channel(v: number): number {

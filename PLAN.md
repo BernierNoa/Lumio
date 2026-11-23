@@ -174,7 +174,7 @@ Critères : ajouter le MCP Notion et GitHub, les voir utilisés dans une session
 
 Notes Phase 6 : migration 0003 (`description`, `enabled`, `header_keys`, transport `sse`, dernier test, nom unique). **Écarts avec ce plan** : transports `stdio|http|sse` ; liaisons projet **et session** résolues par le cœur (l'UI n'expose que global/projet) ; commandes du §6 conservées (`mcp.list|add|update|remove|test|bind`) + `mcp.importPreview`, `mcp.import`, `mcp.active` ; événement d'agent `mcp.status` ajouté ; MCP **uniquement dans les sessions de code** (pas dans les chats) ; le transport « fichier chiffré côté Electron » est un pont privé cœur ↔ processus principal (`docs/mcp-secrets.md`). Règle : serveur actif = `enabled` ET (liaison session > liaison projet > `enabled_global`). Secrets : toutes les valeurs d'env/en-têtes dans le `SecretStore` (`RemoteSecretStore` ↔ `SafeStorageSecretStore`), SQLite ne garde que des noms ; args et URL en clair (avertissement UI). Import : `extractTopLevelKey` saute toutes les autres clés de `~/.claude.json` sans les décoder (jamais lues ni journalisées) ; aperçu = noms seulement, valeurs en mémoire du cœur puis directement dans le SecretStore. Windows : `npx|npm|pnpm|yarn|uvx|bunx|*.cmd|*.bat` → `cmd /c …` (logique partagée dans `@lumio/protocol`, commande exacte affichée avant ajout). Les connecteurs du compte Claude restent chargés par le SDK (spike §2) : seuls les serveurs injectés par Lumio sont rapportés dans l'indicateur ; `strictMcpConfig` n'est PAS activé (décision à prendre : sessions hermétiques ou non).
 
-### Phase 7 — Finitions et packaging
+### Phase 7 — Finitions et packaging — ✅ fait (Linux : tests, e2e, app empaquetée + smoke, installateur .exe construit ; à valider sous Windows : installation, SmartScreen, désinstallation, exécution)
 
 - Écran Paramètres : modèle par défaut, mode par défaut, dossier de données, raccourcis.
 - États vides, erreurs claires (CLI introuvable, non connecté, quota atteint), journal de débogage exportable.
@@ -182,15 +182,17 @@ Notes Phase 6 : migration 0003 (`description`, `enabled`, `header_keys`, transpo
 
 Critères = **MVP terminé** (section 8).
 
+Notes Phase 7 : sessions MCP hermétiques (`strictMcpConfig` par défaut ; réglage global + surcharge par projet, migration 0004) ; accueil / état de connexion (`claude.check` : seul le booléen `loggedIn` de `claude auth status` est lu) ; terminal « accueil » sans projet (dossier personnel choisi par le cœur) ; Réglages réels ; palette Ctrl+K et aide Ctrl+/ ; instance unique, arrêt propre du cœur (`lumio:shutdown`), logs avec rotation, variables de test retirées en production, `--self-test` ; liste des conversations virtualisée, transcripts en `content-visibility`, événements groupés par image ; electron-builder NSIS par utilisateur (cœur copié hors asar par `afterPack`), workflow `release.yml` (artefact seulement). **Écarts** : installateur ~280 Mo ; `productName: Lumio` change le dossier de données ; version `0.1.0` ; pas de fenêtrage JS du transcript. Rapport §8 : `docs/mvp-checklist.md`.
+
 ## 8. Définition du MVP terminé
 
-- [ ] L'installateur Windows s'installe et l'app démarre sans terminal ouvert.
-- [ ] Chat : créer, converser en streaming, retrouver et supprimer des chats.
-- [ ] Code : session sur un repo, permissions validées dans l'UI, modes, interruption, reprise.
-- [ ] Diff, terminal et commit fonctionnent dans l'app.
-- [ ] Un MCP ajouté une fois dans Lumio est disponible dans toutes les sessions concernées.
-- [ ] Le core démarre aussi seul en ligne de commande (`lumio-core`), base de la future version VPS.
-- [ ] Lint, typecheck et tests passent en CI.
+- [~] L'installateur Windows s'installe et l'app démarre sans terminal ouvert (construit + smoke Linux ; à valider sous Windows).
+- [x] Chat : créer, converser en streaming, retrouver et supprimer des chats.
+- [x] Code : session sur un repo, permissions validées dans l'UI, modes, interruption, reprise.
+- [x] Diff, terminal et commit fonctionnent dans l'app.
+- [x] Un MCP ajouté une fois dans Lumio est disponible dans toutes les sessions concernées.
+- [x] Le core démarre aussi seul en ligne de commande (`lumio-core`), base de la future version VPS.
+- [x] Lint, typecheck et tests passent en CI.
 
 ## 9. Après le MVP (feuille de route)
 

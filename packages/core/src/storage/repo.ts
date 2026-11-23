@@ -2,7 +2,7 @@ import type { AgentEvent, AgentEventDraft, SessionInfo, SessionStatus } from '@l
 import { AgentEventSchema } from '@lumio/protocol';
 import { and, asc, desc, eq, gt, max, or } from 'drizzle-orm';
 import type { LumioDb } from './db';
-import { events, mcpBindings, mcpServers, projects, sessions } from './schema';
+import { events, mcpBindings, mcpServers, projects, sessions, settings } from './schema';
 
 type SessionRow = typeof sessions.$inferSelect;
 export type ProjectRow = typeof projects.$inferSelect;
@@ -43,6 +43,29 @@ export class Repo {
 
   setStatus(id: string, status: SessionStatus): void {
     this.updateSession(id, { status });
+  }
+
+  // ---------- réglages globaux (clé → JSON) ----------
+
+  listSettings(): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const r of this.db.select().from(settings).all()) {
+      try {
+        out[r.key] = JSON.parse(r.value);
+      } catch {
+        /* valeur illisible : ignorée, le défaut s'applique */
+      }
+    }
+    return out;
+  }
+
+  setSetting(key: string, value: unknown): void {
+    const json = JSON.stringify(value);
+    this.db
+      .insert(settings)
+      .values({ key, value: json })
+      .onConflictDoUpdate({ target: settings.key, set: { value: json } })
+      .run();
   }
 
   // ---------- serveurs MCP (aucune valeur secrète : seulement des noms de clés) ----------

@@ -1,0 +1,19 @@
+# Modèle de sécurité
+
+- **Renderer isolé** : `contextIsolation`, `sandbox`, pas de `nodeIntegration`, CSP stricte. Il n'importe jamais le cœur, Electron ni Node (règle ESLint + `tools/arch-check`). Aucun accès direct au disque, à Git, aux processus ni aux secrets ; il parle au cœur par WebSocket seulement.
+- **Preload minimal** : IPC étroits et testés (`core-connection`, `core-status`, `pick-folder`, `notify`, `notification-click`, `app-info`, `open-data-dir`). Aucun IPC métier.
+- **WebSocket du cœur** : 127.0.0.1, port aléatoire, jeton aléatoire de 256 bits transmis par le processus principal (401 sinon), jamais journalisé. Tout message est validé (zod) ; un message invalide est refusé avec une erreur typée.
+- **Chemins** : validés par le cœur seul (absolus, `realpath`, pas de racine de disque, pas de `..`, pas de lien sortant). Le client ne choisit ni cwd ni shell (terminal), ni fichier hors projet (mentions `@`, Git).
+- **Permissions de l'agent** : chaque action sensible passe par `canUseTool` et l'interface. « Toujours autoriser » est limité à la session et à l'outil.
+- **Secrets** : valeurs d'env et d'en-têtes MCP chiffrées par `safeStorage`, écrites par le processus principal seul, jamais en base, logs, événements ni renderer ([docs/mcp-secrets.md](mcp-secrets.md)). Les logs masquent le jeton et les motifs de secrets ; rotation 1 Mo × 5.
+- **Sessions hermétiques** : par défaut `strictMcpConfig` : seuls les serveurs du registre Lumio sont chargés.
+- **Production** : toutes les variables `LUMIO_E2E_*`, `LUMIO_FAKE_*`, `LUMIO_ENGINE`… sont retirées au démarrage de l'app empaquetée.
+
+## Ce que Lumio ne fait jamais
+
+- Lire, copier, stocker ou réutiliser les identifiants/jetons OAuth de Claude (`claude auth status` : seul le booléen `loggedIn` est lu).
+- Utiliser une clé API (`ANTHROPIC_API_KEY` est retirée de l'environnement).
+- Lire autre chose que la section `mcpServers` de `~/.claude.json`.
+- Exécuter une commande Git destructive (reset, clean, checkout de fichier, push, force).
+- Laisser l'agent piloter le terminal intégré, ni choisir lui-même un dossier hors projet.
+- Se mettre à jour toute seule ni envoyer de télémétrie.

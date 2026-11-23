@@ -201,7 +201,7 @@ describe('aucune fuite de secret (échec de la phase si ce test échoue)', () =>
         permissionMode: 'default',
         mcpServers: { a: { type: 'stdio', command: 'x', args: [], env: { API_KEY: ENV_SECRET } } },
         secretValues: [ENV_SECRET],
-        useClaudeSettings: true, // garde tous les serveurs rapportés (le filtrage est testé plus bas)
+        includeConnectors: true, // garde tous les serveurs rapportés (le filtrage est testé dans settings.test.ts)
       },
       {
         emit: (d) => events.push(d as never),

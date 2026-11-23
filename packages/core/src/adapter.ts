@@ -11,6 +11,8 @@ export interface AdapterStartOptions {
   restrictTools?: boolean;
   /** Charger les réglages Claude Code de l'utilisateur (CLAUDE.md, skills, hooks). Défaut : non. */
   useClaudeSettings?: boolean;
+  /** Connecteurs du compte Claude inclus ? Faux (défaut) = `strictMcpConfig` : seuls les serveurs injectés se chargent. */
+  includeConnectors?: boolean;
   /** Serveurs MCP injectés (secrets résolus) : à passer tels quels au moteur, jamais à journaliser. */
   mcpServers?: Record<string, SdkMcpServer>;
   /** Valeurs à masquer dans tout ce que l'adaptateur remonte (sorties d'outils, erreurs, statuts). */

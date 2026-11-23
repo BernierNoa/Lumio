@@ -3,6 +3,7 @@ import type { SessionInfo } from '@lumio/protocol';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { IconPencil, IconPlus, IconSearch, IconTrash } from '../shell/icons';
 import { formatWhen, groupConversations } from './groups';
+import { VirtualList } from '../shell/VirtualList';
 import { useChat, useRuntime } from './runtime';
 
 function ConfirmDelete({
@@ -67,7 +68,7 @@ function Row({ session, selected }: { session: SessionInfo; selected: boolean })
   }
 
   return (
-    <li className="group/row relative">
+    <div className="group/row relative px-1.5">
       {editing ? (
         <div className="px-2 py-1.5">
           <Input
@@ -147,7 +148,7 @@ function Row({ session, selected }: { session: SessionInfo; selected: boolean })
           }}
         />
       )}
-    </li>
+    </div>
   );
 }
 
@@ -169,6 +170,10 @@ function ListSkeleton() {
   );
 }
 
+type ListEntry =
+  { type: 'header'; id: string; label: string } | { type: 'row'; session: SessionInfo };
+const entryHeight = (e: ListEntry) => (e.type === 'header' ? 32 : 58);
+
 export function ConversationList() {
   const { controller, store } = useRuntime();
   const sessions = useChat((s) => s.sessions);
@@ -181,6 +186,15 @@ export function ConversationList() {
     [sessions, search, now],
   );
   const total = Object.values(sessions).filter((s) => s.kind === 'chat').length;
+  // Liste à plat (en-têtes de groupe + lignes) pour la virtualisation : hauteurs fixes.
+  const entries = useMemo<ListEntry[]>(
+    () =>
+      groups.flatMap((g) => [
+        { type: 'header' as const, id: g.id, label: g.label },
+        ...g.sessions.map((session) => ({ type: 'row' as const, session })),
+      ]),
+    [groups],
+  );
 
   return (
     <section
@@ -210,34 +224,43 @@ export function ConversationList() {
           onChange={(e) => store.actions.setSearch(e.target.value)}
         />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto pb-3">
-        {!listLoaded ? (
+      {!listLoaded ? (
+        <div className="min-h-0 flex-1 overflow-y-auto pb-3">
           <ListSkeleton />
-        ) : total === 0 ? (
+        </div>
+      ) : total === 0 ? (
+        <div className="min-h-0 flex-1 overflow-y-auto pb-3">
           <p className="px-5 py-8 text-center text-sm text-fg-2" data-testid="list-empty">
             Aucune conversation pour l’instant.
             <br />
             Écris un message pour commencer.
           </p>
-        ) : groups.length === 0 ? (
+        </div>
+      ) : groups.length === 0 ? (
+        <div className="min-h-0 flex-1 overflow-y-auto pb-3">
           <p className="px-5 py-8 text-center text-sm text-fg-2">
             Aucun résultat pour « {search} ».
           </p>
-        ) : (
-          groups.map((g) => (
-            <div key={g.id} className="mt-2">
-              <h3 className="px-4 py-1 text-[11px] font-medium tracking-wider text-fg-2 uppercase">
-                {g.label}
+        </div>
+      ) : (
+        <VirtualList
+          label="Liste des conversations"
+          testId="conversation-list"
+          className="min-h-0 flex-1 overflow-y-auto pb-3"
+          items={entries}
+          itemHeight={entryHeight}
+          itemKey={(e) => (e.type === 'header' ? `h-${e.id}` : e.session.id)}
+          renderItem={(e) =>
+            e.type === 'header' ? (
+              <h3 className="px-4 pt-3 pb-1 text-[11px] font-medium tracking-wider text-fg-2 uppercase">
+                {e.label}
               </h3>
-              <ul className="px-1.5">
-                {g.sessions.map((s) => (
-                  <Row key={s.id} session={s} selected={s.id === selectedId} />
-                ))}
-              </ul>
-            </div>
-          ))
-        )}
-      </div>
+            ) : (
+              <Row session={e.session} selected={e.session.id === selectedId} />
+            )
+          }
+        />
+      )}
     </section>
   );
 }

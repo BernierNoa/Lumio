@@ -14,6 +14,13 @@ const electronPath = createRequire(import.meta.url)('electron') as string;
 
 export const newUserData = () => mkdtempSync(join(tmpdir(), 'lumio-e2e-'));
 
+/** Fichier d'état de connexion Claude simulé (`ok` | `not_logged_in`) pour les tests e2e. */
+export function claudeStateFile(state: 'ok' | 'not_logged_in' = 'ok'): string {
+  const f = join(mkdtempSync(join(tmpdir(), 'lumio-e2e-claude-')), 'state');
+  writeFileSync(f, state);
+  return f;
+}
+
 export interface Launched {
   app: ElectronApplication;
   page: Page;
@@ -35,6 +42,8 @@ export async function launch(
       LUMIO_USER_DATA: userData,
       LUMIO_ENGINE: 'fake',
       LUMIO_FAKE_DELAY: '60',
+      LUMIO_E2E_CLAUDE_STATE_FILE: claudeStateFile('ok'),
+      LUMIO_E2E_HOOKS: '1',
       ...env,
     },
   });

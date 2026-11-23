@@ -7,3 +7,9 @@ allowBuilds:
   esbuild: true
   node-pty: false
   better-sqlite3: true
+  electron-winstaller: false
+# Installateur Windows construit aussi depuis Linux/macOS : récupérer les binaires natifs Windows
+# (binaire de Claude Code du SDK, prébuilds node-pty / better-sqlite3) en plus de ceux de la machine.
+supportedArchitectures:
+  os: [current, win32]
+  cpu: [current, x64]

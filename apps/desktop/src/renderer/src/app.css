@@ -198,3 +198,20 @@
 .xterm .xterm-viewport {
   background-color: var(--color-bg) !important;
 }
+
+/* Longs transcripts : le navigateur ne met en page ni ne peint les éléments hors écran (rendu non bloquant). */
+.cv-children > * {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

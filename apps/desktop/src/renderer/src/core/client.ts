@@ -48,6 +48,9 @@ export class CoreClient {
   private counter = 0;
   private unwatch: (() => void) | undefined;
   private resyncing = new Set<string>();
+  /** Événements d'agent reçus, appliqués en un seul rendu par image (le streaming ne bloque pas l'interface). */
+  private pendingEvents: Extract<ServerMessage, { type: 'event' }>['event'][] = [];
+  private frame: number | undefined;
   private readonly listeners = new Set<(m: ServerMessage) => void>();
   private pending = new Map<
     string,
@@ -142,6 +145,12 @@ export class CoreClient {
       this.o.store.actions.addNotice('protocol', `Message du cœur invalide (${detail})`);
       return;
     }
+    if (message.type === 'event') {
+      this.queueEvent(message.event);
+      for (const l of this.listeners) l(message);
+      return;
+    }
+    this.flushEvents(); // l'ordre relatif aux autres messages est conservé
     if (message.type === 'reply' || (message.type === 'error' && message.id)) {
       const p = this.pending.get(message.id!);
       if (!p) return;
@@ -160,6 +169,26 @@ export class CoreClient {
     for (const l of this.listeners) l(message);
   }
 
+  private queueEvent(event: Extract<ServerMessage, { type: 'event' }>['event']): void {
+    this.pendingEvents.push(event);
+    if (typeof requestAnimationFrame === 'undefined') return this.flushEvents(); // tests (Node)
+    this.frame ??= requestAnimationFrame(() => {
+      this.frame = undefined;
+      this.flushEvents();
+    });
+  }
+
+  private flushEvents(): void {
+    if (this.frame !== undefined && typeof cancelAnimationFrame !== 'undefined') {
+      cancelAnimationFrame(this.frame);
+      this.frame = undefined;
+    }
+    if (this.pendingEvents.length === 0) return;
+    const batch = this.pendingEvents;
+    this.pendingEvents = [];
+    this.o.store.actions.pushEvents(batch);
+  }
+
   /** Après (re)connexion : liste des sessions, et rattrapage des sessions ouvertes. */
   private async resync(): Promise<void> {
     const { store } = this.o;
@@ -170,6 +199,8 @@ export class CoreClient {
       if (projects.command === 'project.list') store.actions.setProjects(projects.data.projects);
       const s = store.getState();
       for (const id of Object.keys(s.loaded)) await this.loadHistory(id);
+      const settings = await this.request({ type: 'settings.get' });
+      if (settings.command === 'settings.get') store.actions.setSettings(settings.data.settings);
       const mcp = await this.request({ type: 'mcp.list' });
       if (mcp.command === 'mcp.list') store.actions.setMcpServers(mcp.data.servers);
     } catch {

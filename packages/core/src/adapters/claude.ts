@@ -63,11 +63,10 @@ class ClaudeSession implements AdapterSession {
     start: AdapterStartOptions,
     private readonly sink: AdapterSink,
   ) {
-    // Avec les réglages Claude de l'utilisateur, tous ses serveurs sont les siens : on les rapporte tous ;
-    // sinon seuls les serveurs injectés par Lumio comptent (pas les connecteurs du compte).
+    // Connecteurs du compte inclus : on rapporte tout ; sinon seuls les serveurs injectés par Lumio comptent.
     this.mapper = new SdkEventMapper(
       start.secretValues ?? [],
-      start.useClaudeSettings ? undefined : Object.keys(start.mcpServers ?? {}),
+      start.includeConnectors ? undefined : Object.keys(start.mcpServers ?? {}),
     );
     const env = { ...(opts.env ?? process.env) };
     if (opts.stripApiKey !== false) {
@@ -96,6 +95,8 @@ class ClaudeSession implements AdapterSession {
       // Par projet : réglages de l'utilisateur seulement si demandé (démarrage nettement plus lent).
       settingSources:
         opts.settingSources ?? (start.useClaudeSettings ? ['user', 'project', 'local'] : []),
+      // Hermétique par défaut : sans cela le CLI charge aussi les connecteurs du compte (spike §2).
+      strictMcpConfig: !start.includeConnectors,
       includePartialMessages: true,
       abortController: this.abort,
       canUseTool,

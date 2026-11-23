@@ -72,7 +72,12 @@ export const xtermHost: TerminalHost & {
       if (e.type !== 'keydown') return true;
       const ctrl = e.ctrlKey || e.metaKey;
       // Raccourci global du panneau (Ctrl+J) : xterm ne le consomme pas, l'événement remonte.
-      if (ctrl && !e.shiftKey && e.key.toLowerCase() === 'j') return false;
+      if (
+        ctrl &&
+        !e.shiftKey &&
+        ['j', 'k', '/', ',', '1', '2', '3', '4', 'n'].includes(e.key.toLowerCase())
+      )
+        return false;
       // Copier : Ctrl+Maj+C, ou Ctrl+C quand du texte est sélectionné (sinon Ctrl+C reste un SIGINT).
       if (ctrl && e.key.toLowerCase() === 'c' && (e.shiftKey || term.hasSelection())) {
         copySelection(term);

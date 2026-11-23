@@ -1,0 +1,9 @@
+{"type":"thread.started","thread_id":"01a20808-8a47-75d3-b9d2-810f88cf0be5"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"Je crée `hello.txt` puis je le lis."}}
+{"type":"item.started","item":{"id":"item_1","type":"file_change","changes":[{"path":"hello.txt","kind":"add"}],"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"file_change","changes":[{"path":"hello.txt","kind":"add"}],"status":"completed"}}
+{"type":"item.started","item":{"id":"item_2","type":"command_execution","command":"cat hello.txt","status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_2","type":"command_execution","command":"cat hello.txt","aggregated_output":"hi-codex\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"Fichier `hello.txt` créé et lu : `hi-codex` ({{prompt}})."}}
+{"type":"turn.completed","usage":{"input_tokens":13270,"cached_input_tokens":10752,"cache_write_input_tokens":0,"output_tokens":42,"reasoning_output_tokens":0}}

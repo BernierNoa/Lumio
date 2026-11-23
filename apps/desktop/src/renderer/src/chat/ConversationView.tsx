@@ -1,7 +1,12 @@
 import type { Provider } from '@lumio/protocol';
 import { Logo } from '@lumio/ui';
 import { useLayoutEffect, useMemo, useRef } from 'react';
-import { PROVIDER_INFO, capabilitiesOf, enabledProviderList, modelsForProvider } from '../app/providers-ui';
+import {
+  PROVIDER_INFO,
+  capabilitiesOf,
+  enabledProviderList,
+  modelsForProvider,
+} from '../app/providers-ui';
 import { EmptyState } from '../shell/EmptyState';
 import { IconChat } from '../shell/icons';
 import { Composer } from './Composer';
@@ -40,7 +45,7 @@ export function Message({
   if (item.kind === 'user') {
     return (
       <div className="flex justify-end" data-testid="msg-user">
-        <div className="max-w-[85%] rounded-2xl rounded-br-md border border-line bg-panel-3 px-4 py-2.5 text-[0.9375rem] leading-relaxed break-words whitespace-pre-wrap">
+        <div className="max-w-[85%] rounded-2xl rounded-br-md border border-accent/20 bg-accent/10 px-4 py-2.5 text-[0.9375rem] leading-relaxed break-words whitespace-pre-wrap">
           {item.text}
         </div>
       </div>
@@ -48,7 +53,12 @@ export function Message({
   }
   return (
     <div className="flex gap-3" data-testid="msg-assistant" data-streaming={item.streaming}>
-      <span aria-hidden className="bg-brand shadow-halo mt-1 block size-5 shrink-0 rounded-md" />
+      <span
+        aria-hidden
+        className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-accent/15 ring-1 ring-accent/30"
+      >
+        <span className="size-2 rounded-full bg-accent" />
+      </span>
       <div className="min-w-0 flex-1">
         <Markdown text={item.text} />
         {item.streaming && (
@@ -152,10 +162,7 @@ export function ConversationView() {
           </span>
         )}
         <label className="flex items-center gap-2 text-xs text-fg-2">
-          <span
-            aria-hidden
-            className={`size-2 rounded-full ${PROVIDER_INFO[provider].dotClass}`}
-          />
+          <span aria-hidden className={`size-2 rounded-full ${PROVIDER_INFO[provider].dotClass}`} />
           Fournisseur
           <select
             value={provider}

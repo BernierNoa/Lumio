@@ -52,7 +52,7 @@ export function Sidebar({ route }: { route: Route }) {
     <nav
       aria-label="Fonctionnalités"
       onKeyDown={onNavKey}
-      className="flex w-[216px] shrink-0 flex-col gap-1 border-r border-line bg-panel-2 p-3"
+      className="flex w-[208px] shrink-0 flex-col gap-1 border-r border-line bg-panel-2 p-3"
     >
       {ACTIVE.map((it) => (
         <SidebarItem
@@ -63,10 +63,19 @@ export function Sidebar({ route }: { route: Route }) {
           onClick={() => navigate(it.id)}
         />
       ))}
-      <div className="mt-4 mb-1 px-3 text-[11px] tracking-wider text-fg-2 uppercase">Bientôt</div>
-      {SOON.map((it) => (
-        <SidebarItem key={it.label} icon={it.icon} label={it.label} soon />
-      ))}
+      <details className="group mt-3 border-t border-line pt-3">
+        <summary className="flex h-8 cursor-pointer list-none items-center justify-between rounded-lg px-3 text-[11px] font-medium tracking-wider text-fg-2 uppercase select-none hover:text-fg [&::-webkit-details-marker]:hidden">
+          À venir
+          <span aria-hidden className="transition group-open:rotate-90">
+            ›
+          </span>
+        </summary>
+        <div className="mt-1 flex flex-col gap-1">
+          {SOON.map((it) => (
+            <SidebarItem key={it.label} icon={it.icon} label={it.label} soon />
+          ))}
+        </div>
+      </details>
       {import.meta.env.DEV && (
         <div className="mt-auto">
           <SidebarItem

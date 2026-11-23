@@ -50,8 +50,8 @@ export function Composer({
   }
 
   return (
-    <div className="border-t border-line bg-panel-2 p-4">
-      <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-xl border border-line bg-panel p-2 focus-within:border-accent">
+    <div className="bg-bg px-4 pt-2 pb-4">
+      <div className="mx-auto flex max-w-3xl items-end gap-2 rounded-2xl border border-line-strong bg-panel p-2.5 shadow-[0_8px_24px_-12px_rgb(0_0_0/0.7)] transition focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
         <textarea
           ref={ref}
           value={text}
@@ -84,7 +84,7 @@ export function Composer({
           </Button>
         )}
       </div>
-      <p className="mt-2 text-center text-xs text-fg-2">
+      <p className="mt-2 text-center text-[11px] text-fg-2/70">
         Entrée pour envoyer · Maj+Entrée pour une nouvelle ligne
       </p>
     </div>

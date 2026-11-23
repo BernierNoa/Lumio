@@ -19,36 +19,41 @@
 }
 
 @theme {
-  --color-bg: #07070b;
-  --color-panel: #0b0b11;
-  --color-panel-2: #09090e;
-  --color-panel-3: #0e0e18;
-  --color-line: #1c1c2b;
-  --color-fg: #e8e8f2;
-  --color-fg-2: #9898b0;
+  /* Surfaces étagées : chrome (barres) < fond < panneaux < éléments en relief. */
+  --color-bg: #09090e;
+  --color-panel: #0f0f17;
+  --color-panel-2: #0b0b11;
+  --color-panel-3: #171724;
+  --color-line: #23243a;
+  --color-line-strong: #34365a;
+  --color-fg: #ececf6;
+  --color-fg-2: #a2a3bc;
   --color-chat: #a78bfa;
   --color-chat-btn: #8b5cf6;
-  --color-code: #60a5fa;
-  --color-code-btn: #3b82f6;
-  --color-ink: #07070b; /* texte sur boutons d'accent (contraste ≥ 4.5:1) */
+  --color-code: #8ea2fb;
+  --color-code-btn: #7c8cf8;
+  --color-ink: #09090e; /* texte sur boutons d'accent (contraste ≥ 4.5:1) */
   --color-danger: #f87171;
   --color-warn: #fbbf24;
   --color-ok: #4ade80;
   --font-sans: 'Geist', ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
   --font-mono: 'Geist Mono', ui-monospace, 'Cascadia Mono', Consolas, monospace;
-  --shadow-halo: 0 0 16px rgb(139 92 246 / 0.35);
+  --shadow-halo: 0 0 14px rgb(139 92 246 / 0.28);
+  --shadow-pop: 0 12px 32px -8px rgb(0 0 0 / 0.6), 0 0 0 1px var(--color-line-strong);
+  --radius-card: 14px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Accent dynamique : `data-accent="chat|code"` sur la racine. */
 :root {
   --accent: var(--color-chat);
   --accent-btn: var(--color-chat-btn);
-  --accent-halo: 0 0 14px rgb(167 139 250 / 0.3);
+  --accent-halo: 0 0 12px rgb(167 139 250 / 0.22);
 }
 :root[data-accent='code'] {
   --accent: var(--color-code);
   --accent-btn: var(--color-code-btn);
-  --accent-halo: 0 0 14px rgb(96 165 250 / 0.3);
+  --accent-halo: 0 0 12px rgb(142 162 251 / 0.22);
 }
 
 @theme inline {
@@ -79,6 +84,11 @@
   :focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
+  }
+  button:not(:disabled),
+  [role='tab'],
+  select {
+    cursor: pointer;
   }
   ::selection {
     background: color-mix(in srgb, var(--accent) 35%, transparent);

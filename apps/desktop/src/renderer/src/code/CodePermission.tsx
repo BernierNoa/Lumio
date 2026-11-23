@@ -68,33 +68,47 @@ export function PermissionRequestCard({
   const file = typeof item.input['file_path'] === 'string' ? item.input['file_path'] : undefined;
   return (
     <Card
-      className="border-warn/60"
+      className="border-warn/50 bg-warn/[0.04]"
       data-testid="permission-card"
       role={pending ? 'alertdialog' : undefined}
       aria-label={`Autorisation demandée : ${item.tool}`}
     >
-      <h3 className="text-sm font-semibold text-warn">Autorisation demandée : {item.tool}</h3>
+      <h3 className="flex items-center gap-2 text-sm font-semibold text-warn">
+        <span aria-hidden className="size-2 rounded-full bg-warn" />
+        Autorisation demandée : {item.tool}
+      </h3>
       {(command ?? file) && (
-        <p className="mt-1 font-mono text-xs break-words text-fg">{command ?? file}</p>
+        <p className="mt-2 rounded-lg border border-line bg-panel-2 px-3 py-2 font-mono text-xs break-words text-fg">
+          {command ?? file}
+        </p>
       )}
-      <pre className="mt-2 max-h-44 overflow-auto rounded-lg border border-line bg-panel-2 p-2 font-mono text-xs text-fg-2">
+      <pre className="mt-2 max-h-32 overflow-auto rounded-lg border border-line bg-panel-2 p-2.5 font-mono text-xs text-fg-2">
         {JSON.stringify(item.input, null, 2)}
       </pre>
       {pending ? (
-        <div className="mt-3 flex flex-wrap gap-2">
-          <Button onClick={() => onRespond('allow')} data-testid="perm-allow">
-            Autoriser une fois
-          </Button>
+        <div className="mt-4 flex flex-col gap-2">
+          <div className="flex gap-2">
+            <Button onClick={() => onRespond('allow')} data-testid="perm-allow" className="flex-1">
+              Autoriser une fois
+            </Button>
+            <Button
+              variant="danger"
+              onClick={() => onRespond('deny')}
+              data-testid="perm-deny"
+              className="flex-1"
+            >
+              Refuser
+            </Button>
+          </div>
           <Button
             variant="ghost"
+            size="sm"
             onClick={() => onRespond('allowAlways')}
             data-testid="perm-always"
             title="Limité à cette session et à cet outil"
+            className="text-fg-2 hover:text-fg"
           >
             {alwaysLabel(item.tool)}
-          </Button>
-          <Button variant="ghost" onClick={() => onRespond('deny')} data-testid="perm-deny">
-            Refuser
           </Button>
         </div>
       ) : (

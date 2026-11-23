@@ -12,13 +12,13 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 px-8 text-center">
-      <div className="flex size-12 items-center justify-center rounded-2xl border border-line bg-panel-3 text-accent shadow-accent [&_svg]:size-5">
+    <div className="flex h-full flex-col items-center justify-center gap-3 px-8 pb-10 text-center">
+      <div className="flex size-14 items-center justify-center rounded-2xl border border-line-strong bg-panel text-accent shadow-accent [&_svg]:size-6">
         {icon}
       </div>
-      <h2 className="text-base font-medium text-fg">{title}</h2>
+      <h2 className="text-lg font-semibold tracking-tight text-fg">{title}</h2>
       <p className="max-w-sm text-sm leading-relaxed text-fg-2">{text}</p>
-      {action}
+      {action && <div className="mt-2">{action}</div>}
     </div>
   );
 }

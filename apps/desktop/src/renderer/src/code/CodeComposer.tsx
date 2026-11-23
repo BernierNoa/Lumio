@@ -1,4 +1,4 @@
-import { Button } from '@lumio/ui';
+import { Button, Kbd } from '@lumio/ui';
 import type { PermissionMode } from '@lumio/protocol';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { IconSend, IconStop } from '../shell/icons';
@@ -124,14 +124,14 @@ export function CodeComposer(p: CodeComposerProps) {
   }
 
   return (
-    <div className="border-t border-line bg-panel-2 p-4">
+    <div className="bg-bg px-4 pt-2 pb-4">
       <div className="relative mx-auto max-w-3xl">
         {popupOpen && (
           <ul
             role="listbox"
             aria-label="Fichiers du projet"
             data-testid="mention-list"
-            className="absolute bottom-full z-20 mb-2 max-h-56 w-full overflow-auto rounded-xl border border-line bg-panel p-1 shadow-halo"
+            className="absolute bottom-full z-20 mb-2 max-h-56 w-full overflow-auto rounded-xl bg-panel p-1 shadow-[var(--shadow-pop)]"
           >
             {suggestions.map((f, i) => (
               <li key={f} role="option" aria-selected={i === active}>
@@ -152,7 +152,7 @@ export function CodeComposer(p: CodeComposerProps) {
             ))}
           </ul>
         )}
-        <div className="flex items-end gap-2 rounded-xl border border-line bg-panel p-2 focus-within:border-accent">
+        <div className="flex items-end gap-2 rounded-2xl border border-line-strong bg-panel p-2.5 shadow-[0_8px_24px_-12px_rgb(0_0_0/0.7)] transition focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
           <textarea
             ref={ref}
             value={text}
@@ -199,7 +199,7 @@ export function CodeComposer(p: CodeComposerProps) {
             </Button>
           )}
         </div>
-        <div className="mt-2 flex items-center justify-between gap-3 text-xs text-fg-2">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-[11px] text-fg-2">
           <label className="flex items-center gap-2">
             Mode
             <select
@@ -207,7 +207,7 @@ export function CodeComposer(p: CodeComposerProps) {
               aria-label="Mode de permission"
               data-testid="mode-select"
               onChange={(e) => p.onMode(e.target.value as PermissionMode)}
-              className="h-7 rounded-lg border border-line bg-panel px-2 text-xs text-fg focus-visible:border-accent"
+              className="h-7 rounded-full border border-line bg-panel px-3 text-xs text-fg transition hover:border-line-strong focus-visible:border-accent"
             >
               {MODES.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -215,19 +215,10 @@ export function CodeComposer(p: CodeComposerProps) {
                 </option>
               ))}
             </select>
-            <kbd className="rounded border border-line bg-panel-3 px-1.5 py-0.5 font-mono text-[10px]">
-              Maj+Tab
-            </kbd>
+            <Kbd>Maj+Tab</Kbd>
           </label>
           <span>
-            <kbd className="rounded border border-line bg-panel-3 px-1.5 py-0.5 font-mono text-[10px]">
-              Échap
-            </kbd>{' '}
-            interrompt ·{' '}
-            <kbd className="rounded border border-line bg-panel-3 px-1.5 py-0.5 font-mono text-[10px]">
-              @
-            </kbd>{' '}
-            joint un fichier
+            <Kbd>Échap</Kbd> interrompt · <Kbd>@</Kbd> joint un fichier
           </span>
         </div>
       </div>

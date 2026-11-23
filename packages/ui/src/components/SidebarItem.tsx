@@ -27,11 +27,11 @@ export function SidebarItem({
       disabled={soon || rest.disabled}
       aria-current={active ? 'page' : undefined}
       className={cn(
-        'flex h-9 w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition',
+        'relative flex h-9 w-full items-center gap-3 rounded-lg px-3 text-left text-sm transition duration-150',
         active
-          ? 'bg-panel-3 text-fg shadow-[inset_2px_0_0_var(--accent)]'
-          : 'text-fg-2 hover:bg-panel-3 hover:text-fg',
-        soon && 'cursor-not-allowed opacity-50 hover:bg-transparent hover:text-fg-2',
+          ? 'bg-panel-3 font-medium text-fg before:absolute before:top-2 before:bottom-2 before:-left-3 before:w-[3px] before:rounded-r-full before:bg-accent'
+          : 'text-fg-2 hover:bg-panel-3/70 hover:text-fg',
+        soon && 'cursor-not-allowed opacity-45 hover:bg-transparent hover:text-fg-2',
         className,
       )}
       {...rest}
@@ -43,9 +43,7 @@ export function SidebarItem({
         {icon}
       </span>
       <span className="flex-1 truncate">{label}</span>
-      {soon && (
-        <span className="rounded bg-panel-3 px-1.5 py-0.5 text-[10px] text-fg-2">bientôt</span>
-      )}
+      {soon && <span className="sr-only">(bientôt disponible)</span>}
     </button>
   );
 }

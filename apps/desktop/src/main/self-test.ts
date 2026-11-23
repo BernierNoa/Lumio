@@ -47,13 +47,24 @@ export function runSelfTest(coreEntry: string): void {
   });
   child.stdout?.on('data', (d: Buffer) => (buffer += d.toString()));
   child.stderr?.on('data', (d: Buffer) => (buffer += d.toString()));
-  child.on('exit', (code) => {
-    clearTimeout(timer);
-    out['exitCode'] = code;
-    const line = buffer
+  const resultLine = () =>
+    buffer
       .split('\n')
       .reverse()
       .find((l) => l.includes('"lumio-core.selftest"'));
+  child.on('exit', (code) => {
+    clearTimeout(timer);
+    out['exitCode'] = code;
+    // `exit` peut précéder la fin de la lecture de stdout (observé sous Windows) : on attend la ligne de résultat.
+    const deadline = Date.now() + 5000;
+    const wait = setInterval(() => {
+      if (resultLine() === undefined && Date.now() < deadline) return;
+      clearInterval(wait);
+      report(code);
+    }, 100);
+  });
+  const report = (code: number | null) => {
+    const line = resultLine();
     try {
       const result = line ? (JSON.parse(line) as { ok?: boolean }) : undefined;
       out['core'] = result;
@@ -64,5 +75,5 @@ export function runSelfTest(coreEntry: string): void {
       out['output'] = buffer.slice(-2000);
       finish(false);
     }
-  });
+  };
 }

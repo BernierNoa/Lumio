@@ -58,7 +58,10 @@ test('projet, session, outils, permissions, plan, modes, Échap, redémarrage', 
   );
   await expect(page.getByTestId('code-session')).toHaveAttribute('data-indicator', 'waiting');
   await snap(page, 'code-permission');
+  // DIAGNOSTIC TEMPORAIRE (échec Windows)
+  console.log('DIAG', JSON.stringify(await page.evaluate(() => ({ dpr: devicePixelRatio, w: innerWidth, h: innerHeight, cards: document.querySelectorAll('[data-testid="permission-card"]').length, btns: ['perm-allow', 'perm-always', 'perm-deny'].map((t) => { const r = document.querySelector(`[data-testid="${t}"]`)?.getBoundingClientRect(); return r && [t, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; }) }))));
   await card.getByTestId('perm-allow').click();
+  console.log('DIAG after', JSON.stringify(await page.getByTestId('permission-outcome').allTextContents()));
   await expect(card.getByTestId('permission-outcome')).toHaveText('Autorisé une fois');
   await waitIdle(page);
   await expect(page.getByTestId('turn-summary').last()).toContainText('1 fichier modifié');

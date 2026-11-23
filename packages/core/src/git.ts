@@ -261,8 +261,9 @@ export class ProjectGit {
       throw err;
     }
     try {
-      const a = realpathSync(path.resolve(top));
-      const b = realpathSync(this.root);
+      // `.native` : développe aussi les noms courts 8.3 de Windows (RUNNER~1), que Git rend en chemin long.
+      const a = realpathSync.native(path.resolve(top));
+      const b = realpathSync.native(this.root);
       return pathKey(a) === pathKey(b) ? 'repo' : 'nested';
     } catch {
       return 'nested';

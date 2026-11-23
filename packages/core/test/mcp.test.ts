@@ -102,9 +102,11 @@ describe('lancement des serveurs stdio', () => {
     mkdirSync(bin);
     writeFileSync(path.join(bin, 'montool'), '#!/bin/sh\n');
     writeFileSync(path.join(bin, 'wintool.CMD'), '');
-    expect(resolveCommand('montool', { PATH: bin }, 'linux')).toBe(path.join(bin, 'montool'));
-    expect(resolveCommand('inconnu', { PATH: bin }, 'linux')).toBe('inconnu');
-    expect(resolveCommand('./rel', { PATH: bin }, 'linux')).toBe('./rel');
+    // Plateforme émulée = plateforme réelle : le disque et le séparateur de PATH doivent correspondre.
+    const host = process.platform === 'win32' ? 'win32' : 'linux';
+    expect(resolveCommand('montool', { PATH: bin }, host)).toBe(path.join(bin, 'montool'));
+    expect(resolveCommand('inconnu', { PATH: bin }, host)).toBe('inconnu');
+    expect(resolveCommand('./rel', { PATH: bin }, host)).toBe('./rel');
     expect(
       toSdkConfig(
         {

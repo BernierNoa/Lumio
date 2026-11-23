@@ -29,7 +29,12 @@ export function explainError(
   const code = (e as { code?: unknown } | null)?.code;
   const tail = stderrTail.trim() ? `\nSortie d'erreur du serveur :\n${stderrTail.trim()}` : '';
   if (server.transport === 'stdio') {
-    if (code === 'ENOENT' || /ENOENT|not found|introuvable/i.test(raw)) {
+    // Sous Windows la commande passe par `cmd /c` : l'échec se lit dans la sortie d'erreur de cmd.
+    if (
+      code === 'ENOENT' ||
+      /ENOENT|not found|introuvable/i.test(raw) ||
+      /n.est pas reconnu|is not recognized/i.test(stderrTail)
+    ) {
       return `Commande introuvable : « ${server.command ?? ''} ». Vérifie qu'elle est installée et présente dans le PATH (npx : installe Node.js ; uvx : installe uv), ou saisis son chemin complet.${tail}`;
     }
     if (code === 'EACCES')

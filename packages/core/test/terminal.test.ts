@@ -71,7 +71,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await manager.dispose();
-  rmSync(root, { recursive: true, force: true });
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); // Windows : le shell ferme son cwd avec retard
 });
 
 describe('TerminalManager (fabrique factice)', () => {
@@ -144,7 +144,8 @@ describe('TerminalManager (fabrique factice)', () => {
 
   it('shell par défaut : PowerShell sous Windows, shell utilisateur ailleurs', () => {
     expect(defaultShell('win32')).toEqual({ file: 'powershell.exe', args: ['-NoLogo'] });
-    expect(defaultShell('linux', { SHELL: '/bin/sh' }).file).toBe('/bin/sh');
+    // Fichier réellement présent sur tout hôte (`/bin/sh` n'existe pas sur le disque d'un runner Windows).
+    expect(defaultShell('linux', { SHELL: process.execPath }).file).toBe(process.execPath);
     expect(defaultShell('linux', { SHELL: '/inexistant' }).file).toBe('/bin/bash');
   });
 
@@ -171,14 +172,14 @@ describe.skipIf(!ptyAvailable)('node-pty réel', () => {
       undefined,
       () => (win ? defaultShell('win32') : { file: '/bin/sh', args: [] }), // PowerShell (ConPTY) sous Windows
     );
-    const t = await real.open('p', realpathSync(root), 80, 24);
+    const t = await real.open('p', realpathSync.native(root), 80, 24);
     const pid = real.pids()[0] as number;
     real.write(
       t.id,
       win ? '(Get-Location).Path; echo lumio-$(20+22)\r' : 'pwd; echo lumio-$((20+22))\r',
     );
     await waitFor(() => out.includes('lumio-42') && out, 15_000, 'sortie du shell');
-    expect(out).toContain(realpathSync(root));
+    expect(out).toContain(realpathSync.native(root));
     await real.close(t.id);
     await waitFor(
       () => {

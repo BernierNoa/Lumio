@@ -1,4 +1,4 @@
-import type { CoreConnection, PermissionMode, ProjectInfo, SessionInfo } from '@lumio/protocol';
+import type { CoreConnection, PermissionMode, ProjectInfo, Provider, SessionInfo } from '@lumio/protocol';
 import type { CoreClient } from '../core/client';
 import type { ChatStore } from '../store';
 
@@ -54,11 +54,13 @@ export class ChatController {
     this.store.actions.select(null);
   }
 
-  private async createSession(model: string): Promise<SessionInfo> {
+  private async createSession(model: string, provider?: Provider): Promise<SessionInfo> {
+    const prov = provider ?? this.store.getState().settings.defaultChatProvider ?? 'claude';
     const r = await this.client.request({
       type: 'session.create',
       kind: 'chat',
-      engine: this.engine(),
+      provider: prov,
+      engine: this.engine() === 'fake' ? 'fake' : prov,
       permissionMode: 'default', // explicite : le chat n'a de toute façon aucun outil
       model,
     });
@@ -70,13 +72,15 @@ export class ChatController {
   }
 
   /** Envoie un message ; crée la conversation si aucune n'est sélectionnée. */
-  async send(text: string, model: string): Promise<void> {
+  async send(text: string, model: string, provider?: Provider): Promise<void> {
     const trimmed = text.trim();
     if (!trimmed) return;
     try {
       const { selectedId, sessions } = this.store.getState();
       const session =
-        selectedId && sessions[selectedId] ? sessions[selectedId] : await this.createSession(model);
+        selectedId && sessions[selectedId]
+          ? sessions[selectedId]
+          : await this.createSession(model, provider);
       await this.client.request({ type: 'session.send', sessionId: session.id, text: trimmed });
     } catch (e) {
       this.fail(e);
@@ -188,13 +192,20 @@ export class ChatController {
   async newCodeSession(
     projectId: string,
     mode: PermissionMode = this.store.getState().settings.defaultPermissionMode,
+    provider?: Provider,
+    model?: string,
   ): Promise<SessionInfo | null> {
     try {
+      const s = this.store.getState().settings;
+      const prov = provider ?? s.defaultCodeProvider ?? 'claude';
+      const chosenModel = model ?? (prov === s.defaultCodeProvider ? s.defaultCodeModel : undefined);
       const r = await this.client.request({
         type: 'session.create',
         kind: 'code',
-        engine: this.engine(),
+        provider: prov,
+        engine: this.engine() === 'fake' ? 'fake' : prov,
         projectId,
+        ...(chosenModel ? { model: chosenModel } : {}),
         permissionMode: mode,
       });
       if (r.command !== 'session.create') return null;

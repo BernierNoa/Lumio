@@ -1,4 +1,6 @@
+import type { Provider } from '@lumio/protocol';
 import { Button } from '@lumio/ui';
+import { PROVIDER_INFO, PROVIDERS, modelsForProvider } from './providers-ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { MODELS } from '../chat/controller';
 import { useChat, useRuntime } from '../chat/runtime';
@@ -10,6 +12,7 @@ import { buildDiagnostic } from './diagnostic';
 
 const SECTIONS = [
   { id: 'general', label: 'Général' },
+  { id: 'providers', label: 'Fournisseurs' },
   { id: 'model', label: 'Modèle et permissions' },
   { id: 'claude', label: 'Claude Code' },
   { id: 'shortcuts', label: 'Raccourcis' },
@@ -67,6 +70,7 @@ export function SettingsView() {
   const settings = useChat((s) => s.settings);
   const link = useChat((s) => s.link);
   const claude = useChat((s) => s.claude);
+  const providers = useChat((s) => s.providers);
   const core = useChat((s) => s.coreInfo);
   const coreStatus = useChat((s) => s.core);
   const [info, setInfo] = useState<AppInfo | null>(null);
@@ -77,7 +81,10 @@ export function SettingsView() {
     void window.lumio.appInfo().then(setInfo, () => undefined);
   }, []);
   useEffect(() => {
-    if (link === 'open') void app.loadCoreInfo();
+    if (link === 'open') {
+      void app.loadCoreInfo();
+      void app.checkProviders();
+    }
   }, [link, app]);
 
   const platform = window.lumio.platform;
@@ -201,6 +208,190 @@ export function SettingsView() {
                   {openError}
                 </p>
               )}
+            </>
+          )}
+
+          {section === 'providers' && (
+            <>
+              <div className="flex items-center justify-between gap-4">
+                <h1 className="text-lg font-semibold">Fournisseurs et modèles</h1>
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    void app.checkClaude();
+                    void app.checkProviders();
+                  }}
+                  data-testid="recheck-providers"
+                >
+                  Revérifier les CLI
+                </Button>
+              </div>
+              <p className="mt-1 text-xs text-fg-2">
+                Chaque fournisseur est piloté par son CLI officiel avec ton abonnement personnel.
+                Aucun jeton OAuth n’est lu ni stocké par Lumio.
+              </p>
+
+              <div className="mt-4 rounded-xl border border-line px-5">
+                <Row
+                  title="Fournisseur et modèle par défaut — Chat"
+                  hint="Utilisés pour toute nouvelle conversation dans l’onglet Chat."
+                >
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label="Fournisseur par défaut Chat"
+                      data-testid="default-chat-provider"
+                      value={settings.defaultChatProvider}
+                      onChange={(e) => {
+                        const prov = e.target.value as Provider;
+                        const ms = modelsForProvider(prov, providers, settings);
+                        void app.updateSettings({
+                          defaultChatProvider: prov,
+                          defaultChatModel: ms[0]?.id ?? settings.defaultChatModel,
+                        });
+                      }}
+                      className={selectCls}
+                    >
+                      {PROVIDERS.map((pr) => (
+                        <option key={pr} value={pr}>
+                          {PROVIDER_INFO[pr].name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Modèle par défaut Chat"
+                      data-testid="default-chat-model"
+                      value={settings.defaultChatModel}
+                      onChange={(e) => void app.updateSettings({ defaultChatModel: e.target.value })}
+                      className={selectCls}
+                    >
+                      {modelsForProvider(settings.defaultChatProvider, providers, settings).map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </Row>
+
+                <Row
+                  title="Fournisseur et modèle par défaut — Code"
+                  hint="Utilisés pour toute nouvelle session dans l’onglet Code."
+                >
+                  <div className="flex items-center gap-2">
+                    <select
+                      aria-label="Fournisseur par défaut Code"
+                      data-testid="default-code-provider"
+                      value={settings.defaultCodeProvider}
+                      onChange={(e) => {
+                        const prov = e.target.value as Provider;
+                        const ms = modelsForProvider(prov, providers, settings);
+                        void app.updateSettings({
+                          defaultCodeProvider: prov,
+                          defaultCodeModel: ms[0]?.id ?? settings.defaultCodeModel,
+                        });
+                      }}
+                      className={selectCls}
+                    >
+                      {PROVIDERS.map((pr) => (
+                        <option key={pr} value={pr}>
+                          {PROVIDER_INFO[pr].name}
+                        </option>
+                      ))}
+                    </select>
+                    <select
+                      aria-label="Modèle par défaut Code"
+                      data-testid="default-code-model"
+                      value={settings.defaultCodeModel}
+                      onChange={(e) => void app.updateSettings({ defaultCodeModel: e.target.value })}
+                      className={selectCls}
+                    >
+                      {modelsForProvider(settings.defaultCodeProvider, providers, settings).map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </Row>
+              </div>
+
+              <div className="mt-5 space-y-3">
+                {PROVIDERS.map((pr) => {
+                  const info = PROVIDER_INFO[pr];
+                  const st = providers.find((x) => x.provider === pr);
+                  const enabled = settings.enabledProviders?.[pr] !== false;
+                  const stateText =
+                    st?.state === 'ok'
+                      ? `Connecté${st.version ? ` · v${st.version}` : ''}`
+                      : st?.state === 'not_found'
+                        ? 'CLI introuvable'
+                        : st?.state === 'not_logged_in'
+                          ? 'Non connecté'
+                          : st?.state === 'error'
+                            ? 'Erreur de vérification'
+                            : 'Vérification…';
+                  const tone =
+                    st?.state === 'ok' ? 'text-ok' : st?.state === 'not_found' ? 'text-fg-2' : 'text-warn';
+                  return (
+                    <div
+                      key={pr}
+                      data-testid={`provider-card-${pr}`}
+                      className="rounded-xl border border-line bg-panel p-4"
+                    >
+                      <div className="flex items-start justify-between gap-4">
+                        <div>
+                          <div className="flex items-center gap-2 text-sm font-medium">
+                            <span aria-hidden className={`size-2.5 rounded-full ${info.dotClass}`} />
+                            {info.name} ({info.vendor})
+                            <span className={`ml-2 text-xs font-normal ${tone}`}>{stateText}</span>
+                          </div>
+                          <p className="mt-1 text-xs text-fg-2">{info.limitNote}</p>
+                          {st && st.state !== 'ok' && (
+                            <p className="mt-1 text-xs text-fg-2">
+                              Connexion :{' '}
+                              <code className="rounded bg-panel-2 px-1.5 py-0.5 font-mono text-[11px] text-fg">
+                                {info.loginCommand}
+                              </code>
+                            </p>
+                          )}
+                        </div>
+                        <Toggle
+                          checked={enabled}
+                          label={`Activer ${info.name}`}
+                          testId={`toggle-provider-${pr}`}
+                          onChange={(v) =>
+                            void app.updateSettings({
+                              enabledProviders: { ...settings.enabledProviders, [pr]: v },
+                            })
+                          }
+                        />
+                      </div>
+                      {!st?.capabilities.dynamicModels && (
+                        <label className="mt-3 block text-xs text-fg-2">
+                          Modèles configurés (un par ligne ou séparés par des virgules)
+                          <input
+                            type="text"
+                            data-testid={`custom-models-${pr}`}
+                            defaultValue={(settings.customModels?.[pr] ?? []).join(', ')}
+                            onBlur={(e) => {
+                              const next = e.target.value
+                                .split(/[,\n]/)
+                                .map((s) => s.trim())
+                                .filter(Boolean);
+                              if (next.length > 0) {
+                                void app.updateSettings({
+                                  customModels: { ...settings.customModels, [pr]: next },
+                                });
+                              }
+                            }}
+                            className="mt-1 h-8 w-full rounded-lg border border-line bg-panel-2 px-2.5 font-mono text-xs text-fg"
+                          />
+                        </label>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             </>
           )}
 

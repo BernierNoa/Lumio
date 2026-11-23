@@ -1,5 +1,6 @@
 import { Button, Input } from '@lumio/ui';
-import type { ProjectInfo, SessionInfo } from '@lumio/protocol';
+import type { ProjectInfo, Provider, SessionInfo } from '@lumio/protocol';
+import { PROVIDER_INFO, enabledProviderList, modelsForProvider } from '../app/providers-ui';
 import { useMemo, useState } from 'react';
 import { useChat, useRuntime } from '../chat/runtime';
 import { ConfirmDialog } from '../shell/ConfirmDialog';
@@ -249,7 +250,17 @@ function ProjectSettings({ project, onClose }: { project: ProjectInfo; onClose: 
   );
 }
 
-function ProjectBlock({ project, sessions }: { project: ProjectInfo; sessions: SessionInfo[] }) {
+function ProjectBlock({
+  project,
+  sessions,
+  newProvider,
+  newModel,
+}: {
+  project: ProjectInfo;
+  sessions: SessionInfo[];
+  newProvider: Provider;
+  newModel: string;
+}) {
   const { controller } = useRuntime();
   const selectedCodeId = useChat((s) => s.selectedCodeId);
   const attention = useChat((s) => s.attention);
@@ -305,7 +316,7 @@ function ProjectBlock({ project, sessions }: { project: ProjectInfo; sessions: S
           aria-label={`Nouvelle session dans ${project.name}`}
           data-testid="new-session"
           disabled={!project.available || link !== 'open'}
-          onClick={() => void controller.newCodeSession(project.id)}
+          onClick={() => void controller.newCodeSession(project.id, undefined, newProvider, newModel)}
           className="rounded-md p-1.5 text-fg-2 hover:bg-panel-3 hover:text-accent disabled:opacity-40"
         >
           <IconPlus />
@@ -370,6 +381,27 @@ function ProjectBlock({ project, sessions }: { project: ProjectInfo; sessions: S
 
 export function ProjectList() {
   const { controller } = useRuntime();
+  const settings = useChat((s) => s.settings);
+  const providers = useChat((s) => s.providers);
+  const enabledProviders = useMemo(() => enabledProviderList(settings), [settings]);
+  const [pickedProvider, setPickedProvider] = useState<Provider | null>(null);
+  const newProvider: Provider =
+    pickedProvider && enabledProviders.includes(pickedProvider)
+      ? pickedProvider
+      : enabledProviders.includes(settings.defaultCodeProvider)
+        ? settings.defaultCodeProvider
+        : enabledProviders[0]!;
+  const availableModels = useMemo(
+    () => modelsForProvider(newProvider, providers, settings),
+    [newProvider, providers, settings],
+  );
+  const [pickedModel, setPickedModel] = useState<string | null>(null);
+  const fallbackModel =
+    (newProvider === settings.defaultCodeProvider ? settings.defaultCodeModel : undefined) ??
+    availableModels[0]?.id ??
+    settings.defaultModel;
+  const newModel =
+    pickedModel && availableModels.some((m) => m.id === pickedModel) ? pickedModel : fallbackModel;
   const projects = useChat((s) => s.projects);
   const sessions = useChat((s) => s.sessions);
   const listLoaded = useChat((s) => s.listLoaded);
@@ -404,6 +436,42 @@ export function ProjectList() {
           Ajouter
         </Button>
       </div>
+      <div className="space-y-1.5 border-y border-line bg-panel-2 px-3 py-2">
+        <div className="flex items-center gap-1.5 text-[11px] text-fg-2">
+          <span aria-hidden className={`size-2 rounded-full ${PROVIDER_INFO[newProvider].dotClass}`} />
+          <select
+            value={newProvider}
+            aria-label="Fournisseur Code"
+            data-testid="code-provider-select"
+            onChange={(e) => {
+              const p = e.target.value as Provider;
+              setPickedProvider(p);
+              const ms = modelsForProvider(p, providers, settings);
+              setPickedModel(ms[0]?.id ?? null);
+            }}
+            className="h-7 min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 text-xs text-fg focus-visible:border-accent"
+          >
+            {enabledProviders.map((p) => (
+              <option key={p} value={p}>
+                {PROVIDER_INFO[p].name} ({PROVIDER_INFO[p].vendor})
+              </option>
+            ))}
+          </select>
+        </div>
+        <select
+          value={newModel}
+          aria-label="Modèle Code"
+          data-testid="code-model-select"
+          onChange={(e) => setPickedModel(e.target.value)}
+          className="h-7 w-full rounded-lg border border-line bg-panel px-2 text-xs text-fg focus-visible:border-accent"
+        >
+          {availableModels.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
+            </option>
+          ))}
+        </select>
+      </div>
       <div className="min-h-0 flex-1 overflow-y-auto pb-3">
         {!listLoaded ? (
           <div className="space-y-2 px-3 py-2" aria-busy="true" aria-label="Chargement des projets">
@@ -418,7 +486,7 @@ export function ProjectList() {
           </div>
         ) : (
           list.map((p) => (
-            <ProjectBlock key={p.id} project={p} sessions={byProject.get(p.id) ?? []} />
+            <ProjectBlock key={p.id} project={p} sessions={byProject.get(p.id) ?? []} newProvider={newProvider} newModel={newModel} />
           ))
         )}
       </div>

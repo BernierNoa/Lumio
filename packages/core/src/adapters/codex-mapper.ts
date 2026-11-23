@@ -126,7 +126,7 @@ export class CodexEventMapper {
       if (itemType === 'mcp_tool_call') {
         const failed = str(item['status']) === 'failed' || Boolean(item['error']);
         const errObj = obj(item['error']);
-        let output = '';
+        let output: string;
         if (errObj) {
           output = str(errObj['message']) || JSON.stringify(errObj);
         } else {

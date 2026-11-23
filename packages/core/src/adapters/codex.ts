@@ -1,4 +1,4 @@
-import type { Engine, PermissionDecision, PermissionMode } from '@lumio/protocol';
+import type { Engine, PermissionMode } from '@lumio/protocol';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { CODEX_CAPABILITIES, type AdapterSession, type AdapterSink, type AdapterStartOptions, type AgentAdapter } from '../adapter';
@@ -175,7 +175,7 @@ class CodexSession implements AdapterSession {
     await Promise.resolve();
   }
 
-  respondPermission(_requestId: string, _decision: PermissionDecision, _message?: string): void {
+  respondPermission(): void {
     // Non supporté : permissions statiques uniquement (`capabilities.dynamicPermissions === false`).
   }
 

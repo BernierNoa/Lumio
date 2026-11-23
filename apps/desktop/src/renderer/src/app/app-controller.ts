@@ -1,4 +1,4 @@
-import type { AppSettings } from '@lumio/protocol';
+import type { AppSettings, Provider } from '@lumio/protocol';
 import type { CoreClient } from '../core/client';
 import type { ChatStore } from '../store';
 
@@ -37,6 +37,32 @@ export class AppController {
         phase: 'done',
         check: { state: 'error', message: e instanceof Error ? e.message : String(e) },
       });
+    }
+  }
+
+  async checkProviders(): Promise<void> {
+    try {
+      const r = await this.client.request({ type: 'providers.status' });
+      if (r.command === 'providers.status') {
+        this.store.actions.setProviders(r.data.providers);
+      }
+    } catch {
+      /* état multi-fournisseurs facultatif au démarrage */
+    }
+  }
+
+  async refreshModels(provider: Provider): Promise<void> {
+    try {
+      const r = await this.client.request({ type: 'providers.models', provider });
+      if (r.command === 'providers.models') {
+        const current = this.store.getState().providers;
+        const next = current.map((p) =>
+          p.provider === provider ? { ...p, models: r.data.models } : p,
+        );
+        this.store.actions.setProviders(next);
+      }
+    } catch (e) {
+      this.store.actions.addNotice('request', e instanceof Error ? e.message : String(e));
     }
   }
 

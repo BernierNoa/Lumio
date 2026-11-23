@@ -1,8 +1,9 @@
+import type { Provider } from '@lumio/protocol';
 import { Logo } from '@lumio/ui';
 import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { PROVIDER_INFO, capabilitiesOf, enabledProviderList, modelsForProvider } from '../app/providers-ui';
 import { EmptyState } from '../shell/EmptyState';
 import { IconChat } from '../shell/icons';
-import { MODELS } from './controller';
 import { Composer } from './Composer';
 import { ErrorCard, PermissionCard } from './ErrorCards';
 import { Markdown } from './Markdown';
@@ -85,11 +86,31 @@ export function ConversationView() {
   const loaded = useChat((s) => (s.selectedId ? Boolean(s.loaded[s.selectedId]) : true));
   const link = useChat((s) => s.link);
   const coreState = useChat((s) => s.core?.state);
-  // Modèle du prochain chat : celui choisi ici, sinon le modèle par défaut des Réglages.
-  const defaultModel = useChat((s) => s.settings.defaultModel);
-  const [picked, setDraftModel] = useState<string | null>(null);
-  const draftModel = picked ?? defaultModel;
+  const settings = useChat((s) => s.settings);
+  const providers = useChat((s) => s.providers);
+  const enabledProviders = useMemo(() => enabledProviderList(settings), [settings]);
+  const [pickedProvider, setDraftProvider] = useState<Provider | null>(null);
+  const draftProvider: Provider =
+    pickedProvider && enabledProviders.includes(pickedProvider)
+      ? pickedProvider
+      : enabledProviders.includes(settings.defaultChatProvider)
+        ? settings.defaultChatProvider
+        : enabledProviders[0]!;
+  const provider: Provider = session?.provider ?? draftProvider;
+  const caps = capabilitiesOf(provider, providers);
+  const availableModels = useMemo(
+    () => modelsForProvider(provider, providers, settings),
+    [provider, providers, settings],
+  );
+  const [pickedModel, setDraftModel] = useState<string | null>(null);
+  const fallbackModel =
+    (provider === settings.defaultChatProvider ? settings.defaultChatModel : undefined) ??
+    availableModels[0]?.id ??
+    settings.defaultModel;
+  const draftModel =
+    pickedModel && availableModels.some((m) => m.id === pickedModel) ? pickedModel : fallbackModel;
   const model = session?.model ?? draftModel;
+  const modelChangeDisabled = Boolean(session) && !caps.switchModelMidSession;
 
   const items = useMemo(() => buildTranscript(events ?? []), [events]);
   const working = session?.status === 'working' || session?.status === 'waiting';
@@ -129,17 +150,55 @@ export function ConversationView() {
           </span>
         )}
         <label className="flex items-center gap-2 text-xs text-fg-2">
+          <span
+            aria-hidden
+            className={`size-2 rounded-full ${PROVIDER_INFO[provider].dotClass}`}
+          />
+          Fournisseur
+          <select
+            value={provider}
+            aria-label="Fournisseur"
+            data-testid="chat-provider-select"
+            disabled={Boolean(session)}
+            title={
+              session
+                ? 'Le fournisseur est fixé à la création de la conversation.'
+                : 'Choisir le fournisseur pour la nouvelle conversation'
+            }
+            onChange={(e) => {
+              const nextP = e.target.value as Provider;
+              setDraftProvider(nextP);
+              const nextModels = modelsForProvider(nextP, providers, settings);
+              setDraftModel(nextModels[0]?.id ?? null);
+            }}
+            className="h-8 rounded-lg border border-line bg-panel-2 px-2 text-sm text-fg focus-visible:border-accent disabled:opacity-60"
+          >
+            {enabledProviders.map((p) => (
+              <option key={p} value={p}>
+                {PROVIDER_INFO[p].name} ({PROVIDER_INFO[p].vendor})
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-xs text-fg-2">
           Modèle
           <select
             value={model}
             aria-label="Modèle"
+            data-testid="chat-model-select"
+            disabled={modelChangeDisabled}
+            title={
+              modelChangeDisabled
+                ? `${PROVIDER_INFO[provider].name} ne permet pas de changer de modèle en cours de session.`
+                : undefined
+            }
             onChange={(e) => {
               setDraftModel(e.target.value);
               void controller.setModel(selectedId, e.target.value);
             }}
-            className="h-8 rounded-lg border border-line bg-panel-2 px-2 text-sm text-fg focus-visible:border-accent"
+            className="h-8 rounded-lg border border-line bg-panel-2 px-2 text-sm text-fg focus-visible:border-accent disabled:opacity-60"
           >
-            {MODELS.map((m) => (
+            {availableModels.map((m) => (
               <option key={m.id} value={m.id}>
                 {m.label}
               </option>
@@ -147,6 +206,16 @@ export function ConversationView() {
           </select>
         </label>
       </header>
+      {!caps.chatNoTools && (
+        <div
+          role="note"
+          data-testid="chat-tools-warning"
+          className="border-b border-warn/30 bg-warn/10 px-4 py-1.5 text-xs text-warn"
+        >
+          {PROVIDER_INFO[provider].name} ne propose pas de mode « aucun outil » : le chat s’exécute
+          dans le mode le plus restrictif ({provider === 'codex' ? 'read-only' : 'plan'}).
+        </div>
+      )}
 
       <div
         ref={scroller}

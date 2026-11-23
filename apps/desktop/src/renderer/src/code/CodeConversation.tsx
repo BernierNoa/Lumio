@@ -4,6 +4,7 @@ import { ErrorCard } from '../chat/ErrorCards';
 import { Message, Skeleton, Thinking } from '../chat/ConversationView';
 import { useChat, useRuntime } from '../chat/runtime';
 import { buildTranscript, isThinking } from '../chat/transcript';
+import { PROVIDER_INFO, ProviderBadge, capabilitiesOf, modelsForProvider } from '../app/providers-ui';
 import { EmptyState } from '../shell/EmptyState';
 import { IconBranch, IconCode } from '../shell/icons';
 import { McpIndicator } from '../mcp/McpIndicator';
@@ -22,6 +23,8 @@ export function CodeConversation() {
   const loaded = useChat((s) => (s.selectedCodeId ? Boolean(s.loaded[s.selectedCodeId]) : true));
   const link = useChat((s) => s.link);
   const coreState = useChat((s) => s.core?.state);
+  const settings = useChat((s) => s.settings);
+  const providers = useChat((s) => s.providers);
 
   const cwd = session?.cwd ?? '';
   const entries = useMemo(() => withSummaries(buildTranscript(events ?? []), cwd), [events, cwd]);
@@ -87,6 +90,34 @@ export function CodeConversation() {
             {session.branch}
           </span>
         )}
+        <ProviderBadge provider={session.provider} />
+        {(() => {
+          const caps = capabilitiesOf(session.provider, providers);
+          const models = modelsForProvider(session.provider, providers, settings);
+          const curModel = session.model ?? models[0]?.id ?? settings.defaultCodeModel;
+          const disabled = !caps.switchModelMidSession;
+          return (
+            <select
+              value={curModel}
+              aria-label="Modèle de la session"
+              data-testid="session-model-select"
+              disabled={disabled}
+              title={
+                disabled
+                  ? `${PROVIDER_INFO[session.provider].name} ne permet pas de changer de modèle en cours de session.`
+                  : 'Changer de modèle pour le tour suivant'
+              }
+              onChange={(e) => void controller.setModel(session.id, e.target.value)}
+              className="h-7 rounded-lg border border-line bg-panel-2 px-2 text-xs text-fg focus-visible:border-accent disabled:opacity-60"
+            >
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          );
+        })()}
         <McpIndicator sessionId={session.id} projectId={session.projectId} />
         <span
           className="rounded-full border border-accent/50 px-2 py-0.5 text-[11px] text-accent"
@@ -96,6 +127,16 @@ export function CodeConversation() {
           {modeLabel(session.permissionMode)}
         </span>
       </header>
+      {capabilitiesOf(session.provider, providers).staticPermissionsOnly && (
+        <div
+          role="note"
+          data-testid="static-permissions-notice"
+          className="border-b border-warn/30 bg-warn/10 px-4 py-1.5 text-xs text-warn"
+        >
+          {PROVIDER_INFO[session.provider].name} applique des permissions statiques uniquement
+          (sandbox / mode) : aucune demande d’approbation interactive outil par outil.
+        </div>
+      )}
 
       <div
         ref={scroller}

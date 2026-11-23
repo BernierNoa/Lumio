@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { CopyCommand } from '../chat/ErrorCards';
 import { useChat, useRuntime } from '../chat/runtime';
 import { TerminalPanel } from '../code/panel/TerminalPanel';
+import { PROVIDER_INFO } from './providers-ui';
 import { welcomeView } from './welcome-logic';
 
 /**
@@ -15,9 +16,11 @@ export function ClaudeWatcher() {
   const { app } = useRuntime();
   const link = useChat((s) => s.link);
   const claude = useChat((s) => s.claude);
+  const providersLoaded = useChat((s) => s.providersLoaded);
   useEffect(() => {
     if (link === 'open' && claude.phase === 'unknown') void app.checkClaude();
-  }, [link, claude.phase, app]);
+    if (link === 'open' && !providersLoaded) void app.checkProviders();
+  }, [link, claude.phase, providersLoaded, app]);
   return null;
 }
 
@@ -86,6 +89,7 @@ function Welcome({ view }: { view: Exclude<ReturnType<typeof welcomeView>, { kin
             ' Claude Code n’est pas encore connecté sur cet ordinateur.'}
         </p>
 
+        <ProvidersStatusList />
         {check.state === 'not_logged_in' && (
           <ol className="mt-5 space-y-4 text-sm" data-testid="welcome-steps">
             <li>
@@ -125,7 +129,7 @@ function Welcome({ view }: { view: Exclude<ReturnType<typeof welcomeView>, { kin
             {terminal ? 'Masquer le terminal' : 'Ouvrir le terminal'}
           </Button>
           <Button
-            onClick={() => void app.checkClaude()}
+            onClick={() => { void app.checkClaude(); void app.checkProviders(); }}
             disabled={view.rechecking}
             data-testid="welcome-recheck"
           >
@@ -148,5 +152,45 @@ function Welcome({ view }: { view: Exclude<ReturnType<typeof welcomeView>, { kin
         </p>
       </div>
     </main>
+  );
+}
+
+
+function ProvidersStatusList() {
+  const providers = useChat((s) => s.providers);
+  if (providers.length === 0) return null;
+  return (
+    <div
+      className="mt-5 space-y-2 rounded-xl border border-line bg-panel p-3"
+      data-testid="welcome-providers"
+    >
+      <p className="text-xs font-medium text-fg-2">État des CLI détectés</p>
+      {providers.map((p) => {
+        const info = PROVIDER_INFO[p.provider];
+        const stateLabel =
+          p.state === 'ok'
+            ? `Connecté${p.version ? ` (${p.version})` : ''}`
+            : p.state === 'not_found'
+              ? 'Non installé'
+              : 'Non connecté';
+        const tone = p.state === 'ok' ? 'text-ok' : p.state === 'not_found' ? 'text-fg-2' : 'text-warn';
+        return (
+          <div key={p.provider} className="flex items-center justify-between gap-2 text-xs">
+            <span className="flex items-center gap-2 text-fg">
+              <span aria-hidden className={`size-2 rounded-full ${info.dotClass}`} />
+              {info.name} ({info.vendor})
+            </span>
+            <span className={tone}>
+              {stateLabel}
+              {p.state !== 'ok' && (
+                <code className="ml-2 rounded bg-panel-2 px-1.5 py-0.5 font-mono text-[10px] text-fg-2">
+                  {p.loginCommand}
+                </code>
+              )}
+            </span>
+          </div>
+        );
+      })}
+    </div>
   );
 }

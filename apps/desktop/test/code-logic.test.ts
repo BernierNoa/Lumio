@@ -28,7 +28,7 @@ const session = (id: string, over: Partial<SessionInfo> = {}): SessionInfo => ({
   kind: 'code',
   projectId: 'p1',
   title: id,
-  engine: 'fake',
+  provider: 'claude', engine: 'fake',
   model: null,
   permissionMode: 'default',
   cwd: '/work',

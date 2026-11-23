@@ -1,4 +1,4 @@
-import type { Engine, PermissionDecision, PermissionMode } from '@lumio/protocol';
+import type { Engine, PermissionMode } from '@lumio/protocol';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { AGY_CAPABILITIES, type AdapterSession, type AdapterSink, type AdapterStartOptions, type AgentAdapter } from '../adapter';
@@ -166,11 +166,11 @@ class AgySession implements AdapterSession {
     await Promise.resolve();
   }
 
-  async setModel(_model: string): Promise<void> {
+  async setModel(): Promise<void> {
     await Promise.resolve();
   }
 
-  respondPermission(_requestId: string, _decision: PermissionDecision, _message?: string): void {
+  respondPermission(): void {
     // Non supporté : permissions statiques uniquement (`capabilities.dynamicPermissions === false`).
   }
 

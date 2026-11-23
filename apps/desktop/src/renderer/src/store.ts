@@ -9,6 +9,7 @@ import {
   type GitStatus,
   type McpServerInfo,
   type ProjectInfo,
+  type ProviderStatus,
   type ServerMessage,
   type SessionInfo,
 } from '@lumio/protocol';
@@ -91,6 +92,8 @@ export interface ChatState {
   settings: AppSettings;
   settingsLoaded: boolean;
   claude: ClaudeState;
+  providers: ProviderStatus[];
+  providersLoaded: boolean;
   coreInfo: CoreInfo | null;
   overlay: Overlay;
   mcp: McpState;
@@ -135,6 +138,8 @@ const initial = (): ChatState => ({
   settings: DEFAULT_SETTINGS,
   settingsLoaded: false,
   claude: { phase: 'unknown' },
+  providers: [],
+  providersLoaded: false,
   coreInfo: null,
   overlay: null,
   mcp: { servers: [], loaded: false, selectedId: null, testing: {}, active: {} },
@@ -282,6 +287,9 @@ export function createChatStore() {
     },
     setClaude(claude: ClaudeState) {
       set({ claude });
+    },
+    setProviders(providers: ProviderStatus[]) {
+      set({ providers, providersLoaded: true });
     },
     setCoreInfo(coreInfo: CoreInfo) {
       set({ coreInfo });

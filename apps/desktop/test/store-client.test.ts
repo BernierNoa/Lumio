@@ -13,7 +13,7 @@ const session = (id: string, over: Partial<SessionInfo> = {}): SessionInfo => ({
   kind: 'chat',
   projectId: null,
   title: 'Nouveau chat',
-  engine: 'fake',
+  provider: 'claude', engine: 'fake',
   model: null,
   permissionMode: 'default',
   cwd: '/x',
@@ -128,7 +128,7 @@ function makeClient() {
       Promise.resolve({
         url: 'ws://127.0.0.1:4000',
         token: 'tok-0123456789abcdef',
-        engine: 'fake',
+        provider: 'claude', engine: 'fake',
       }),
     createSocket: (url) => new FakeSocket(url),
     backoffMs: () => 5,

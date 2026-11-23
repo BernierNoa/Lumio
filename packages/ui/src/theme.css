@@ -81,6 +81,16 @@
     -webkit-font-smoothing: antialiased;
     overflow: hidden;
   }
+  :root {
+    color-scheme: dark; /* listes, cases et barres de défilement natives en sombre */
+  }
+  input[type='checkbox'],
+  input[type='radio'] {
+    accent-color: var(--accent-btn);
+  }
+  select {
+    background-color: var(--color-panel);
+  }
   :focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;

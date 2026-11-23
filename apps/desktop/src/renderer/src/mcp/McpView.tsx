@@ -248,10 +248,10 @@ export function McpView() {
     <>
       <section
         aria-label="Serveurs MCP"
-        className="flex w-[300px] shrink-0 flex-col border-r border-line bg-panel"
+        className="flex w-[330px] shrink-0 flex-col border-r border-line bg-panel"
       >
         <div className="flex items-center justify-between gap-2 p-3">
-          <h2 className="text-sm font-medium">Serveurs MCP</h2>
+          <h2 className="text-sm font-semibold whitespace-nowrap">Serveurs MCP</h2>
           <div className="flex gap-1.5">
             <Button
               variant="ghost"

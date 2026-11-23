@@ -426,7 +426,7 @@ export function ProjectList() {
       className="flex w-[300px] shrink-0 flex-col border-r border-line bg-panel"
     >
       <div className="flex items-center justify-between gap-2 p-3">
-        <h2 className="text-sm font-medium">Projets</h2>
+        <h2 className="text-sm font-semibold">Projets</h2>
         <Button
           onClick={() => void controller.addProject()}
           data-testid="add-project"
@@ -436,7 +436,10 @@ export function ProjectList() {
           Ajouter
         </Button>
       </div>
-      <div className="space-y-1.5 border-y border-line bg-panel-2 px-3 py-2">
+      <div className="border-y border-line bg-panel-2 px-3 py-2.5">
+        <p className="mb-1.5 text-[11px] font-medium tracking-wider text-fg-2 uppercase">
+          Nouvelle session
+        </p>
         <div className="flex items-center gap-1.5 text-[11px] text-fg-2">
           <span aria-hidden className={`size-2 rounded-full ${PROVIDER_INFO[newProvider].dotClass}`} />
           <select
@@ -463,7 +466,7 @@ export function ProjectList() {
           aria-label="Modèle Code"
           data-testid="code-model-select"
           onChange={(e) => setPickedModel(e.target.value)}
-          className="h-7 w-full rounded-lg border border-line bg-panel px-2 text-xs text-fg focus-visible:border-accent"
+          className="mt-1.5 h-7 w-full rounded-lg border border-line bg-panel px-2 text-xs text-fg focus-visible:border-accent"
         >
           {availableModels.map((m) => (
             <option key={m.id} value={m.id}>

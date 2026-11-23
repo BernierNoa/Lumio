@@ -1,8 +1,10 @@
-import type { AgentEventDraft, Engine, PermissionDecision, PermissionMode } from '@lumio/protocol';
+import type { AdapterCapabilities, AgentEventDraft, Engine, PermissionDecision, PermissionMode } from '@lumio/protocol';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import type { AdapterSession, AdapterSink, AdapterStartOptions, AgentAdapter } from '../adapter';
+import { CLAUDE_CAPABILITIES, type AdapterSession, type AdapterSink, type AdapterStartOptions, type AgentAdapter } from '../adapter';
+import { AgyEventMapper } from './agy-mapper';
 import { SdkEventMapper } from './claude-mapper';
+import { CodexEventMapper } from './codex-mapper';
 
 /**
  * Format d'une fixture JSONL : une ligne = un message brut du SDK (rejoué via le même mapper que
@@ -21,6 +23,12 @@ export interface FakeAdapterOptions {
    * Sans balise connue, la fixture principale est rejouée.
    */
   routes?: Record<string, string>;
+  /** Identifiant moteur simulé (défaut : `fake`). */
+  engine?: Engine;
+  /** Capacités déclarées par cet adaptateur factice (défaut : capacités Claude). */
+  capabilities?: AdapterCapabilities;
+  /** Format de fixture rejoué (`claude` par défaut, `codex` ou `agy`). */
+  format?: 'claude' | 'codex' | 'agy';
 }
 
 export function loadFixture(path: string): Record<string, unknown>[] {
@@ -45,8 +53,12 @@ function substitute<T>(value: T, prompt: string): T {
 const EDIT_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 
 export class FakeAdapter implements AgentAdapter {
-  readonly engine: Engine = 'fake';
-  constructor(private readonly options: FakeAdapterOptions) {}
+  readonly engine: Engine;
+  readonly capabilities: AdapterCapabilities;
+  constructor(private readonly options: FakeAdapterOptions) {
+    this.engine = options.engine ?? 'fake';
+    this.capabilities = options.capabilities ?? CLAUDE_CAPABILITIES;
+  }
 
   start(start: AdapterStartOptions, sink: AdapterSink): AdapterSession {
     const lines =
@@ -57,6 +69,7 @@ export class FakeAdapter implements AgentAdapter {
       lines,
       this.options.routes ?? {},
       this.options.delayMs ?? 0,
+      this.options.format ?? 'claude',
       start,
       sink,
     );
@@ -84,6 +97,7 @@ class FakeSession implements AdapterSession {
     private readonly defaultLines: Record<string, unknown>[],
     private readonly routes: Record<string, string>,
     private readonly delayMs: NonNullable<FakeAdapterOptions['delayMs']>,
+    private readonly format: 'claude' | 'codex' | 'agy',
     start: AdapterStartOptions,
     private readonly sink: AdapterSink,
   ) {
@@ -122,7 +136,12 @@ class FakeSession implements AdapterSession {
   }
 
   private async runTurn(prompt: string): Promise<void> {
-    const mapper = new SdkEventMapper();
+    const mapper =
+      this.format === 'codex'
+        ? new CodexEventMapper()
+        : this.format === 'agy'
+          ? new AgyEventMapper()
+          : new SdkEventMapper();
     let last: 'allow' | 'deny' | undefined;
     // Les vrais identifiants de message du SDK sont uniques ; on les rend uniques par tour dans les fixtures.
     const turn = ++this.turns;

@@ -11,7 +11,7 @@ const session = (id: string): SessionInfo => ({
   kind: 'code',
   projectId: null,
   title: 't',
-  engine: 'fake',
+  provider: 'claude', engine: 'fake',
   model: null,
   permissionMode: 'default',
   cwd: '/x',

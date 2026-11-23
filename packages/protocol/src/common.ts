@@ -3,9 +3,75 @@ import { z } from 'zod';
 export const SessionKind = z.enum(['chat', 'code']);
 export type SessionKind = z.infer<typeof SessionKind>;
 
+/** Fournisseur d'agent choisi par l'utilisateur (Claude / Anthropic, ChatGPT / OpenAI, Gemini / Google). */
+export const Provider = z.enum(['claude', 'codex', 'agy']);
+export type Provider = z.infer<typeof Provider>;
+
 /** `fake` n'existe que pour les tests et le CLI de démonstration. */
-export const Engine = z.enum(['claude', 'fake']);
+export const Engine = z.enum(['claude', 'codex', 'agy', 'fake']);
 export type Engine = z.infer<typeof Engine>;
+
+/** Capacités déclarées par chaque adaptateur ; le cœur et l'UI s'y adaptent sans rien simuler en silence. */
+export const AdapterCapabilities = z.object({
+  /** Approbation interactive outil par outil (ex. `canUseTool`). */
+  dynamicPermissions: z.boolean(),
+  /** Règles/modes statiques uniquement (sandbox, `--mode`, `permissions.allow`). */
+  staticPermissionsOnly: z.boolean(),
+  /** Interruption d'un tour en cours. */
+  interrupt: z.boolean(),
+  /** Reprise d'une session existante par identifiant moteur. */
+  resume: z.boolean(),
+  /** Injection de serveurs MCP depuis le registre Lumio. */
+  mcpInjection: z.boolean(),
+  /** Flux d'entrée en streaming persistant (sinon un processus par tour). */
+  streamingInput: z.boolean(),
+  /** Liste des modèles obtenue dynamiquement via une commande CLI (sinon statique/configurable). */
+  dynamicModels: z.boolean(),
+  /** Le mode Chat peut désactiver 100 % des outils natifs (sinon limité au mode le plus restrictif). */
+  chatNoTools: z.boolean(),
+  /** Changement de modèle possible entre deux tours d'une même session. */
+  switchModelMidSession: z.boolean(),
+});
+export type AdapterCapabilities = z.infer<typeof AdapterCapabilities>;
+
+export const ProviderModelInfo = z.object({
+  id: z.string().min(1),
+  label: z.string().min(1),
+});
+export type ProviderModelInfo = z.infer<typeof ProviderModelInfo>;
+
+export const ProviderAuthState = z.enum(['ok', 'not_logged_in', 'not_found', 'error']);
+export type ProviderAuthState = z.infer<typeof ProviderAuthState>;
+
+export const ProviderStatus = z.object({
+  provider: Provider,
+  state: ProviderAuthState,
+  version: z.string().optional(),
+  message: z.string().optional(),
+  loginCommand: z.string(),
+  capabilities: AdapterCapabilities,
+  models: z.array(ProviderModelInfo),
+});
+export type ProviderStatus = z.infer<typeof ProviderStatus>;
+
+export const DEFAULT_MODELS_BY_PROVIDER: Record<Provider, readonly ProviderModelInfo[]> = {
+  claude: [
+    { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
+    { id: 'claude-opus-5-5', label: 'Opus 5.5' },
+    { id: 'claude-haiku-5-5', label: 'Haiku 5.5' },
+  ],
+  codex: [
+    { id: 'gpt-5.4', label: 'GPT-5.4' },
+    { id: 'gpt-5.4-mini', label: 'GPT-5.4 Mini' },
+    { id: 'o3', label: 'o3' },
+  ],
+  agy: [
+    { id: 'gemini-4-neon-medium', label: 'Gemini 4 Neon (Medium)' },
+    { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
+    { id: 'gemini-3.8-flash-medium', label: 'Gemini 3.8 Flash (Medium)' },
+    { id: 'gemini-3.8-flash-low', label: 'Gemini 3.8 Flash (Low)' },
+  ],
+};
 
 export const PermissionMode = z.enum(['default', 'acceptEdits', 'plan']);
 export type PermissionMode = z.infer<typeof PermissionMode>;
@@ -26,6 +92,7 @@ export const SessionInfo = z.object({
   kind: SessionKind,
   projectId: Id.nullable(),
   title: z.string(),
+  provider: Provider,
   engine: Engine,
   model: z.string().nullable(),
   permissionMode: PermissionMode,
@@ -208,6 +275,18 @@ export const McpServerStatusName = z.enum([
 
 // ───────────────────────── Réglages et état de connexion (Phase 7) ─────────────────────────
 
+export const EnabledProviders = z.object({
+  claude: z.boolean(),
+  codex: z.boolean(),
+  agy: z.boolean(),
+});
+
+export const CustomModelsByProvider = z.object({
+  claude: z.array(z.string().min(1).max(120)).max(50),
+  codex: z.array(z.string().min(1).max(120)).max(50),
+  agy: z.array(z.string().min(1).max(120)).max(50),
+});
+
 export const AppSettings = z.object({
   defaultModel: z.string(),
   defaultPermissionMode: PermissionMode,
@@ -215,6 +294,16 @@ export const AppSettings = z.object({
   useClaudeSettings: z.boolean(),
   /** Défaut global : inclure les connecteurs du compte Claude (sinon seuls les serveurs du registre Lumio). */
   includeAccountConnectors: z.boolean(),
+  /** Fournisseur et modèle par défaut pour les nouvelles conversations Chat. */
+  defaultChatProvider: Provider,
+  defaultChatModel: z.string(),
+  /** Fournisseur et modèle par défaut pour les nouvelles sessions Code. */
+  defaultCodeProvider: Provider,
+  defaultCodeModel: z.string(),
+  /** Fournisseurs activés dans l'interface. */
+  enabledProviders: EnabledProviders,
+  /** Listes de modèles configurables par fournisseur (utilisées quand la liste est statique). */
+  customModels: CustomModelsByProvider,
 });
 export type AppSettings = z.infer<typeof AppSettings>;
 
@@ -223,6 +312,16 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultPermissionMode: 'default',
   useClaudeSettings: false,
   includeAccountConnectors: false,
+  defaultChatProvider: 'claude',
+  defaultChatModel: 'claude-sonnet-5-5',
+  defaultCodeProvider: 'claude',
+  defaultCodeModel: 'claude-sonnet-5-5',
+  enabledProviders: { claude: true, codex: true, agy: true },
+  customModels: {
+    claude: DEFAULT_MODELS_BY_PROVIDER.claude.map((m) => m.id),
+    codex: DEFAULT_MODELS_BY_PROVIDER.codex.map((m) => m.id),
+    agy: DEFAULT_MODELS_BY_PROVIDER.agy.map((m) => m.id),
+  },
 };
 
 /** Constaté en lançant le binaire officiel de Claude Code ; Lumio ne lit ni ne garde aucun identifiant. */

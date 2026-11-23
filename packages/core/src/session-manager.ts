@@ -5,6 +5,7 @@ import {
   type Engine,
   type PermissionDecision,
   type PermissionMode,
+  type Provider,
   type SessionInfo,
   type SessionKind,
   type SessionStatus,
@@ -23,6 +24,7 @@ import type { Repo } from './storage/repo';
 
 export interface CreateSessionParams {
   kind: SessionKind;
+  provider?: Provider | undefined;
   engine: Engine;
   cwd?: string | undefined;
   title?: string | undefined;
@@ -119,8 +121,15 @@ export class SessionManager {
   // ---------- cycle de vie ----------
 
   create(params: CreateSessionParams): SessionInfo {
-    if (!this.adapters[params.engine]) {
-      throw new ProtocolError('adapter_error', `Moteur indisponible : ${params.engine}`);
+    const provider: Provider =
+      params.provider ?? (params.engine === 'fake' ? 'claude' : params.engine);
+    const engine: Engine = this.adapters[params.engine]
+      ? params.engine
+      : this.adapters[provider]
+        ? provider
+        : params.engine;
+    if (!this.adapters[engine]) {
+      throw new ProtocolError('adapter_error', `Moteur indisponible : ${engine}`);
     }
     const now = Date.now();
     const id = randomUUID();
@@ -149,7 +158,8 @@ export class SessionManager {
       kind: params.kind,
       projectId: params.projectId ?? null,
       title: params.title ?? (params.kind === 'chat' ? DEFAULT_CHAT_TITLE : DEFAULT_CODE_TITLE),
-      engine: params.engine,
+      provider,
+      engine,
       model: params.model ?? null,
       permissionMode: params.permissionMode,
       cwd,
@@ -272,9 +282,16 @@ export class SessionManager {
   }
 
   async setModel(sessionId: string, model: string): Promise<void> {
-    this.require(sessionId);
-    this.patch(sessionId, { model });
+    const session = this.require(sessionId);
+    const adapter = this.adapters[session.engine];
     const live = this.live.get(sessionId);
+    if (live && adapter && !adapter.capabilities.switchModelMidSession) {
+      throw new ProtocolError(
+        'unsupported_capability',
+        `Le fournisseur ${session.provider} ne permet pas de changer de modèle en cours de session.`,
+      );
+    }
+    this.patch(sessionId, { model });
     if (live) await this.guard(sessionId, live, () => live.adapterSession.setModel(model));
   }
 

@@ -1,3 +1,4 @@
+import { CLAUDE_CAPABILITIES } from '../src/adapter';
 import { ProtocolError, type AgentEvent } from '@lumio/protocol';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type {
@@ -176,6 +177,7 @@ describe('SessionManager + FakeAdapter', () => {
     const inner = new FakeAdapter({ fixture: fixture('fake-long.jsonl') });
     const spy: AgentAdapter = {
       engine: 'fake',
+      capabilities: CLAUDE_CAPABILITIES,
       start: (o, sink) => (started.push(o), inner.start(o, sink)),
     };
 
@@ -213,6 +215,7 @@ describe('SessionManager + FakeAdapter', () => {
     const bad = new FakeAdapter({ fixture: fixture('fake-crash.jsonl') });
     const router: AgentAdapter = {
       engine: 'fake',
+      capabilities: CLAUDE_CAPABILITIES,
       start: (o: AdapterStartOptions, sink: AdapterSink): AdapterSession =>
         (o.cwd.includes('crash') ? bad : good).start(o, sink),
     };

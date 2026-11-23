@@ -1,0 +1,191 @@
+import type { Engine, PermissionDecision, PermissionMode } from '@lumio/protocol';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { CODEX_CAPABILITIES, type AdapterSession, type AdapterSink, type AdapterStartOptions, type AgentAdapter } from '../adapter';
+import { prepareCodexMcp, type CodexMcpPrepared } from '../mcp/provider-config';
+import { redactSecrets } from '../mcp/redact';
+import { CodexEventMapper, codexThreadIdOf } from './codex-mapper';
+
+export interface CodexAdapterOptions {
+  /** Binaire Codex (défaut : `codex`). */
+  binary?: string;
+  /** Retire OPENAI_API_KEY de l'environnement : seul `codex login` (abonnement ChatGPT) est utilisé. Défaut : true. */
+  stripApiKey?: boolean;
+  env?: NodeJS.ProcessEnv;
+}
+
+/**
+ * Adaptateur OpenAI Codex CLI (`codex exec --json` + `codex exec resume --json`).
+ * Permissions statiques (`-s read-only` / `workspace-write`), un processus par tour.
+ * Aucun jeton OAuth lu ; seul le CLI officiel est exécuté.
+ */
+export class CodexAdapter implements AgentAdapter {
+  readonly engine: Engine = 'codex';
+  readonly capabilities = CODEX_CAPABILITIES;
+
+  constructor(private readonly options: CodexAdapterOptions = {}) {}
+
+  start(start: AdapterStartOptions, sink: AdapterSink): AdapterSession {
+    return new CodexSession(this.options, start, sink);
+  }
+}
+
+class CodexSession implements AdapterSession {
+  private readonly mapper: CodexEventMapper;
+  private readonly mcpPrepared: CodexMcpPrepared | null;
+  private threadId: string | null;
+  private mode: PermissionMode;
+  private model: string | null;
+  private activeChild: ChildProcess | null = null;
+  private interrupted = false;
+  private closed = false;
+
+  constructor(
+    private readonly opts: CodexAdapterOptions,
+    private readonly start: AdapterStartOptions,
+    private readonly sink: AdapterSink,
+  ) {
+    this.mapper = new CodexEventMapper(start.secretValues ?? []);
+    this.threadId = start.resume ?? null;
+    this.mode = start.permissionMode;
+    this.model = start.model ?? null;
+    const servers = start.mcpServers ?? {};
+    this.mcpPrepared = Object.keys(servers).length ? prepareCodexMcp(servers) : null;
+    if (Object.keys(servers).length) {
+      this.sink.emit({
+        type: 'mcp.status',
+        servers: Object.keys(servers).map((name) => ({ name, status: 'pending' as const })),
+      });
+    }
+  }
+
+  private buildEnv(): NodeJS.ProcessEnv {
+    const env = { ...(this.opts.env ?? process.env), ...(this.mcpPrepared?.extraEnv ?? {}) };
+    if (this.opts.stripApiKey !== false) {
+      delete env['OPENAI_API_KEY'];
+    }
+    return env;
+  }
+
+  private sandboxMode(): 'read-only' | 'workspace-write' {
+    if (this.start.restrictTools || this.mode === 'plan') return 'read-only';
+    return 'workspace-write';
+  }
+
+  private buildArgs(prompt: string): string[] {
+    const base = ['--json', '--skip-git-repo-check', '--ignore-user-config'];
+    if (this.model) base.push('-m', this.model);
+    if (this.mcpPrepared?.configArgs.length) base.push(...this.mcpPrepared.configArgs);
+
+    if (this.threadId) {
+      return ['exec', 'resume', ...base, this.threadId, prompt];
+    }
+    const sandbox = this.sandboxMode();
+    const args = ['exec', ...base, '-s', sandbox];
+    if (!this.start.restrictTools && this.mode === 'default') {
+      args.push('--approve-for-me');
+    }
+    args.push(prompt);
+    return args;
+  }
+
+  send(text: string): void {
+    if (this.closed || this.activeChild) return;
+    this.interrupted = false;
+    this.mapper.resetTurn();
+    const binary = this.opts.binary ?? process.env['LUMIO_CODEX_BIN'] ?? 'codex';
+    const args = this.buildArgs(text);
+    const child = spawn(binary, args, {
+      cwd: this.start.cwd,
+      env: this.buildEnv(),
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    this.activeChild = child;
+
+    let turnCompleted = false;
+    let stderrBuf = '';
+    child.stderr?.on('data', (chunk: Buffer) => {
+      if (stderrBuf.length < 16_000) stderrBuf += chunk.toString('utf8');
+    });
+
+    if (child.stdout) {
+      const rl = createInterface({ input: child.stdout });
+      rl.on('line', (line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(trimmed);
+        } catch {
+          return;
+        }
+        const tid = codexThreadIdOf(parsed);
+        if (tid && !this.threadId) {
+          this.threadId = tid;
+          this.sink.setEngineSessionId(tid);
+        }
+        for (const draft of this.mapper.map(parsed)) {
+          if (draft.type === 'turn.completed') turnCompleted = true;
+          this.sink.emit(draft);
+        }
+      });
+    }
+
+    child.on('error', (err) => {
+      if (this.activeChild === child) this.activeChild = null;
+      if (!this.closed) this.sink.crash(err);
+    });
+
+    child.on('exit', (code) => {
+      if (this.activeChild === child) this.activeChild = null;
+      if (this.closed) return;
+      if (!turnCompleted) {
+        if (this.interrupted) {
+          this.sink.emit({ type: 'turn.completed', reason: 'interrupted', durationMs: 0 });
+        } else if (code !== 0) {
+          const msg = redactSecrets(
+            stderrBuf.trim() || `Codex CLI terminé avec le code ${String(code)}`,
+            this.start.secretValues ?? [],
+          );
+          this.sink.emit({ type: 'error', code: 'codex_exit', message: msg });
+          this.sink.emit({ type: 'turn.completed', reason: 'error', durationMs: 0 });
+        } else {
+          this.sink.emit({ type: 'turn.completed', reason: 'completed', durationMs: 0 });
+        }
+      }
+    });
+  }
+
+  async interrupt(): Promise<void> {
+    if (!this.activeChild) return;
+    this.interrupted = true;
+    this.mapper.markInterrupted();
+    this.activeChild.kill('SIGINT');
+    await Promise.resolve();
+  }
+
+  async setMode(mode: PermissionMode): Promise<void> {
+    this.mode = mode;
+    await Promise.resolve();
+  }
+
+  async setModel(model: string): Promise<void> {
+    this.model = model;
+    await Promise.resolve();
+  }
+
+  respondPermission(_requestId: string, _decision: PermissionDecision, _message?: string): void {
+    // Non supporté : permissions statiques uniquement (`capabilities.dynamicPermissions === false`).
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    if (this.activeChild) {
+      this.activeChild.kill('SIGTERM');
+      this.activeChild = null;
+    }
+    this.mcpPrepared?.cleanup();
+    await Promise.resolve();
+  }
+}

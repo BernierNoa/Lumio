@@ -1,3 +1,4 @@
+import { CLAUDE_CAPABILITIES } from '../src/adapter';
 /* eslint-disable @typescript-eslint/no-explicit-any -- réponses du protocole lues telles quelles dans ce test */
 import type { ServerMessage } from '@lumio/protocol';
 import { SECRET_REPLY, decodeServerMessage, type SecretRequest } from '@lumio/protocol';
@@ -62,6 +63,7 @@ describe('aucune fuite de secret (échec de la phase si ce test échoue)', () =>
       adapters: {
         fake: {
           engine: 'fake',
+          capabilities: CLAUDE_CAPABILITIES,
           start: (o, sink) => {
             starts.push(o);
             return fake.start(o, sink);

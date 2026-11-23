@@ -1,4 +1,4 @@
-import type { AgentEventDraft, Engine, PermissionDecision, PermissionMode } from '@lumio/protocol';
+import type { AdapterCapabilities, AgentEventDraft, Engine, PermissionDecision, PermissionMode, Provider } from '@lumio/protocol';
 import type { SdkMcpServer } from './mcp/launch';
 
 export interface AdapterStartOptions {
@@ -39,7 +39,50 @@ export interface AdapterSession {
   close(): Promise<void>;
 }
 
+export const CLAUDE_CAPABILITIES: AdapterCapabilities = {
+  dynamicPermissions: true,
+  staticPermissionsOnly: false,
+  interrupt: true,
+  resume: true,
+  mcpInjection: true,
+  streamingInput: true,
+  dynamicModels: false,
+  chatNoTools: true,
+  switchModelMidSession: true,
+};
+
+export const CODEX_CAPABILITIES: AdapterCapabilities = {
+  dynamicPermissions: false,
+  staticPermissionsOnly: true,
+  interrupt: true,
+  resume: true,
+  mcpInjection: true,
+  streamingInput: false,
+  dynamicModels: false,
+  chatNoTools: false,
+  switchModelMidSession: true,
+};
+
+export const AGY_CAPABILITIES: AdapterCapabilities = {
+  dynamicPermissions: false,
+  staticPermissionsOnly: true,
+  interrupt: true,
+  resume: true,
+  mcpInjection: true,
+  streamingInput: true,
+  dynamicModels: true,
+  chatNoTools: false,
+  switchModelMidSession: false,
+};
+
+export const CAPABILITIES_BY_PROVIDER: Record<Provider, AdapterCapabilities> = {
+  claude: CLAUDE_CAPABILITIES,
+  codex: CODEX_CAPABILITIES,
+  agy: AGY_CAPABILITIES,
+};
+
 export interface AgentAdapter {
   readonly engine: Engine;
+  readonly capabilities: AdapterCapabilities;
   start(options: AdapterStartOptions, sink: AdapterSink): AdapterSession;
 }

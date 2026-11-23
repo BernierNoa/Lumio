@@ -1,3 +1,4 @@
+import { CLAUDE_CAPABILITIES } from '../src/adapter';
 import type { McpServerInput, SessionInfo } from '@lumio/protocol';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -192,7 +193,7 @@ describe('registre', () => {
       kind: 'code',
       projectId: p1.id,
       title: 't',
-      engine: 'fake',
+      provider: 'claude', engine: 'fake',
       model: null,
       permissionMode: 'default',
       cwd: p1.path,
@@ -422,6 +423,7 @@ describe('injection dans les sessions', () => {
     const fake = new FakeAdapter({ fixture: fixture('fake-chat.jsonl') });
     const spy = {
       engine: 'fake' as const,
+      capabilities: CLAUDE_CAPABILITIES,
       start: (
         o: Parameters<FakeAdapter['start']>[0],
         sink: Parameters<FakeAdapter['start']>[1],
@@ -468,6 +470,7 @@ describe('injection dans les sessions', () => {
       {
         fake: {
           engine: 'fake',
+          capabilities: CLAUDE_CAPABILITIES,
           start: (o, sink) => {
             started = true;
             expect(o.mcpServers).toBeUndefined();

@@ -1,3 +1,4 @@
+import { CLAUDE_CAPABILITIES } from '../src/adapter';
 import { DEFAULT_SETTINGS } from '@lumio/protocol';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -36,6 +37,7 @@ beforeEach(() => {
     {
       fake: {
         engine: 'fake',
+        capabilities: CLAUDE_CAPABILITIES,
         start: (o, sink) => {
           starts.push(o);
           return fake.start(o, sink);

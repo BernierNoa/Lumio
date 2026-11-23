@@ -1,3 +1,4 @@
+import { CLAUDE_CAPABILITIES } from '../src/adapter';
 import type { AgentEvent } from '@lumio/protocol';
 import { existsSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -61,6 +62,7 @@ describe('Chat : espace isolé, sans outil, titre et aperçu', () => {
     const inner = new FakeAdapter({ fixture: fixture('fake-chat.jsonl') });
     const manager = make({
       engine: 'fake',
+      capabilities: CLAUDE_CAPABILITIES,
       start: (o, sink) => (started.push(o), inner.start(o, sink)),
     });
     const chat = manager.create({ kind: 'chat', engine: 'fake', permissionMode: 'default' });

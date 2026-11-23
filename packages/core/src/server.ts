@@ -7,6 +7,7 @@ import {
   type ClaudeCheck,
   type ClientMessage,
   type Engine,
+  type ProviderStatus,
   type ServerMessage,
 } from '@lumio/protocol';
 import { createHash, timingSafeEqual } from 'node:crypto';
@@ -17,13 +18,16 @@ import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { AgentAdapter } from './adapter';
+import { AgyAdapter } from './adapters/agy';
 import { ClaudeAdapter } from './adapters/claude';
+import { CodexAdapter } from './adapters/codex';
 import { createLogger, type Logger } from './logger';
 import { MemorySecretStore, type SecretStore } from './secrets';
 import { suggestCommitMessage } from './commit-message';
 import { ProjectGit } from './git';
 import { McpRegistry } from './mcp/registry';
 import { checkClaude } from './claude-check';
+import { checkAllProviders, listProviderModels } from './providers-check';
 import { SettingsService } from './settings';
 import { CORE_VERSION } from './version';
 import { ProjectService } from './project-service';
@@ -56,6 +60,8 @@ export interface CoreOptions {
   mcpTestTimeoutMs?: number;
   /** Contrôle de connexion Claude (injectable : tests et e2e sans binaire réel). */
   claudeCheck?: () => Promise<ClaudeCheck>;
+  /** Contrôle multi-fournisseurs injectable (tests et e2e sans binaires réels). */
+  providersCheck?: () => Promise<ProviderStatus[]>;
 }
 
 export interface CoreHandle {
@@ -105,7 +111,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const ref: { mcp?: McpRegistry } = {};
   const manager = new SessionManager(
     repo,
-    options.adapters ?? { claude: new ClaudeAdapter() },
+    options.adapters ?? { claude: new ClaudeAdapter(), codex: new CodexAdapter(), agy: new AgyAdapter() },
     logger,
     {
       ...(chatsDir ? { chatsDir } : {}),
@@ -120,7 +126,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     ...(options.mcpTestTimeoutMs ? { testTimeoutMs: options.mcpTestTimeoutMs } : {}),
   });
   ref.mcp = mcp;
-  const adapters = options.adapters ?? { claude: new ClaudeAdapter() };
+  const adapters = options.adapters ?? { claude: new ClaudeAdapter(), codex: new CodexAdapter(), agy: new AgyAdapter() };
   const gitOf = (projectId: string) => new ProjectGit(projects.pathOf(projectId));
 
   const http = createServer((_req, res) => {
@@ -228,9 +234,19 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   async function dispatch(m: ClientMessage): Promise<ServerMessage> {
     switch (m.type) {
       case 'session.create': {
+        const provider = m.provider ?? (m.engine === 'fake' ? 'claude' : m.engine);
+        const engine =
+          m.engine === 'fake'
+            ? adapters[provider] && process.env['LUMIO_ENGINE'] === 'fake'
+              ? provider
+              : 'fake'
+            : m.provider && m.engine === 'claude'
+              ? m.provider
+              : m.engine;
         const session = manager.create({
           kind: m.kind,
-          engine: m.engine,
+          provider,
+          engine,
           cwd: m.cwd,
           title: m.title,
           projectId: m.projectId,
@@ -419,6 +435,27 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           id: m.id,
           command: m.type,
           data: { check: await (options.claudeCheck ?? checkClaude)() },
+        };
+      case 'providers.status':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: {
+            providers: await (options.providersCheck
+              ? options.providersCheck()
+              : checkAllProviders({
+                  settings: settings.get(),
+                  ...(options.claudeCheck ? { claudeCheck: options.claudeCheck } : {}),
+                })),
+          },
+        };
+      case 'providers.models':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: await listProviderModels(m.provider, { settings: settings.get() }),
         };
       case 'core.info':
         return {

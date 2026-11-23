@@ -17,8 +17,12 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { AGY_CAPABILITIES, CLAUDE_CAPABILITIES, CODEX_CAPABILITIES } from './adapter';
+import { AgyAdapter } from './adapters/agy';
 import { ClaudeAdapter } from './adapters/claude';
+import { CodexAdapter } from './adapters/codex';
 import { FakeAdapter } from './adapters/fake';
+import { DEFAULT_MODELS_BY_PROVIDER } from '@lumio/protocol';
 import { CORE_SHUTDOWN } from '@lumio/protocol';
 import { MemorySecretStore, RemoteSecretStore, type ParentPortLike } from './secrets';
 import { startCore } from './server';
@@ -79,16 +83,37 @@ function fakeRoutes(): Record<string, string> {
 }
 
 // Moteur `fake` (développement et tests UI, sans consommer de quota) : LUMIO_ENGINE=fake.
-const fake =
-  process.env['LUMIO_ENGINE'] === 'fake'
-    ? new FakeAdapter({
-        fixture:
-          process.env['LUMIO_FAKE_FIXTURE'] ??
-          fileURLToPath(new URL('../test/fixtures/fake-chat.jsonl', import.meta.url)),
-        delayMs: Number(process.env['LUMIO_FAKE_DELAY'] ?? 25),
-        routes: fakeRoutes(),
-      })
-    : undefined;
+const isFake = process.env['LUMIO_ENGINE'] === 'fake';
+const fakeDelay = Number(process.env['LUMIO_FAKE_DELAY'] ?? 25);
+const fixturesBase =
+  process.env['LUMIO_FAKE_FIXTURES_DIR'] ??
+  fileURLToPath(new URL('../test/fixtures', import.meta.url));
+const fake = isFake
+  ? new FakeAdapter({
+      fixture:
+        process.env['LUMIO_FAKE_FIXTURE'] ?? join(fixturesBase, 'fake-chat.jsonl'),
+      delayMs: fakeDelay,
+      routes: fakeRoutes(),
+    })
+  : undefined;
+const fakeCodex = isFake
+  ? new FakeAdapter({
+      engine: 'codex',
+      capabilities: CODEX_CAPABILITIES,
+      format: 'codex',
+      fixture: join(fixturesBase, 'codex-stream.jsonl'),
+      delayMs: fakeDelay,
+    })
+  : undefined;
+const fakeAgy = isFake
+  ? new FakeAdapter({
+      engine: 'agy',
+      capabilities: AGY_CAPABILITIES,
+      format: 'agy',
+      fixture: join(fixturesBase, 'agy-stream.jsonl'),
+      delayMs: fakeDelay,
+    })
+  : undefined;
 
 // Dans Electron (utilityProcess), les secrets sont demandés au processus principal (safeStorage) par le canal
 // privé du parent ; ailleurs (CLI, tests) ils restent en mémoire et ne sont jamais écrits.
@@ -112,7 +137,42 @@ const core = await startCore({
   ...(process.env['LUMIO_CLAUDE_HOME'] ? { homeDir: process.env['LUMIO_CLAUDE_HOME'] } : {}),
   token,
   dataDir,
-  adapters: { claude: new ClaudeAdapter(), ...(fake ? { fake } : {}) },
+  ...(isFake
+    ? {
+        providersCheck: () => {
+          const claudeOk = !claudeStateFile || readFileSync(claudeStateFile, 'utf8').trim() === 'ok';
+          return Promise.resolve([
+            {
+              provider: 'claude' as const,
+              state: claudeOk ? ('ok' as const) : ('not_logged_in' as const),
+              version: '2.1.0-fake',
+              loginCommand: 'claude login',
+              capabilities: CLAUDE_CAPABILITIES,
+              models: [...DEFAULT_MODELS_BY_PROVIDER.claude],
+            },
+            {
+              provider: 'codex' as const,
+              state: 'ok' as const,
+              version: '0.171.0-fake',
+              loginCommand: 'codex login',
+              capabilities: CODEX_CAPABILITIES,
+              models: [...DEFAULT_MODELS_BY_PROVIDER.codex],
+            },
+            {
+              provider: 'agy' as const,
+              state: 'ok' as const,
+              version: '1.5.15-fake',
+              loginCommand: 'agy',
+              capabilities: AGY_CAPABILITIES,
+              models: [...DEFAULT_MODELS_BY_PROVIDER.agy],
+            },
+          ]);
+        },
+      }
+    : {}),
+  adapters: isFake
+    ? { claude: fake!, codex: fakeCodex!, agy: fakeAgy!, fake: fake! }
+    : { claude: new ClaudeAdapter(), codex: new CodexAdapter(), agy: new AgyAdapter() },
   ...(values.host ? { host: values.host } : {}),
   ...(values.port ? { port: Number(values.port) } : {}),
 });

@@ -9,6 +9,7 @@ import {
   AppSettings,
   PermissionDecision,
   PermissionMode,
+  Provider,
   SessionKind,
 } from './common';
 
@@ -103,6 +104,7 @@ export type McpServerPatch = z.infer<typeof McpServerPatch>;
 export const clientCommands = [
   cmd('session.create', {
     kind: SessionKind,
+    provider: Provider.optional(),
     engine: Engine.default('claude'),
     /** Obligatoire pour `code` ; pour `chat`, le core crée un dossier de travail isolé. */
     cwd: z.string().min(1).optional(),
@@ -180,6 +182,10 @@ export const clientCommands = [
   cmd('settings.update', { patch: AppSettingsPatch }),
   /** Vérifie que Claude Code est utilisable et connecté (booléen constaté, aucun identifiant lu). */
   cmd('claude.check', {}),
+  /** État de connexion, capacités et modèles de tous les fournisseurs (via commandes officielles uniquement). */
+  cmd('providers.status', {}),
+  /** Rafraîchit la liste des modèles pour un fournisseur. */
+  cmd('providers.models', { provider: Provider }),
   cmd('core.info', {}),
   cmd('mcp.list', {}),
   cmd('mcp.add', { server: McpServerInput }),

@@ -1,3 +1,4 @@
+import { CLAUDE_CAPABILITIES } from '../src/adapter';
 import type { AgentEvent } from '@lumio/protocol';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -102,6 +103,7 @@ describe('projets', () => {
     const inner = new FakeAdapter({ fixture: fixture('fake-chat.jsonl') });
     const { manager, projects } = setup({
       engine: 'fake',
+      capabilities: CLAUDE_CAPABILITIES,
       start: (o, s) => (started.push(o), inner.start(o, s)),
     });
     const p = projects.add(mkProject());
@@ -296,6 +298,7 @@ describe('pièces jointes et parallélisme', () => {
     const inner = new FakeAdapter({ fixture: fixture('fake-chat.jsonl') });
     const { manager, projects } = setup({
       engine: 'fake',
+      capabilities: CLAUDE_CAPABILITIES,
       start: (o, s) => (started.push(o), inner.start(o, s)),
     });
     const rec = record(manager);

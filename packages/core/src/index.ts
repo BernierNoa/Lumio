@@ -1,7 +1,13 @@
 /** @lumio/core — ne dépend d'aucun module Electron (PLAN §2, vérifié par tools/arch-check). */
-export type { AdapterSession, AdapterSink, AdapterStartOptions, AgentAdapter } from './adapter';
+export { AGY_CAPABILITIES, CAPABILITIES_BY_PROVIDER, CLAUDE_CAPABILITIES, CODEX_CAPABILITIES, type AdapterSession, type AdapterSink, type AdapterStartOptions, type AgentAdapter } from './adapter';
 export { ClaudeAdapter, type ClaudeAdapterOptions } from './adapters/claude';
 export { SdkEventMapper } from './adapters/claude-mapper';
+export { CodexAdapter, type CodexAdapterOptions } from './adapters/codex';
+export { CodexEventMapper, codexThreadIdOf } from './adapters/codex-mapper';
+export { AgyAdapter, type AgyAdapterOptions } from './adapters/agy';
+export { AgyEventMapper, agyConversationIdOf } from './adapters/agy-mapper';
+export { prepareAgyMcp, prepareCodexMcp } from './mcp/provider-config';
+export { checkAgy, checkAllProviders, checkCodex, listProviderModels, parseAgyModels, staticModelsFor } from './providers-check';
 export { FakeAdapter, loadFixture, type FakeAdapterOptions } from './adapters/fake';
 export { createLogger, redact, silentLogger, type Logger } from './logger';
 export { MemorySecretStore, type SecretStore } from './secrets';

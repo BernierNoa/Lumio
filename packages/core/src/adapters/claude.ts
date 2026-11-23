@@ -9,7 +9,7 @@ import {
 } from '@anthropic-ai/claude-agent-sdk';
 import type { Engine, PermissionDecision, PermissionMode } from '@lumio/protocol';
 import { randomUUID } from 'node:crypto';
-import type { AdapterSession, AdapterSink, AdapterStartOptions, AgentAdapter } from '../adapter';
+import { CLAUDE_CAPABILITIES, type AdapterSession, type AdapterSink, type AdapterStartOptions, type AgentAdapter } from '../adapter';
 import { SdkEventMapper, engineSessionIdOf } from './claude-mapper';
 import { sanitizeSuggestions } from './permissions';
 import { createInputChannel } from './stream-input';
@@ -36,6 +36,7 @@ export interface ClaudeAdapterOptions {
  */
 export class ClaudeAdapter implements AgentAdapter {
   readonly engine: Engine = 'claude';
+  readonly capabilities = CLAUDE_CAPABILITIES;
   constructor(private readonly options: ClaudeAdapterOptions = {}) {}
 
   start(start: AdapterStartOptions, sink: AdapterSink): AdapterSession {

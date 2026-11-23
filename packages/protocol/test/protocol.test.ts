@@ -185,7 +185,7 @@ describe('messages serveur (validés en sortie)', () => {
     kind: 'code',
     projectId: null,
     title: 't',
-    engine: 'fake',
+    provider: 'claude', engine: 'fake',
     model: null,
     permissionMode: 'default',
     cwd: '/x',

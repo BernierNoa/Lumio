@@ -49,6 +49,7 @@ export function runSelfTest(coreEntry: string): void {
   child.stderr?.on('data', (d: Buffer) => (buffer += d.toString()));
   child.on('exit', (code) => {
     clearTimeout(timer);
+    out['exitCode'] = code;
     const line = buffer
       .split('\n')
       .reverse()

@@ -84,9 +84,6 @@ export function Composer({
           </Button>
         )}
       </div>
-      <p className="mt-2 text-center text-[11px] text-fg-2/70">
-        Entrée pour envoyer · Maj+Entrée pour une nouvelle ligne
-      </p>
     </div>
   );
 }

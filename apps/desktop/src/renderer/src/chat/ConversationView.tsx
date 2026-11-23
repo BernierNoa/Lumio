@@ -163,7 +163,6 @@ export function ConversationView() {
         )}
         <label className="flex items-center gap-2 text-xs text-fg-2">
           <span aria-hidden className={`size-2 rounded-full ${PROVIDER_INFO[provider].dotClass}`} />
-          Fournisseur
           <select
             value={provider}
             aria-label="Fournisseur"
@@ -180,7 +179,7 @@ export function ConversationView() {
               const nextModels = modelsForProvider(nextP, providers, settings);
               setDraftModel(nextModels[0]?.id ?? null);
             }}
-            className="h-8 rounded-lg border border-line bg-panel-2 px-2 text-sm text-fg focus-visible:border-accent disabled:opacity-60"
+            className="h-8 rounded-lg border border-transparent bg-transparent px-2 text-sm text-fg transition hover:border-line focus-visible:border-accent disabled:opacity-60"
           >
             {enabledProviders.map((p) => (
               <option key={p} value={p}>
@@ -190,7 +189,6 @@ export function ConversationView() {
           </select>
         </label>
         <label className="flex items-center gap-2 text-xs text-fg-2">
-          Modèle
           <select
             value={model}
             aria-label="Modèle"
@@ -205,7 +203,7 @@ export function ConversationView() {
               setDraftModel(e.target.value);
               void controller.setModel(selectedId, e.target.value);
             }}
-            className="h-8 rounded-lg border border-line bg-panel-2 px-2 text-sm text-fg focus-visible:border-accent disabled:opacity-60"
+            className="h-8 rounded-lg border border-transparent bg-transparent px-2 text-sm text-fg transition hover:border-line focus-visible:border-accent disabled:opacity-60"
           >
             {availableModels.map((m) => (
               <option key={m.id} value={m.id}>

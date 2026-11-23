@@ -10,7 +10,6 @@ import { IconBranch, IconCode } from '../shell/icons';
 import { McpIndicator } from '../mcp/McpIndicator';
 import { CodeComposer } from './CodeComposer';
 import { PermissionRequestCard } from './CodePermission';
-import { modeLabel } from './permissions';
 import { ToolCard } from './ToolCard';
 import { withSummaries } from './tools';
 
@@ -78,7 +77,7 @@ export function CodeConversation() {
       <StatusBanners />
       <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-2">
         <h1
-          className="min-w-[12rem] flex-1 truncate text-sm font-semibold tracking-tight"
+          className="min-w-[8rem] flex-1 truncate text-sm font-semibold tracking-tight"
           data-testid="code-title"
         >
           {session.title}
@@ -113,7 +112,7 @@ export function CodeConversation() {
                   : 'Changer de modèle pour le tour suivant'
               }
               onChange={(e) => void controller.setModel(session.id, e.target.value)}
-              className="h-7 max-w-[8.5rem] shrink-0 rounded-lg border border-line bg-panel-2 px-2 text-xs text-fg focus-visible:border-accent disabled:opacity-60"
+              className="h-7 max-w-[8.5rem] shrink-0 rounded-lg border border-transparent bg-transparent px-2 text-xs text-fg transition hover:border-line focus-visible:border-accent disabled:opacity-60"
             >
               {models.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -124,13 +123,6 @@ export function CodeConversation() {
           );
         })()}
         <McpIndicator sessionId={session.id} projectId={session.projectId} />
-        <span
-          className="rounded-full border border-accent/50 px-2 py-0.5 text-[11px] text-accent"
-          data-testid="mode-badge"
-          title="Mode de permission de la session"
-        >
-          {modeLabel(session.permissionMode)}
-        </span>
       </header>
       {capabilitiesOf(session.provider, providers).staticPermissionsOnly && (
         <div

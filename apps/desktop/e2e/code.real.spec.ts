@@ -32,7 +32,7 @@ test('demander à Claude de modifier un fichier d’un vrai projet, valider la p
   await page.getByTestId('add-project').click();
   await expect(page.getByTestId('project')).toBeVisible();
   await page.getByTestId('new-session').click();
-  await expect(page.getByTestId('mode-badge')).toHaveText('Demander');
+  await expect(page.getByTestId('mode-select')).toHaveValue('default');
 
   const box = page.getByLabel('Message');
   await box.fill(

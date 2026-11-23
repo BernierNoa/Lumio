@@ -132,7 +132,7 @@ export interface ChatState {
 
 export const DEFAULT_PANEL: PanelState = {
   open: true,
-  height: 320,
+  height: 220,
   tab: 'diff',
   viewMode: 'unified',
 };

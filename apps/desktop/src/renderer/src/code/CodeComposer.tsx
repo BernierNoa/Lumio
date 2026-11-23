@@ -1,4 +1,4 @@
-import { Button, Kbd } from '@lumio/ui';
+import { Button } from '@lumio/ui';
 import type { PermissionMode } from '@lumio/protocol';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { IconSend, IconStop } from '../shell/icons';
@@ -207,7 +207,8 @@ export function CodeComposer(p: CodeComposerProps) {
               aria-label="Mode de permission"
               data-testid="mode-select"
               onChange={(e) => p.onMode(e.target.value as PermissionMode)}
-              className="h-7 rounded-full border border-line bg-panel px-3 text-xs text-fg transition hover:border-line-strong focus-visible:border-accent"
+              title="Maj+Tab change de mode · Échap interrompt · @ joint un fichier"
+              className="h-7 rounded-full border border-transparent bg-panel-3 px-3 text-xs text-fg transition hover:border-line-strong focus-visible:border-accent"
             >
               {MODES.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -215,11 +216,7 @@ export function CodeComposer(p: CodeComposerProps) {
                 </option>
               ))}
             </select>
-            <Kbd>Maj+Tab</Kbd>
           </label>
-          <span>
-            <Kbd>Échap</Kbd> interrompt · <Kbd>@</Kbd> joint un fichier
-          </span>
         </div>
       </div>
     </div>

@@ -5,7 +5,7 @@ export type ButtonVariant = 'primary' | 'ghost' | 'send' | 'danger';
 export type ButtonSize = 'sm' | 'md';
 
 const variants: Record<ButtonVariant, string> = {
-  primary: 'bg-accent-btn text-ink hover:brightness-110 shadow-accent',
+  primary: 'bg-accent-btn text-ink hover:brightness-110',
   ghost:
     'bg-transparent text-fg border border-line hover:bg-panel-3 hover:border-line-strong active:bg-panel-3',
   danger:

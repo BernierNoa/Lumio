@@ -109,13 +109,12 @@ export function ProviderBadge({ provider }: { provider: Provider }) {
   const info = PROVIDER_INFO[provider];
   return (
     <span
-      className="inline-flex items-center gap-1.5 rounded border border-line bg-panel-2 px-2 py-0.5 text-[11px] text-fg"
+      className="inline-flex items-center gap-1.5 text-[11px] text-fg-2"
       data-testid="provider-badge"
       data-provider={provider}
     >
       <span aria-hidden className={`size-2 rounded-full ${info.dotClass}`} />
       <span>{info.name}</span>
-      <span className="text-fg-2">({info.vendor})</span>
     </span>
   );
 }

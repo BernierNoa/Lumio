@@ -33,7 +33,7 @@ test('projet, session, outils, permissions, plan, modes, Échap, redémarrage', 
   // Session : créée dans le projet, mode « Demander » affiché
   await page.getByTestId('new-session').click();
   await expect(page.getByTestId('code-session')).toHaveCount(1);
-  await expect(page.getByTestId('mode-badge')).toHaveText('Demander');
+  await expect(page.getByTestId('mode-select')).toHaveValue('default');
   await expect(page.getByTestId('session-branch')).toContainText('main');
 
   // Appels d'outils : cartes repliables (Read, Bash)
@@ -88,10 +88,10 @@ test('projet, session, outils, permissions, plan, modes, Échap, redémarrage', 
   const box = page.getByLabel('Message');
   await box.click();
   await box.press('Shift+Tab');
-  await expect(page.getByTestId('mode-badge')).toHaveText('Accepter les éditions');
+  await expect(page.getByTestId('mode-select')).toHaveValue('acceptEdits');
   await expect(page.getByTestId('mode-select')).toHaveValue('acceptEdits');
   await box.press('Shift+Tab');
-  await expect(page.getByTestId('mode-badge')).toHaveText('Plan');
+  await expect(page.getByTestId('mode-select')).toHaveValue('plan');
 
   // Plan : affiché en entier, Approuver → on sort du mode plan
   await type(page, '[plan] propose un plan');
@@ -101,7 +101,7 @@ test('projet, session, outils, permissions, plan, modes, Échap, redémarrage', 
   await snap(page, 'code-plan');
   await plan.getByTestId('plan-approve').dispatchEvent('click');
   await expect(plan.getByTestId('permission-outcome')).toHaveText('Plan approuvé');
-  await expect(page.getByTestId('mode-badge')).toHaveText('Demander');
+  await expect(page.getByTestId('mode-select')).toHaveValue('default');
   await waitIdle(page);
 
   // Liste de tâches de l'agent

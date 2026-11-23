@@ -436,37 +436,33 @@ export function ProjectList() {
           Ajouter
         </Button>
       </div>
-      <div className="border-y border-line bg-panel-2 px-3 py-2.5">
-        <p className="mb-1.5 text-[11px] font-medium tracking-wider text-fg-2 uppercase">
-          Nouvelle session
-        </p>
-        <div className="flex items-center gap-1.5 text-[11px] text-fg-2">
-          <span aria-hidden className={`size-2 rounded-full ${PROVIDER_INFO[newProvider].dotClass}`} />
-          <select
-            value={newProvider}
-            aria-label="Fournisseur Code"
-            data-testid="code-provider-select"
-            onChange={(e) => {
-              const p = e.target.value as Provider;
-              setPickedProvider(p);
-              const ms = modelsForProvider(p, providers, settings);
-              setPickedModel(ms[0]?.id ?? null);
-            }}
-            className="h-7 min-w-0 flex-1 rounded-lg border border-line bg-panel px-2 text-xs text-fg focus-visible:border-accent"
-          >
-            {enabledProviders.map((p) => (
-              <option key={p} value={p}>
-                {PROVIDER_INFO[p].name} ({PROVIDER_INFO[p].vendor})
-              </option>
-            ))}
-          </select>
-        </div>
+      <div className="grid grid-cols-2 gap-1.5 border-b border-line px-3 pb-3">
+        <select
+          value={newProvider}
+          aria-label="Fournisseur Code"
+          title="Fournisseur de la prochaine session"
+          data-testid="code-provider-select"
+          onChange={(e) => {
+            const p = e.target.value as Provider;
+            setPickedProvider(p);
+            const ms = modelsForProvider(p, providers, settings);
+            setPickedModel(ms[0]?.id ?? null);
+          }}
+          className="h-8 min-w-0 rounded-lg border border-line bg-panel px-2 text-xs text-fg focus-visible:border-accent"
+        >
+          {enabledProviders.map((p) => (
+            <option key={p} value={p}>
+              {PROVIDER_INFO[p].name}
+            </option>
+          ))}
+        </select>
         <select
           value={newModel}
           aria-label="Modèle Code"
+          title="Modèle de la prochaine session"
           data-testid="code-model-select"
           onChange={(e) => setPickedModel(e.target.value)}
-          className="mt-1.5 h-7 w-full rounded-lg border border-line bg-panel px-2 text-xs text-fg focus-visible:border-accent"
+          className="h-8 min-w-0 rounded-lg border border-line bg-panel px-2 text-xs text-fg focus-visible:border-accent"
         >
           {availableModels.map((m) => (
             <option key={m.id} value={m.id}>

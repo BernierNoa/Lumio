@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { builtinModules } from 'node:module';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { join, posix, relative, sep } from 'node:path';
 
 export interface Violation {
   file: string;
@@ -100,18 +100,20 @@ export function extractSpecifiers(source: string): string[] {
 }
 
 function inDir(file: string, dir: string): boolean {
-  return file === dir || file.startsWith(dir + sep);
+  return file === dir || file.startsWith(`${dir}/`);
 }
 
 /** Vérifie les imports d'un fichier (chemin relatif à la racine) contre la zone qui le contient. */
-export function checkSource(file: string, source: string): Violation[] {
+export function checkSource(fileInput: string, source: string): Violation[] {
+  // Chemins normalisés en POSIX (les zones et les cibles relatives le sont ; sous Windows `sep` vaut `\`).
+  const file = fileInput.split(sep).join('/');
   const zone = ZONES.find((z) => inDir(file, z.dir));
   if (!zone) return [];
   const violations: Violation[] = [];
   for (const spec of extractSpecifiers(source)) {
     const isRelative = spec.startsWith('.');
     if (isRelative) {
-      const target = resolve('/', dirname(file), spec).slice(1);
+      const target = posix.resolve('/', posix.dirname(file), spec).slice(1);
       if (zone.confineRelative && !inDir(target, zone.dir)) {
         violations.push({
           file,
@@ -219,7 +221,7 @@ export function checkArchitecture(root: string): Violation[] {
   for (const zone of ZONES) {
     const dir = join(root, zone.dir);
     for (const abs of walk(dir)) {
-      const rel = relative(root, abs);
+      const rel = relative(root, abs).split(sep).join('/');
       violations.push(...checkSource(rel, readFileSync(abs, 'utf8')));
     }
   }

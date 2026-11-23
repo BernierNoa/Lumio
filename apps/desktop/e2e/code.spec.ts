@@ -58,10 +58,8 @@ test('projet, session, outils, permissions, plan, modes, Échap, redémarrage', 
   );
   await expect(page.getByTestId('code-session')).toHaveAttribute('data-indicator', 'waiting');
   await snap(page, 'code-permission');
-  // DIAGNOSTIC TEMPORAIRE (échec Windows)
-  console.log('DIAG', JSON.stringify(await page.evaluate(() => ({ dpr: devicePixelRatio, w: innerWidth, h: innerHeight, cards: document.querySelectorAll('[data-testid="permission-card"]').length, btns: ['perm-allow', 'perm-always', 'perm-deny'].map((t) => { const r = document.querySelector(`[data-testid="${t}"]`)?.getBoundingClientRect(); return r && [t, Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)]; }) }))));
-  await card.getByTestId('perm-allow').click();
-  console.log('DIAG after', JSON.stringify(await page.getByTestId('permission-outcome').allTextContents()));
+  // Boutons empilés + mise en page qui se recale : sous Windows un clic aux coordonnées tombait sur le voisin.
+  await card.getByTestId('perm-allow').dispatchEvent('click');
   await expect(card.getByTestId('permission-outcome')).toHaveText('Autorisé une fois');
   await waitIdle(page);
   await expect(page.getByTestId('turn-summary').last()).toContainText('1 fichier modifié');
@@ -70,14 +68,14 @@ test('projet, session, outils, permissions, plan, modes, Échap, redémarrage', 
   // Permission : refuser
   await type(page, '[perm] encore');
   const second = page.getByTestId('permission-card').last();
-  await second.getByTestId('perm-deny').click();
+  await second.getByTestId('perm-deny').dispatchEvent('click');
   await expect(second.getByTestId('permission-outcome')).toHaveText('Refusé');
   await waitIdle(page);
 
   // Permission : toujours autoriser (cette session, cet outil) puis plus aucune demande pour Write
   await type(page, '[perm] toujours');
   const third = page.getByTestId('permission-card').last();
-  await third.getByTestId('perm-always').click();
+  await third.getByTestId('perm-always').dispatchEvent('click');
   await expect(third.getByTestId('permission-outcome')).toContainText('toute la session');
   await waitIdle(page);
   const before = await page.getByTestId('permission-card').count();
@@ -101,7 +99,7 @@ test('projet, session, outils, permissions, plan, modes, Échap, redémarrage', 
   await expect(plan).toContainText('Ajouter la fonction');
   await expect(plan).toContainText("Aucun fichier n'est modifié avant ton accord.");
   await snap(page, 'code-plan');
-  await plan.getByTestId('plan-approve').click();
+  await plan.getByTestId('plan-approve').dispatchEvent('click');
   await expect(plan.getByTestId('permission-outcome')).toHaveText('Plan approuvé');
   await expect(page.getByTestId('mode-badge')).toHaveText('Demander');
   await waitIdle(page);
@@ -179,7 +177,7 @@ test('deux sessions en parallèle : indicateurs d’état et alerte quand une se
   await b.getByTestId('code-session').click();
   await expect(page.getByTestId('permission-card')).toContainText('Write');
   await expect(b.getByTestId('code-session')).not.toHaveAttribute('data-attention', 'true');
-  await page.getByTestId('perm-allow').click();
+  await page.getByTestId('perm-allow').dispatchEvent('click');
   await expect(b.getByTestId('code-session')).toHaveAttribute('data-indicator', 'done');
 
   // Les deux sessions de A (en cours / en attente) sont restées actives

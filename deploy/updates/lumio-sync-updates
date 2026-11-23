@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# Copie la dernière release GitHub PUBLIÉE de Lumio (installateur, blockmap, latest.yml) dans le dossier servi par
+# nginx, après vérification d'intégrité. Les brouillons et pré-versions sont ignorés. Lancé par un timer systemd.
+# Variables : LUMIO_REPO, LUMIO_UPDATES_DIR, GH_BIN (tests).
+set -euo pipefail
+
+REPO="${LUMIO_REPO:-BernierNoa/Lumio}"
+DEST="${LUMIO_UPDATES_DIR:-/var/www/lumio-updates}"
+GH="${GH_BIN:-gh}"
+
+mkdir -p "$DEST"
+tag="$("$GH" release list -R "$REPO" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName -q '.[0].tagName')"
+if [ -z "$tag" ]; then echo "aucune release publiée"; exit 0; fi
+if [ "$tag" = "$(cat "$DEST/.tag" 2>/dev/null || true)" ]; then exit 0; fi
+
+tmp="$(mktemp -d "$DEST/.tmp.XXXXXX")"
+trap 'rm -rf "$tmp"' EXIT
+"$GH" release download "$tag" -R "$REPO" -D "$tmp" \
+  -p 'Lumio-Setup-*.exe' -p 'Lumio-Setup-*.exe.blockmap' -p 'latest.yml' -p 'SHA256SUMS.txt'
+
+exe="$(find "$tmp" -maxdepth 1 -name 'Lumio-Setup-*.exe' | head -n 1)"
+[ -n "$exe" ] && [ -f "$tmp/latest.yml" ] && [ -f "$tmp/SHA256SUMS.txt" ] \
+  || { echo "release $tag incomplète (installateur, latest.yml ou SHA256SUMS.txt manquant)" >&2; exit 1; }
+
+# 1) SHA-256 publié avec la release ; 2) SHA-512 et version annoncés dans latest.yml (ce que vérifie l'app).
+(cd "$tmp" && sha256sum -c SHA256SUMS.txt >/dev/null) || { echo "SHA-256 invalide pour $tag" >&2; exit 1; }
+expected="$(grep -m1 '^sha512:' "$tmp/latest.yml" | awk '{print $2}')"
+actual="$(openssl dgst -sha512 -binary "$exe" | base64 -w0)"
+[ -n "$expected" ] && [ "$expected" = "$actual" ] || { echo "SHA-512 de latest.yml invalide pour $tag" >&2; exit 1; }
+[ "$(grep -m1 '^version:' "$tmp/latest.yml" | awk '{print $2}')" = "${tag#v}" ] \
+  || { echo "version de latest.yml différente du tag $tag" >&2; exit 1; }
+
+chmod 644 "$tmp"/*
+for f in "$tmp"/Lumio-Setup-*; do mv -f "$f" "$DEST/"; done
+mv -f "$tmp/latest.yml" "$DEST/latest.yml" # en dernier : l'app ne voit la version qu'une fois l'installateur en place
+find "$DEST" -maxdepth 1 -name 'Lumio-Setup-*' ! -name "Lumio-Setup-${tag#v}.exe*" -delete
+echo "$tag" > "$DEST/.tag"
+echo "Lumio $tag publiée dans $DEST"

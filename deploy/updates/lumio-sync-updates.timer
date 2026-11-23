@@ -1,0 +1,10 @@
+[Unit]
+Description=Vérifie toutes les 10 minutes si une release Lumio a été publiée
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

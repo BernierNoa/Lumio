@@ -22,6 +22,7 @@ import {
 } from './secret-store';
 import { sanitizeEnv } from './env';
 import { runSelfTest } from './self-test';
+import { startAutoUpdate } from './updater';
 import { RotatingLog } from './log-file';
 import { windowOptions } from './window-options';
 
@@ -155,6 +156,7 @@ if (!selfTest && !app.requestSingleInstanceLock()) {
 void app.whenReady().then(async () => {
   if (selfTest) return void runSelfTest(coreEntry()); // diagnostic de l'app empaquetée : aucune fenêtre
   if (!app.hasSingleInstanceLock()) return;
+  startAutoUpdate(log);
   if (sanitized.removed.length)
     log(`variables de test ignorées en production : ${sanitized.removed.join(', ')}`);
   // Crochets de test (jamais en production : LUMIO_E2E_* est retiré plus haut).

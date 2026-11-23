@@ -1,0 +1,10 @@
+[Unit]
+Description=Synchronise la dernière release publiée de Lumio vers nginx
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# gh est connecté pour root (/root/.config/gh)
+Environment=HOME=/root
+ExecStart=/usr/local/sbin/lumio-sync-updates

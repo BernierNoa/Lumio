@@ -19,8 +19,13 @@ afterPack: scripts/after-pack.cjs
 npmRebuild: false
 nodeGypRebuild: false
 buildDependenciesFromSource: false
-# Pas de mise à jour automatique dans le MVP (aucune dépendance electron-updater, aucune publication).
-publish: null
+# Mises à jour : electron-updater lit `latest.yml` à cette adresse (dossier servi par nginx, alimenté par
+# deploy/updates/lumio-sync-updates à chaque release publiée). Aucune publication depuis electron-builder.
+# Adresse non listée, pas de secret : elle donne accès à l'installateur (voir docs/updates.md).
+publish:
+  provider: generic
+  url: https://server.noabernier.fr/lumio-updates/7642807acc781d66adcbd2e0/
+  channel: latest
 win:
   target:
     - target: nsis

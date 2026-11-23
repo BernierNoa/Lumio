@@ -12,7 +12,7 @@ registre central de serveurs MCP.
 ## Installation (Windows)
 
 1. Installe et connecte Claude Code : `claude login` (Lumio ne lit jamais tes identifiants, elle constate seulement que ça marche).
-2. Télécharge `Lumio-Setup-<version>.exe` (artefact du workflow _Release_) et lance-le. Installation **par utilisateur**, sans droits administrateur.
+2. Télécharge `Lumio-Setup-<version>.exe` (release GitHub ; les versions suivantes se mettent à jour toutes seules) et lance-le. Installation **par utilisateur**, sans droits administrateur.
 3. L'installateur n'est **pas signé** : SmartScreen avertit → _Informations complémentaires_ → _Exécuter quand même_. Détails : [docs/installation-windows.md](docs/installation-windows.md).
 
 Au premier lancement, l'écran d'accueil vérifie Claude Code ; s'il n'est pas connecté, il t'explique `claude login` et ouvre un terminal.

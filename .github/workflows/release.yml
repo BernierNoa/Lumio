@@ -3,7 +3,8 @@ name: Release (installateur Windows)
 # Sur tag `v*` : construit l'installateur NSIS (non signé) sur Windows, calcule son SHA-256 et crée une
 # GitHub Release en BROUILLON (installateur + SHA256SUMS.txt) ; l'auteur la relit puis la publie lui-même.
 # Déclenchement manuel (workflow_dispatch) : construit et attache l'installateur comme artefact du run, sans release.
-# Pas de signature de code, pas de mise à jour automatique.
+# Mise à jour automatique : le serveur (deploy/updates/) copie `latest.yml` + l'installateur de la dernière release
+# PUBLIÉE ; l'application les lit (docs/updates.md). Pas de signature de code.
 on:
   push:
     tags: ['v*']
@@ -58,6 +59,8 @@ jobs:
           name: Lumio-Setup
           path: |
             apps/desktop/release/Lumio-Setup-*.exe
+            apps/desktop/release/Lumio-Setup-*.exe.blockmap
+            apps/desktop/release/latest.yml
             apps/desktop/release/SHA256SUMS.txt
           if-no-files-found: error
       - name: Release GitHub (brouillon)
@@ -69,6 +72,9 @@ jobs:
           $tag = $env:GITHUB_REF_NAME
           $notes = "docs/release-notes-$tag.md"
           if (-not (Test-Path $notes)) { throw "Notes de release introuvables : $notes" }
-          $exe = (Get-ChildItem apps/desktop/release -Filter 'Lumio-Setup-*.exe' | Select-Object -First 1).FullName
-          gh release create $tag $exe apps/desktop/release/SHA256SUMS.txt --draft --verify-tag --title "Lumio $tag" --notes-file $notes
+          $dir = 'apps/desktop/release'
+          $exe = (Get-ChildItem $dir -Filter 'Lumio-Setup-*.exe' | Select-Object -First 1).FullName
+          $files = @($exe, "$exe.blockmap", "$dir/latest.yml", "$dir/SHA256SUMS.txt")
+          foreach ($f in $files) { if (-not (Test-Path $f)) { throw "Fichier de release introuvable : $f" } }
+          gh release create $tag @files --draft --verify-tag --title "Lumio $tag" --notes-file $notes
           if ($LASTEXITCODE -ne 0) { throw 'gh release create a échoué' }

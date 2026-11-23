@@ -8,6 +8,6 @@
 
 **Données** : `%APPDATA%\Lumio` (base SQLite, secrets chiffrés, logs dans `logs\`). La **désinstallation conserve tes données** sauf si tu réponds « Oui » à la question posée.
 
-**Mises à jour** : manuelles (version affichée dans Réglages).
+**Mises à jour** : automatiques depuis la v0.1.1 (vérification au démarrage, installation à la fermeture ou au redémarrage proposé), voir [updates.md](updates.md). Depuis la v0.1.0 : réinstaller une fois.
 
 **Construire l'installateur** : tag `vX.Y.Z` → workflow _Release_ (artefact `Lumio-Setup`), ou `pnpm --filter @lumio/desktop pack:win` sous Windows. Non publié automatiquement.

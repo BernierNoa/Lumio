@@ -30,6 +30,13 @@ jobs:
       # Phase 3 : parcours du Chat avec le moteur fake (aucun appel à Claude).
       - name: e2e Playwright (Electron, moteur fake)
         run: pnpm e2e
+      - name: Résultats e2e (diagnostic en cas d'échec)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-test-results
+          path: apps/desktop/test-results
+          if-no-files-found: ignore
       # Phase 7 : l'application empaquetée démarre, charge better-sqlite3 / node-pty et le cœur répond.
       - name: Smoke test de l'application empaquetée
         run: |

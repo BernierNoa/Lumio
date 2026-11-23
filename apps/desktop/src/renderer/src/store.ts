@@ -9,6 +9,7 @@ import {
   type GitStatus,
   type McpServerInfo,
   type ProjectInfo,
+  type Provider,
   type ProviderStatus,
   type ServerMessage,
   type SessionInfo,
@@ -94,6 +95,8 @@ export interface ChatState {
   claude: ClaudeState;
   providers: ProviderStatus[];
   providersLoaded: boolean;
+  draftChatProvider: Provider | null;
+  draftChatModel: string | null;
   coreInfo: CoreInfo | null;
   overlay: Overlay;
   mcp: McpState;
@@ -140,6 +143,8 @@ const initial = (): ChatState => ({
   claude: { phase: 'unknown' },
   providers: [],
   providersLoaded: false,
+  draftChatProvider: null,
+  draftChatModel: null,
   coreInfo: null,
   overlay: null,
   mcp: { servers: [], loaded: false, selectedId: null, testing: {}, active: {} },
@@ -290,6 +295,12 @@ export function createChatStore() {
     },
     setProviders(providers: ProviderStatus[]) {
       set({ providers, providersLoaded: true });
+    },
+    setDraftChatProvider(draftChatProvider: Provider | null) {
+      set({ draftChatProvider });
+    },
+    setDraftChatModel(draftChatModel: string | null) {
+      set({ draftChatModel });
     },
     setCoreInfo(coreInfo: CoreInfo) {
       set({ coreInfo });

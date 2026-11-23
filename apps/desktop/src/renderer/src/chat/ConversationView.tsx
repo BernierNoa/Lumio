@@ -1,6 +1,6 @@
 import type { Provider } from '@lumio/protocol';
 import { Logo } from '@lumio/ui';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { PROVIDER_INFO, capabilitiesOf, enabledProviderList, modelsForProvider } from '../app/providers-ui';
 import { EmptyState } from '../shell/EmptyState';
 import { IconChat } from '../shell/icons';
@@ -79,7 +79,7 @@ export function Skeleton() {
 }
 
 export function ConversationView() {
-  const { controller, engine } = useRuntime();
+  const { controller, engine, store } = useRuntime();
   const selectedId = useChat((s) => s.selectedId);
   const session = useChat((s) => (s.selectedId ? s.sessions[s.selectedId] : undefined));
   const events = useChat((s) => (s.selectedId ? s.events[s.selectedId] : undefined));
@@ -89,7 +89,8 @@ export function ConversationView() {
   const settings = useChat((s) => s.settings);
   const providers = useChat((s) => s.providers);
   const enabledProviders = useMemo(() => enabledProviderList(settings), [settings]);
-  const [pickedProvider, setDraftProvider] = useState<Provider | null>(null);
+  const pickedProvider = useChat((s) => s.draftChatProvider);
+  const setDraftProvider = store.actions.setDraftChatProvider;
   const draftProvider: Provider =
     pickedProvider && enabledProviders.includes(pickedProvider)
       ? pickedProvider
@@ -102,7 +103,8 @@ export function ConversationView() {
     () => modelsForProvider(provider, providers, settings),
     [provider, providers, settings],
   );
-  const [pickedModel, setDraftModel] = useState<string | null>(null);
+  const pickedModel = useChat((s) => s.draftChatModel);
+  const setDraftModel = store.actions.setDraftChatModel;
   const fallbackModel =
     (provider === settings.defaultChatProvider ? settings.defaultChatModel : undefined) ??
     availableModels[0]?.id ??
@@ -285,7 +287,7 @@ export function ConversationView() {
         {...(reason ? { disabledReason: reason } : {})}
         working={Boolean(working)}
         focusKey={selectedId}
-        onSend={(text) => void controller.send(text, model)}
+        onSend={(text) => void controller.send(text, model, provider)}
         onStop={() => session && void controller.interrupt(session.id)}
       />
     </>

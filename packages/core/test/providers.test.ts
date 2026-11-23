@@ -1,0 +1,316 @@
+import { ProtocolError } from '@lumio/protocol';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  AGY_CAPABILITIES,
+  CLAUDE_CAPABILITIES,
+  CODEX_CAPABILITIES,
+} from '../src/adapter';
+import { AgyAdapter } from '../src/adapters/agy';
+import { AgyEventMapper, agyConversationIdOf } from '../src/adapters/agy-mapper';
+import { CodexAdapter } from '../src/adapters/codex';
+import { CodexEventMapper, codexThreadIdOf } from '../src/adapters/codex-mapper';
+import { FakeAdapter, loadFixture } from '../src/adapters/fake';
+import { prepareAgyMcp, prepareCodexMcp } from '../src/mcp/provider-config';
+import { checkAgy, checkAllProviders, checkCodex, parseAgyModels } from '../src/providers-check';
+import { SessionManager } from '../src/session-manager';
+import { openStorage } from '../src/storage/db';
+import { Repo } from '../src/storage/repo';
+
+const fixturePath = (name: string) =>
+  fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
+
+const tempDirs: string[] = [];
+afterEach(() => {
+  while (tempDirs.length) rmSync(tempDirs.pop()!, { recursive: true, force: true });
+});
+
+describe('mappers multi-fournisseurs (fixtures)', () => {
+  it('mappe la fixture Codex JSONL vers @lumio/protocol', () => {
+    const lines = loadFixture(fixturePath('codex-stream.jsonl'));
+    const mapper = new CodexEventMapper(['SUPER_SECRET_123']);
+    let threadId: string | null = null;
+    const events = lines.flatMap((l) => {
+      threadId ??= codexThreadIdOf(l);
+      return mapper.map(l);
+    });
+    expect(threadId).toBe('01a20808-8a47-75d3-b9d2-810f88cf0be5');
+    expect(events.some((e) => e.type === 'message.delta')).toBe(true);
+    expect(events.some((e) => e.type === 'message.completed')).toBe(true);
+    expect(events.filter((e) => e.type === 'tool.call').map((e) => e.name)).toEqual([
+      'FileChange',
+      'Bash',
+    ]);
+    expect(events.filter((e) => e.type === 'tool.result')).toHaveLength(2);
+    const done = events.find((e) => e.type === 'turn.completed');
+    expect(done).toMatchObject({
+      type: 'turn.completed',
+      reason: 'completed',
+      usage: { inputTokens: 13270, outputTokens: 42, cacheReadTokens: 10752 },
+    });
+
+    // Redaction des secrets
+    const redacted = mapper.map({
+      type: 'item.completed',
+      item: { id: 'x', type: 'agent_message', text: 'token=SUPER_SECRET_123' },
+    });
+    expect(JSON.stringify(redacted)).not.toContain('SUPER_SECRET_123');
+  });
+
+  it('mappe la fixture Antigravity (agy) JSONL vers @lumio/protocol', () => {
+    const lines = loadFixture(fixturePath('agy-stream.jsonl'));
+    const mapper = new AgyEventMapper(['SECRET_AGY_XYZ']);
+    let convId: string | null = null;
+    const events = lines.flatMap((l) => {
+      convId ??= agyConversationIdOf(l);
+      return mapper.map(l);
+    });
+    expect(convId).toBe('3653779a-41f9-4c14-ad74-924cfef25116');
+    expect(events.filter((e) => e.type === 'message.delta')).toHaveLength(2);
+    const completed = events.find((e) => e.type === 'message.completed');
+    expect(completed?.type === 'message.completed' && completed.text).toContain('Fichier créé');
+    expect(events.filter((e) => e.type === 'tool.call')[0]).toMatchObject({
+      type: 'tool.call',
+      name: 'write_file',
+    });
+    expect(events.filter((e) => e.type === 'tool.result')[0]).toMatchObject({
+      type: 'tool.result',
+      output: 'ok',
+      isError: false,
+    });
+    const done = events.find((e) => e.type === 'turn.completed');
+    expect(done).toMatchObject({
+      type: 'turn.completed',
+      reason: 'completed',
+      durationMs: 2400,
+      usage: { inputTokens: 13291, outputTokens: 123, cacheReadTokens: 13726 },
+    });
+
+    const errEvents = mapper.map({
+      event: 'result',
+      result: { status: 'ERROR', error: 'leak SECRET_AGY_XYZ', duration_seconds: 0.1 },
+    });
+    expect(JSON.stringify(errEvents)).not.toContain('SECRET_AGY_XYZ');
+    expect(errEvents.some((e) => e.type === 'turn.completed' && e.reason === 'error')).toBe(true);
+  });
+});
+
+describe('capacités, persistance SQLite et FakeAdapter multi-fournisseurs', () => {
+  it('persiste provider dans SQLite, rejoue Codex/Agy et applique switchModelMidSession', async () => {
+    const storage = openStorage(':memory:');
+    const repo = new Repo(storage.db);
+    const fakeClaude = new FakeAdapter({
+      engine: 'claude',
+      capabilities: CLAUDE_CAPABILITIES,
+      fixture: fixturePath('fake-chat.jsonl'),
+    });
+    const fakeCodex = new FakeAdapter({
+      engine: 'codex',
+      capabilities: CODEX_CAPABILITIES,
+      format: 'codex',
+      fixture: fixturePath('codex-stream.jsonl'),
+    });
+    const fakeAgy = new FakeAdapter({
+      engine: 'agy',
+      capabilities: AGY_CAPABILITIES,
+      format: 'agy',
+      fixture: fixturePath('agy-stream.jsonl'),
+    });
+
+    const mgr = new SessionManager(repo, {
+      claude: fakeClaude,
+      codex: fakeCodex,
+      agy: fakeAgy,
+    });
+
+    const sCodex = mgr.create({
+      kind: 'chat',
+      provider: 'codex',
+      engine: 'codex',
+      model: 'gpt-5.4',
+      permissionMode: 'default',
+    });
+    expect(sCodex.provider).toBe('codex');
+    expect(repo.getSession(sCodex.id)?.provider).toBe('codex');
+
+    const sAgy = mgr.create({
+      kind: 'chat',
+      provider: 'agy',
+      engine: 'agy',
+      model: 'gemini-3.8-flash-low',
+      permissionMode: 'default',
+    });
+    expect(sAgy.provider).toBe('agy');
+
+    // Envoie un tour sur Codex et Agy via FakeAdapter
+    const codexDone = new Promise<void>((resolve) => {
+      const off = mgr.subscribe((e) => {
+        if (e.sessionId === sCodex.id && e.type === 'turn.completed') {
+          off();
+          resolve();
+        }
+      });
+    });
+    mgr.send(sCodex.id, 'test codex');
+    await codexDone;
+
+    // Codex autorise le changement de modèle entre deux tours
+    await expect(mgr.setModel(sCodex.id, 'gpt-5.4-mini')).resolves.toBeUndefined();
+
+    // Agy démarre et refuse le changement de modèle en cours de session (capacité déclarée false)
+    const agyDone = new Promise<void>((resolve) => {
+      const off = mgr.subscribe((e) => {
+        if (e.sessionId === sAgy.id && e.type === 'turn.completed') {
+          off();
+          resolve();
+        }
+      });
+    });
+    mgr.send(sAgy.id, 'test agy');
+    await agyDone;
+
+    await expect(mgr.setModel(sAgy.id, 'gemini-4-neon-high')).rejects.toBeInstanceOf(ProtocolError);
+
+    await mgr.close(sCodex.id);
+    await mgr.close(sAgy.id);
+    storage.close();
+  });
+});
+
+describe('injection MCP par adaptateur et nettoyage des secrets temporaires', () => {
+  it('Codex : aucun secret dans argv, secrets uniquement dans extraEnv, dossier supprimé au cleanup', () => {
+    const secret = 'TOP_SECRET_CODEX_VALUE_999';
+    const prep = prepareCodexMcp({
+      demo: { type: 'stdio', command: '/usr/bin/node', args: ['srv.js'], env: { API_TOKEN: secret } },
+      remote: { type: 'http', url: 'https://example.test/mcp', headers: { Authorization: `Bearer ${secret}` } },
+    });
+    expect(existsSync(prep.dir)).toBe(true);
+    expect(prep.configArgs.join(' ')).not.toContain(secret);
+    expect(Object.values(prep.extraEnv).join(' ')).toContain(secret);
+    prep.cleanup();
+    expect(existsSync(prep.dir)).toBe(false);
+  });
+
+  it('Antigravity : génère mcp_config.json + permissions.allow en 0700/0600 et nettoie tout au cleanup', () => {
+    const secret = 'TOP_SECRET_AGY_VALUE_888';
+    const prep = prepareAgyMcp({
+      lumio_test: { type: 'stdio', command: '/usr/bin/node', args: ['srv.js'], env: { MY_KEY: secret } },
+    });
+    expect(existsSync(prep.mcpConfigPath)).toBe(true);
+    expect(existsSync(prep.settingsPath)).toBe(true);
+    if (process.platform !== 'win32') {
+      expect(statSync(prep.dir).mode & 0o777).toBe(0o700);
+      expect(statSync(prep.mcpConfigPath).mode & 0o777).toBe(0o600);
+    }
+    const settingsJson = JSON.parse(readFileSync(prep.settingsPath, 'utf8')) as {
+      permissions: { allow: string[] };
+    };
+    expect(settingsJson.permissions.allow).toContain('mcp(lumio_test/*)');
+    prep.cleanup();
+    expect(existsSync(prep.dir)).toBe(false);
+    expect(existsSync(prep.mcpConfigPath)).toBe(false);
+  });
+});
+
+describe('vérification d’état des CLI (sans lire de jeton)', () => {
+  it('parse la sortie de agy models', () => {
+    const out = 'Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n';
+    expect(parseAgyModels(out)).toEqual([
+      { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
+      { id: 'gemini-3.8-flash-low', label: 'Gemini 3.8 Flash (Low)' },
+    ]);
+  });
+
+  it('détecte connecté / non connecté / introuvable pour Codex et Agy', async () => {
+    const okCodex = await checkCodex({
+      runner: async (_bin, args) =>
+        args[0] === '--version'
+          ? { stdout: 'codex-cli 0.171.0\n', code: 0 }
+          : { stdout: 'Logged in using ChatGPT\n', code: 0 },
+    });
+    expect(okCodex.state).toBe('ok');
+    expect(okCodex.version).toBe('0.171.0');
+
+    const missingAgy = await checkAgy({
+      runner: async () => ({ stdout: '', code: null, error: 'ENOENT' }),
+    });
+    expect(missingAgy.state).toBe('not_found');
+
+    const all = await checkAllProviders({
+      claudeCheck: async () => ({ state: 'ok', version: '2.1.329' }),
+      runner: async (bin, args) => {
+        if (bin.includes('codex')) {
+          return args[0] === '--version'
+            ? { stdout: 'codex-cli 0.171.0\n', code: 0 }
+            : { stdout: 'Not logged in\n', code: 1 };
+        }
+        return args[0] === '--version'
+          ? { stdout: '1.5.15\n', code: 0 }
+          : { stdout: 'gemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n', code: 0 };
+      },
+    });
+    expect(all.map((p) => [p.provider, p.state])).toEqual([
+      ['claude', 'ok'],
+      ['codex', 'not_logged_in'],
+      ['agy', 'ok'],
+    ]);
+  });
+});
+
+// Tests réels (désactivés par défaut ; activés par LUMIO_E2E_CODEX=1 / LUMIO_E2E_AGY=1)
+describe.skipIf(process.env['LUMIO_E2E_CODEX'] !== '1')('Codex réel (LUMIO_E2E_CODEX=1)', () => {
+  it('effectue un tour réel via CodexAdapter', async () => {
+    const dir = join(tmpdir(), `lumio-real-codex-${Date.now()}`);
+    mkdirSync(dir, { recursive: true });
+    tempDirs.push(dir);
+    const adapter = new CodexAdapter();
+    const events: unknown[] = [];
+    let resolveDone!: () => void;
+    const done = new Promise<void>((r) => (resolveDone = r));
+    const sess = adapter.start(
+      { cwd: dir, permissionMode: 'plan', restrictTools: true },
+      {
+        emit: (e) => {
+          events.push(e);
+          if (e.type === 'turn.completed') resolveDone();
+        },
+        setEngineSessionId: () => undefined,
+        crash: () => resolveDone(),
+      },
+    );
+    sess.send('Reply with exactly one word: pong');
+    await done;
+    await sess.close();
+    expect(JSON.stringify(events).toLowerCase()).toContain('pong');
+  }, 60_000);
+});
+
+describe.skipIf(process.env['LUMIO_E2E_AGY'] !== '1')('Antigravity réel (LUMIO_E2E_AGY=1)', () => {
+  it('effectue un tour réel via AgyAdapter', async () => {
+    const dir = join(tmpdir(), `lumio-real-agy-${Date.now()}`);
+    mkdirSync(dir, { recursive: true });
+    tempDirs.push(dir);
+    const adapter = new AgyAdapter();
+    const events: unknown[] = [];
+    let resolveDone!: () => void;
+    const done = new Promise<void>((r) => (resolveDone = r));
+    const sess = adapter.start(
+      { cwd: dir, permissionMode: 'plan', model: 'gemini-3.8-flash-low', restrictTools: true },
+      {
+        emit: (e) => {
+          events.push(e);
+          if (e.type === 'turn.completed') resolveDone();
+        },
+        setEngineSessionId: () => undefined,
+        crash: () => resolveDone(),
+      },
+    );
+    sess.send('Reply with exactly one word: pong');
+    await done;
+    await sess.close();
+    expect(JSON.stringify(events).toLowerCase()).toContain('pong');
+  }, 60_000);
+});

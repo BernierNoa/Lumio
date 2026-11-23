@@ -80,7 +80,7 @@ export async function checkCodex(opts: ProviderCheckOptions = {}): Promise<Provi
   if (status.error === 'ENOENT') {
     return { ...base, state: 'not_found', ...(v ? { version: v } : {}) };
   }
-  if (/logged in/i.test(status.stdout)) {
+  if (status.code === 0 && /\blogged in\b/i.test(status.stdout) && !/not logged in/i.test(status.stdout)) {
     return { ...base, state: 'ok', ...(v ? { version: v } : {}) };
   }
   if (status.code !== 0 && /not logged in|login/i.test(status.stdout + (status.error ?? ''))) {

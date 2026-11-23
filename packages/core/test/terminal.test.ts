@@ -7,6 +7,7 @@ import {
   TerminalManager,
   defaultShell,
   loadNodePty,
+  bundledClaudeDir,
   terminalEnv,
   type PtyFactory,
   type PtyProcess,
@@ -154,6 +155,21 @@ describe('TerminalManager (fabrique factice)', () => {
     expect(env['LUMIO_CORE_TOKEN']).toBeUndefined();
     expect(env['PATH']).toBe('/bin');
     expect(env['TERM']).toBe('xterm-256color');
+  });
+
+  it('place le dossier de Claude Code en tête du PATH (clé `Path` de Windows respectée)', () => {
+    const d = path.delimiter;
+    expect(terminalEnv({ PATH: '/bin' }, '/opt/claude')['PATH']).toBe(`/opt/claude${d}/bin`);
+    const win = terminalEnv({ Path: 'C:\\Windows' }, 'C:\\Lumio');
+    expect(win['Path']).toBe(`C:\\Lumio${d}C:\\Windows`);
+    expect(win['PATH']).toBeUndefined();
+    expect(terminalEnv({}, '/opt/claude')['PATH']).toBe('/opt/claude');
+    expect(terminalEnv({ PATH: '/bin' })['PATH']).toBe('/bin');
+  });
+
+  it('bundledClaudeDir : dossier du binaire embarqué, rien pour un simple `claude`', () => {
+    expect(bundledClaudeDir('claude')).toBeUndefined();
+    expect(bundledClaudeDir(process.execPath)).toBe(path.dirname(process.execPath));
   });
 });
 

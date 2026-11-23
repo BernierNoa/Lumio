@@ -93,8 +93,12 @@ function Welcome({ view }: { view: Exclude<ReturnType<typeof welcomeView>, { kin
         {check.state === 'not_logged_in' && (
           <ol className="mt-5 space-y-4 text-sm" data-testid="welcome-steps">
             <li>
-              <span className="font-medium">1. Ouvre un terminal</span>
-              <span className="text-fg-2"> — le tien, ou celui de Lumio ci-dessous.</span>
+              <span className="font-medium">1. Ouvre le terminal de Lumio</span>
+              <span className="text-fg-2">
+                {' '}
+                — bouton ci-dessous : la commande <code className="font-mono">claude</code> y est déjà
+                disponible (Lumio embarque Claude Code, inutile de l’installer à part).
+              </span>
             </li>
             <li>
               <span className="font-medium">2. Lance la connexion</span>

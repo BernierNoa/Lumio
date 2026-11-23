@@ -1,6 +1,8 @@
 import { ProtocolError, type TerminalInfo } from '@lumio/protocol';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { findClaudeBinary } from './claude-check';
 
 /** Taille max de l'historique conservé par terminal (rejoué après un rechargement de l'UI). */
 export const HISTORY_LIMIT = 256 * 1024;
@@ -36,12 +38,29 @@ export function defaultShell(
   return { file: shell && existsSync(shell) ? shell : '/bin/bash', args: [] };
 }
 
-/** Environnement du terminal : celui de l'utilisateur, sans les secrets du cœur (`LUMIO_*`). */
-export function terminalEnv(source: NodeJS.ProcessEnv = process.env): Record<string, string> {
+/** Dossier du binaire officiel de Claude Code livré avec Lumio (`undefined` si on retombe sur le `claude` du PATH). */
+export function bundledClaudeDir(binary: string = findClaudeBinary()): string | undefined {
+  return path.isAbsolute(binary) && existsSync(binary) ? path.dirname(binary) : undefined;
+}
+
+/**
+ * Environnement du terminal : celui de l'utilisateur, sans les secrets du cœur (`LUMIO_*`).
+ * `prependToPath` : dossier ajouté en tête du PATH, pour que `claude` fonctionne dans le terminal de Lumio même si
+ * Claude Code n'est pas installé séparément (Lumio embarque le binaire officiel ; l'accueil dit de lancer `claude login`).
+ */
+export function terminalEnv(
+  source: NodeJS.ProcessEnv = process.env,
+  prependToPath?: string,
+): Record<string, string> {
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(source)) {
     if (v === undefined || k.startsWith('LUMIO_')) continue;
     env[k] = v;
+  }
+  if (prependToPath) {
+    // Windows : la variable s'appelle `Path` ; on ne crée jamais un second `PATH` à côté.
+    const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+    env[key] = env[key] ? `${prependToPath}${path.delimiter}${env[key]}` : prependToPath;
   }
   env['TERM'] = 'xterm-256color';
   env['COLORTERM'] = 'truecolor';
@@ -110,7 +129,7 @@ export class TerminalManager {
     const { file, args } = this.shell();
     let pty: PtyProcess;
     try {
-      pty = this.factory({ file, args, cwd, cols, rows, env: terminalEnv() });
+      pty = this.factory({ file, args, cwd, cols, rows, env: terminalEnv(undefined, bundledClaudeDir()) });
     } catch (e) {
       if (e instanceof ProtocolError) throw e;
       throw new ProtocolError(

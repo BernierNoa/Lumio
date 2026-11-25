@@ -25,6 +25,7 @@ import { FakeAdapter } from './adapters/fake';
 import { DEFAULT_MODELS_BY_PROVIDER } from '@lumio/protocol';
 import { CORE_SHUTDOWN } from '@lumio/protocol';
 import { MemorySecretStore, RemoteSecretStore, type ParentPortLike } from './secrets';
+import { RemoteBrowser } from './browser/remote-browser';
 import { startCore } from './server';
 
 // Diagnostic de l'application empaquetée : `--self-test` (voir apps/desktop/src/main/self-test.ts).
@@ -90,8 +91,7 @@ const fixturesBase =
   fileURLToPath(new URL('../test/fixtures', import.meta.url));
 const fake = isFake
   ? new FakeAdapter({
-      fixture:
-        process.env['LUMIO_FAKE_FIXTURE'] ?? join(fixturesBase, 'fake-chat.jsonl'),
+      fixture: process.env['LUMIO_FAKE_FIXTURE'] ?? join(fixturesBase, 'fake-chat.jsonl'),
       delayMs: fakeDelay,
       routes: fakeRoutes(),
     })
@@ -134,13 +134,16 @@ const core = await startCore({
       }
     : {}),
   secretStore: parentPort ? new RemoteSecretStore(parentPort) : new MemorySecretStore(),
+  // Navigateur intégré : seulement sous Electron (vue native du processus principal).
+  ...(parentPort ? { browser: new RemoteBrowser(parentPort) } : {}),
   ...(process.env['LUMIO_CLAUDE_HOME'] ? { homeDir: process.env['LUMIO_CLAUDE_HOME'] } : {}),
   token,
   dataDir,
   ...(isFake
     ? {
         providersCheck: () => {
-          const claudeOk = !claudeStateFile || readFileSync(claudeStateFile, 'utf8').trim() === 'ok';
+          const claudeOk =
+            !claudeStateFile || readFileSync(claudeStateFile, 'utf8').trim() === 'ok';
           return Promise.resolve([
             {
               provider: 'claude' as const,

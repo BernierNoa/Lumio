@@ -1,11 +1,12 @@
 import { SidebarItem, Tooltip } from '@lumio/ui';
 import type { KeyboardEvent } from 'react';
 import { navigate, type Route } from '../router';
-import { IconChat, IconCode, IconFlow, IconPlug, IconSettings } from './icons';
+import { IconChat, IconCode, IconFlow, IconGlobe, IconPlug, IconSettings } from './icons';
 
 const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> = [
   { id: 'chat', label: 'Chat', icon: <IconChat /> },
   { id: 'code', label: 'Code', icon: <IconCode /> },
+  { id: 'browser', label: 'Navigateur', icon: <IconGlobe /> },
   { id: 'mcp', label: 'MCP', icon: <IconPlug /> },
   { id: 'settings', label: 'Réglages', icon: <IconSettings /> },
 ];

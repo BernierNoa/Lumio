@@ -15,6 +15,7 @@ const SECTIONS = [
   { id: 'providers', label: 'Fournisseurs' },
   { id: 'model', label: 'Modèle et permissions' },
   { id: 'claude', label: 'Claude Code' },
+  { id: 'browser', label: 'Navigateur' },
   { id: 'shortcuts', label: 'Raccourcis' },
 ] as const;
 type SectionId = (typeof SECTIONS)[number]['id'];
@@ -65,8 +66,9 @@ function Toggle({
 
 /** Réglages : général, modèle et permissions par défaut, Claude Code (hérité, connecteurs), raccourcis. */
 export function SettingsView() {
-  const { app } = useRuntime();
+  const { app, browser } = useRuntime();
   const [section, setSection] = useState<SectionId>('general');
+  const [clearStep, setClearStep] = useState<'idle' | 'confirm' | 'done' | 'error'>('idle');
   const settings = useChat((s) => s.settings);
   const link = useChat((s) => s.link);
   const claude = useChat((s) => s.claude);
@@ -261,14 +263,18 @@ export function SettingsView() {
                       aria-label="Modèle par défaut Chat"
                       data-testid="default-chat-model"
                       value={settings.defaultChatModel}
-                      onChange={(e) => void app.updateSettings({ defaultChatModel: e.target.value })}
+                      onChange={(e) =>
+                        void app.updateSettings({ defaultChatModel: e.target.value })
+                      }
                       className={selectCls}
                     >
-                      {modelsForProvider(settings.defaultChatProvider, providers, settings).map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.label}
-                        </option>
-                      ))}
+                      {modelsForProvider(settings.defaultChatProvider, providers, settings).map(
+                        (m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ),
+                      )}
                     </select>
                   </div>
                 </Row>
@@ -302,14 +308,18 @@ export function SettingsView() {
                       aria-label="Modèle par défaut Code"
                       data-testid="default-code-model"
                       value={settings.defaultCodeModel}
-                      onChange={(e) => void app.updateSettings({ defaultCodeModel: e.target.value })}
+                      onChange={(e) =>
+                        void app.updateSettings({ defaultCodeModel: e.target.value })
+                      }
                       className={selectCls}
                     >
-                      {modelsForProvider(settings.defaultCodeProvider, providers, settings).map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.label}
-                        </option>
-                      ))}
+                      {modelsForProvider(settings.defaultCodeProvider, providers, settings).map(
+                        (m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.label}
+                          </option>
+                        ),
+                      )}
                     </select>
                   </div>
                 </Row>
@@ -331,7 +341,11 @@ export function SettingsView() {
                             ? 'Erreur de vérification'
                             : 'Vérification…';
                   const tone =
-                    st?.state === 'ok' ? 'text-ok' : st?.state === 'not_found' ? 'text-fg-2' : 'text-warn';
+                    st?.state === 'ok'
+                      ? 'text-ok'
+                      : st?.state === 'not_found'
+                        ? 'text-fg-2'
+                        : 'text-warn';
                   return (
                     <div
                       key={pr}
@@ -341,7 +355,10 @@ export function SettingsView() {
                       <div className="flex items-start justify-between gap-4">
                         <div>
                           <div className="flex items-center gap-2 text-sm font-medium">
-                            <span aria-hidden className={`size-2.5 rounded-full ${info.dotClass}`} />
+                            <span
+                              aria-hidden
+                              className={`size-2.5 rounded-full ${info.dotClass}`}
+                            />
                             {info.name} ({info.vendor})
                             <span className={`ml-2 text-xs font-normal ${tone}`}>{stateText}</span>
                           </div>
@@ -475,6 +492,50 @@ export function SettingsView() {
                 l’onglet Code, via la roue dentée du projet. Elles s’appliquent aux prochaines
                 sessions démarrées.
               </p>
+            </>
+          )}
+
+          {section === 'browser' && (
+            <>
+              <h1 className="text-lg font-semibold">Navigateur</h1>
+              <div className="mt-4 rounded-xl border border-line px-5">
+                <Row
+                  title="Proposer le navigateur à l’agent"
+                  hint="Les sessions de code reçoivent les outils du navigateur intégré (ouvrir une page, lire, cliquer, taper, capture, console), soumis au mode de permission de la session. L’agent agit avec les connexions de ce navigateur : ne t’y connecte qu’à des sites que tu acceptes de lui confier. S’applique aux prochaines sessions."
+                >
+                  <Toggle
+                    label="Proposer le navigateur à l’agent"
+                    testId="setting-browser-agent"
+                    checked={settings.browserForAgent}
+                    onChange={(v) => void app.updateSettings({ browserForAgent: v })}
+                  />
+                </Row>
+                <Row
+                  title="Effacer les données du navigateur"
+                  hint="Cookies, connexions, stockage et cache du navigateur intégré (profil séparé de Lumio et de ton navigateur habituel)."
+                >
+                  <Button
+                    variant={clearStep === 'confirm' ? 'danger' : 'ghost'}
+                    size="sm"
+                    data-testid="browser-clear"
+                    onClick={() => {
+                      if (clearStep !== 'confirm') return setClearStep('confirm');
+                      browser.clearData().then(
+                        () => setClearStep('done'),
+                        () => setClearStep('error'),
+                      );
+                    }}
+                  >
+                    {clearStep === 'confirm'
+                      ? 'Confirmer l’effacement'
+                      : clearStep === 'done'
+                        ? 'Données effacées'
+                        : clearStep === 'error'
+                          ? 'Échec : réessayer'
+                          : 'Effacer'}
+                  </Button>
+                </Row>
+              </div>
             </>
           )}
 

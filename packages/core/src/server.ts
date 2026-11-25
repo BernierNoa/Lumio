@@ -9,8 +9,9 @@ import {
   type Engine,
   type ProviderStatus,
   type ServerMessage,
+  type SessionInfo,
 } from '@lumio/protocol';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { homedir } from 'node:os';
@@ -21,11 +22,13 @@ import type { AgentAdapter } from './adapter';
 import { AgyAdapter } from './adapters/agy';
 import { ClaudeAdapter } from './adapters/claude';
 import { CodexAdapter } from './adapters/codex';
+import { BROWSER_MCP_NAME, BROWSER_MCP_PATH, createBrowserMcpHandler } from './browser/mcp-server';
+import { NoBrowser, type BrowserBackend, type BrowserCall } from './browser/remote-browser';
 import { createLogger, type Logger } from './logger';
 import { MemorySecretStore, type SecretStore } from './secrets';
 import { suggestCommitMessage } from './commit-message';
 import { ProjectGit } from './git';
-import { McpRegistry } from './mcp/registry';
+import { McpRegistry, type McpLaunch } from './mcp/registry';
 import { checkClaude } from './claude-check';
 import { checkAllProviders, listProviderModels } from './providers-check';
 import { SettingsService } from './settings';
@@ -62,6 +65,8 @@ export interface CoreOptions {
   claudeCheck?: () => Promise<ClaudeCheck>;
   /** Contrôle multi-fournisseurs injectable (tests et e2e sans binaires réels). */
   providersCheck?: () => Promise<ProviderStatus[]>;
+  /** Navigateur intégré (processus principal d'Electron) ; absent : core seul, pas de navigateur. */
+  browser?: BrowserBackend;
 }
 
 export interface CoreHandle {
@@ -98,7 +103,10 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   }
   if (options.token.length < 16) throw new Error('Jeton trop court (16 caractères minimum)');
 
-  const logger = options.logger ?? createLogger({ secrets: [options.token] });
+  // Jeton du MCP navigateur : distinct de celui de l'interface, jamais journalisé ni affiché.
+  const browserToken = randomBytes(32).toString('hex');
+  const browser = options.browser ?? new NoBrowser();
+  const logger = options.logger ?? createLogger({ secrets: [options.token, browserToken] });
   const secretStore = options.secretStore ?? new MemorySecretStore();
   const storage = openStorage(options.dataDir);
   const repo = new Repo(storage.db);
@@ -111,14 +119,45 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const ref: { mcp?: McpRegistry } = {};
   const manager = new SessionManager(
     repo,
-    options.adapters ?? { claude: new ClaudeAdapter(), codex: new CodexAdapter(), agy: new AgyAdapter() },
+    options.adapters ?? {
+      claude: new ClaudeAdapter(),
+      codex: new CodexAdapter(),
+      agy: new AgyAdapter(),
+    },
     logger,
     {
       ...(chatsDir ? { chatsDir } : {}),
-      mcp: { resolveSession: (session) => ref.mcp!.resolveSession(session) },
+      mcp: { resolveSession: (session) => withBrowser(session, ref.mcp!.resolveSession(session)) },
       claude: (projectId) => settings.effective(projectId ? repo.getProject(projectId) : undefined),
     },
   );
+
+  // Adresse du MCP navigateur, connue une fois le port ouvert.
+  const bound: { url?: string } = {};
+  /**
+   * Ajoute le navigateur intégré (MCP `lumio_browser`, HTTP local + jeton) aux serveurs d'une session de code, si
+   * le navigateur existe (Electron) et que le réglage « Navigateur pour l'agent » est actif. Un serveur du registre
+   * portant le même nom garde la priorité.
+   */
+  async function withBrowser(session: SessionInfo, base: Promise<McpLaunch>): Promise<McpLaunch> {
+    const launch = await base;
+    if (
+      session.kind !== 'code' ||
+      !browser.available ||
+      !bound.url ||
+      !settings.get().browserForAgent
+    )
+      return launch;
+    if (launch.servers[BROWSER_MCP_NAME]) return launch;
+    launch.servers[BROWSER_MCP_NAME] = {
+      type: 'http',
+      url: bound.url,
+      headers: { Authorization: `Bearer ${browserToken}` },
+    };
+    launch.statuses.push({ name: BROWSER_MCP_NAME, status: 'pending' });
+    launch.secretValues.push(browserToken);
+    return launch;
+  }
 
   const projects = new ProjectService(repo, manager, settings);
   const mcp = new McpRegistry(repo, secretStore, projects, logger, {
@@ -126,10 +165,16 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     ...(options.mcpTestTimeoutMs ? { testTimeoutMs: options.mcpTestTimeoutMs } : {}),
   });
   ref.mcp = mcp;
-  const adapters = options.adapters ?? { claude: new ClaudeAdapter(), codex: new CodexAdapter(), agy: new AgyAdapter() };
+  const adapters = options.adapters ?? {
+    claude: new ClaudeAdapter(),
+    codex: new CodexAdapter(),
+    agy: new AgyAdapter(),
+  };
   const gitOf = (projectId: string) => new ProjectGit(projects.pathOf(projectId));
 
-  const http = createServer((_req, res) => {
+  const browserMcp = createBrowserMcpHandler({ backend: browser, token: browserToken, logger });
+  const http = createServer((req, res) => {
+    if (browserMcp(req, res)) return;
     res.writeHead(426, { 'content-type': 'text/plain' });
     res.end('WebSocket requis');
   });
@@ -191,6 +236,9 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           ? { type: 'mcp.updated', server: change.server }
           : { type: 'mcp.removed', serverId: change.serverId },
       );
+  });
+  const unsubscribeBrowser = browser.subscribe((state) => {
+    for (const ws of wss.clients) send(ws, { type: 'browser.state', state });
   });
   const unsubscribeEvents = manager.subscribe((event: AgentEvent) => {
     for (const ws of wss.clients) send(ws, { type: 'event', event });
@@ -420,6 +468,29 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           command: m.type,
           data: { terminals: terminals.list(m.projectId) },
         };
+      case 'browser.state':
+        return { type: 'reply', id: m.id, command: m.type, data: { state: browser.state() } };
+      case 'browser.navigate':
+      case 'browser.back':
+      case 'browser.forward':
+      case 'browser.reload':
+      case 'browser.stop': {
+        const op = m.type.slice('browser.'.length) as
+          'navigate' | 'back' | 'forward' | 'reload' | 'stop';
+        const call = (
+          op === 'navigate' ? { op, url: (m as { url: string }).url } : { op }
+        ) as BrowserCall;
+        const r = await browser.call(call, 'user');
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { state: r.state ?? browser.state() },
+        } as ServerMessage;
+      }
+      case 'browser.clearData':
+        await browser.call({ op: 'clearData' }, 'user');
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
       case 'settings.get':
         return { type: 'reply', id: m.id, command: m.type, data: { settings: settings.get() } };
       case 'settings.update':
@@ -533,6 +604,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   });
   const port = (http.address() as AddressInfo).port;
   const shownHost = host === '::1' ? '[::1]' : host;
+  bound.url = `http://${shownHost}:${port}${BROWSER_MCP_PATH}`;
   logger.info('core démarré', { host, port });
 
   return {
@@ -542,6 +614,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     manager,
     secretStore,
     async close() {
+      unsubscribeBrowser();
       unsubscribeEvents();
       unsubscribeSessions();
       unsubscribeProjects();

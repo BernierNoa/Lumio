@@ -5,7 +5,7 @@ Le plan de référence est dans PLAN.md : suivre la phase en cours, ne pas antic
 
 ## Règles
 
-- Le renderer ne communique avec @lumio/core que par WebSocket ; pas d'IPC métier.
+- Le renderer ne communique avec @lumio/core que par WebSocket ; pas d'IPC métier. Exception documentée : la mise en page de la vue native du navigateur intégré (`lumio:browser-bounds`, `lumio:browser-open-external`) ; ses actions passent par le core.
 - @lumio/core ne doit importer aucun module Electron.
 - Tout message WS et tout événement d'agent est défini et validé dans @lumio/protocol (zod).
 - Jamais de jeton OAuth Claude/Google lu ou réutilisé par notre code ; on passe par le SDK/CLI officiel.

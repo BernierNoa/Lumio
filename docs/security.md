@@ -18,3 +18,10 @@
 - Exécuter une commande Git destructive (reset, clean, checkout de fichier, push, force).
 - Laisser l'agent piloter le terminal intégré, ni choisir lui-même un dossier hors projet.
 - Se mettre à jour toute seule ni envoyer de télémétrie.
+
+## Navigateur intégré
+
+Profil isolé `persist:lumio-browser`, pages sans Node (`sandbox`, `contextIsolation`), seulement `http(s)`, permissions
+des sites et téléchargements refusés. L'agent y accède par un MCP local (127.0.0.1, jeton Bearer distinct, masqué) ;
+ses outils suivent le mode de permission de la session. Détails et limites (connexions du profil, injection de prompt) :
+[browser.md](browser.md).

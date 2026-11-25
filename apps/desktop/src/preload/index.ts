@@ -22,6 +22,14 @@ contextBridge.exposeInMainWorld('lumio', {
       ipcRenderer.removeListener('lumio:notification-click', handler);
     };
   },
+  /** Navigateur intégré : mise en page de la vue native seulement (ses actions passent par le core). */
+  browser: {
+    /** Zone d'affichage en pixels de la fenêtre, ou `null` pour masquer la vue. */
+    setBounds: (rect: { x: number; y: number; width: number; height: number } | null): void =>
+      ipcRenderer.send('lumio:browser-bounds', rect),
+    /** Ouvre la page courante dans le navigateur du système. */
+    openExternal: (): void => ipcRenderer.send('lumio:browser-open-external'),
+  },
   core: {
     connection: (): Promise<{ connection: CoreConnection; status: CoreStatus }> =>
       ipcRenderer.invoke('lumio:core-connection'),

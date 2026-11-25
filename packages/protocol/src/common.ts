@@ -304,6 +304,8 @@ export const AppSettings = z.object({
   enabledProviders: EnabledProviders,
   /** Listes de modèles configurables par fournisseur (utilisées quand la liste est statique). */
   customModels: CustomModelsByProvider,
+  /** Navigateur intégré proposé à l'agent (MCP `lumio_browser`) dans les sessions de code. */
+  browserForAgent: z.boolean(),
 });
 export type AppSettings = z.infer<typeof AppSettings>;
 
@@ -322,6 +324,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     codex: DEFAULT_MODELS_BY_PROVIDER.codex.map((m) => m.id),
     agy: DEFAULT_MODELS_BY_PROVIDER.agy.map((m) => m.id),
   },
+  browserForAgent: true,
 };
 
 /** Constaté en lançant le binaire officiel de Claude Code ; Lumio ne lit ni ne garde aucun identifiant. */

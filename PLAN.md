@@ -186,6 +186,10 @@ Notes Phase 7 : sessions MCP hermétiques (`strictMcpConfig` par défaut ; régl
 
 ### Phase 8 — Choix du fournisseur et du modèle — ✅ fait (spikes, adaptateurs Codex & Antigravity, capacités, registre MCP par adaptateur, UI Chat/Code/Accueil/Réglages, tests unitaires + E2E + tours réels validés sous Linux le 2026-11-23 ; à valider sous Windows : `codex` et `agy` natifs)
 
+### Phase 9 — Navigateur intégré, Aperçu et pilotage par l'agent — ✅ fait (Linux : tests unitaires, e2e Electron, tour réel Claude le 2026-11-25 ; à valider sous Windows et avec Codex / Antigravity réels)
+
+Une `WebContentsView` unique (processus principal, profil `persist:lumio-browser`) partagée par l'onglet **Navigateur** et l'**Aperçu** du panneau Code ; commandes `browser.*` relayées par le core (pont `parentPort`), état `browser.state` ; MCP intégré `lumio_browser` (Streamable HTTP sur le serveur du core, jeton distinct) injecté dans les sessions de code des 3 fournisseurs, soumis au mode de permission ; réglage « Proposer le navigateur à l'agent » + effacement des données. Seule IPC ajoutée : mise en page de la vue. Doc : `docs/browser.md`.
+
 ## 8. Définition du MVP terminé
 
 - [~] L'installateur Windows s'installe et l'app démarre sans terminal ouvert (construit + smoke Linux ; à valider sous Windows).

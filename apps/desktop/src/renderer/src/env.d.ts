@@ -16,6 +16,10 @@ declare global {
       platform: NodeJS.Platform;
       electron: string;
       pickFolder(): Promise<string | null>;
+      browser: {
+        setBounds(rect: { x: number; y: number; width: number; height: number } | null): void;
+        openExternal(): void;
+      };
       appInfo(): Promise<AppInfo>;
       openDataDir(): Promise<string | null>;
       notify(title: string, body: string, sessionId: string): void;

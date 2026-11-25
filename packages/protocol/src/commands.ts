@@ -12,6 +12,7 @@ import {
   Provider,
   SessionKind,
 } from './common';
+import { BrowserUrl } from './browser';
 
 /** Une commande = `{ id, type, ...params }` ; `id` sert à corréler la réponse. */
 function cmd<T extends string, S extends z.ZodRawShape>(type: T, shape: S) {
@@ -178,6 +179,15 @@ export const clientCommands = [
   }),
   cmd('terminal.close', { terminalId: Id }),
   cmd('terminal.list', projectRef),
+  /** Navigateur intégré (Phase 9) : exécuté par le processus principal, relayé par le core. */
+  cmd('browser.state', {}),
+  cmd('browser.navigate', { url: BrowserUrl }),
+  cmd('browser.back', {}),
+  cmd('browser.forward', {}),
+  cmd('browser.reload', {}),
+  cmd('browser.stop', {}),
+  /** Efface cookies, stockage et cache du profil du navigateur intégré. */
+  cmd('browser.clearData', {}),
   cmd('settings.get', {}),
   cmd('settings.update', { patch: AppSettingsPatch }),
   /** Vérifie que Claude Code est utilisable et connecté (booléen constaté, aucun identifiant lu). */

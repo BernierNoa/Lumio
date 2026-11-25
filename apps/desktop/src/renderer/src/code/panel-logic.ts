@@ -93,7 +93,8 @@ export function loadPanelPrefs(): Partial<PanelState> {
     const out: Partial<PanelState> = {};
     if (typeof raw['open'] === 'boolean') out.open = raw['open'];
     if (typeof raw['height'] === 'number') out.height = raw['height'];
-    if (raw['tab'] === 'diff' || raw['tab'] === 'terminal') out.tab = raw['tab'];
+    if (raw['tab'] === 'diff' || raw['tab'] === 'terminal' || raw['tab'] === 'preview')
+      out.tab = raw['tab'];
     if (raw['viewMode'] === 'unified' || raw['viewMode'] === 'split')
       out.viewMode = raw['viewMode'];
     return out;

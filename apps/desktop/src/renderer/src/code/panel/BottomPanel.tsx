@@ -1,16 +1,19 @@
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
+import { useStore } from 'zustand';
 import { useChat, useRuntime } from '../../chat/runtime';
 import { IconChevron } from '../../shell/icons';
 import { PANEL_MIN } from '../panel-logic';
 import { DiffPanel } from './DiffPanel';
 import { TerminalPanel } from './TerminalPanel';
+import { BrowserSurface } from '../../browser/BrowserSurface';
 
 const tabClass = (on: boolean) =>
   `h-7 rounded-md px-3 text-sm transition ${on ? 'bg-panel-3 text-accent' : 'text-fg-2 hover:text-fg'}`;
 
 /** Panneau du bas de l'onglet Code : Diff / Terminal / Aperçu (placeholder), redimensionnable, Ctrl+J pour le masquer. */
 export function BottomPanel({ projectId }: { projectId: string | null }) {
-  const { panel } = useRuntime();
+  const { panel, browser } = useRuntime();
+  const agentBrowsing = useStore(browser.store, (s) => s.agentActive);
   const { open, height, tab, viewMode } = useChat((s) => s.panel);
   const count = useChat((s) => (projectId ? s.git[projectId]?.status?.files.length : undefined));
   const loading = useChat((s) => (projectId ? Boolean(s.git[projectId]?.loading) : false));
@@ -122,12 +125,18 @@ export function BottomPanel({ projectId }: { projectId: string | null }) {
           <button
             type="button"
             role="tab"
-            aria-selected={false}
-            disabled
-            title="Bientôt"
-            className="h-7 cursor-not-allowed rounded-md px-3 text-sm text-fg-2 opacity-40"
+            aria-selected={tab === 'preview'}
+            data-testid="tab-preview"
+            className={tabClass(tab === 'preview')}
+            onClick={() => panel.show('preview')}
           >
             Aperçu
+            {agentBrowsing && tab !== 'preview' ? (
+              <span
+                aria-label="l’agent utilise le navigateur"
+                className="ml-1.5 inline-block size-1.5 rounded-full bg-accent align-middle"
+              />
+            ) : null}
           </button>
         </div>
         <div className="ml-auto flex items-center gap-2 text-xs">
@@ -175,7 +184,9 @@ export function BottomPanel({ projectId }: { projectId: string | null }) {
         </div>
       </div>
       <div className="min-h-0 flex-1 border-t border-line">
-        {!projectId ? (
+        {tab === 'preview' ? (
+          <BrowserSurface compact />
+        ) : !projectId ? (
           <p className="p-6 text-sm text-fg-2">
             Choisis une session d’un projet pour voir son diff et ouvrir un terminal.
           </p>

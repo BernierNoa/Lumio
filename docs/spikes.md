@@ -88,6 +88,13 @@ Sources principales :
 
 ---
 
+## 11. Navigateur intégré (`WebContentsView`, Electron 45) — ✅ Linux (2026-11-25)
+
+Vue masquée (`setVisible(false)`) ou hors champ : `capturePage` renvoie l'état **courant** de la page (vérifié en la
+modifiant pendant qu'elle est masquée) ; `sendInputEvent` (souris) et `insertText` agissent ; `executeJavaScriptInIsolatedWorld`
+fonctionne. Conséquence : l'agent pilote la vue même quand l'utilisateur ne l'affiche pas (`backgroundThrottling: false`).
+Windows : à confirmer (couvert par les e2e de la CI).
+
 ## Verdict : **GO avec ajustements**
 Toutes les hypothèses techniques tiennent (auth, streaming, `canUseTool`, modes, interruption, `resume`, MCP, parallélisme). Réserves : Windows non vérifié, règles d'usage ambiguës, coût/latence liés au chargement des réglages utilisateur.
 

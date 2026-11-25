@@ -59,7 +59,7 @@ export const emptyGit = (): GitPanelState => ({
 export interface PanelState {
   open: boolean;
   height: number;
-  tab: 'diff' | 'terminal';
+  tab: 'diff' | 'terminal' | 'preview';
   viewMode: 'unified' | 'split';
 }
 

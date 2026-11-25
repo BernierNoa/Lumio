@@ -6,6 +6,7 @@ import { ChatRuntimeProvider, useRuntime } from './chat/runtime';
 import { ChatView } from './chat/ChatView';
 import { CodeView } from './code/CodeView';
 import { McpView } from './mcp/McpView';
+import { BrowserSurface } from './browser/BrowserSurface';
 import { GlobalShortcuts } from './shell/Overlays';
 import { SettingsView } from './app/SettingsView';
 import { ClaudeWatcher, WelcomeGate } from './app/WelcomeGate';
@@ -17,6 +18,7 @@ const DesignPage = import.meta.env.DEV ? lazy(() => import('./pages/Design')) : 
 const ACCENT: Record<Route, 'chat' | 'code'> = {
   chat: 'chat',
   code: 'code',
+  browser: 'code',
   mcp: 'code',
   settings: 'chat',
   design: 'chat',
@@ -57,6 +59,11 @@ export function App() {
           <ClaudeWatcher />
           {(route === 'chat' || route === 'code') && (
             <WelcomeGate>{route === 'chat' ? <ChatView /> : <CodeView />}</WelcomeGate>
+          )}
+          {route === 'browser' && (
+            <main className="flex min-w-0 flex-1 flex-col bg-bg" aria-label="Navigateur">
+              <BrowserSurface />
+            </main>
           )}
           {route === 'mcp' && <McpView />}
           {route === 'settings' && <SettingsView />}

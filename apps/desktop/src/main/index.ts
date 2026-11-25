@@ -1,4 +1,4 @@
-import { CoreStatus } from '@lumio/protocol';
+import { BrowserRequestSchema, CoreStatus } from '@lumio/protocol';
 import {
   app,
   BrowserWindow,
@@ -6,13 +6,23 @@ import {
   ipcMain,
   Notification,
   safeStorage,
+  session,
   shell,
   utilityProcess,
+  WebContentsView,
 } from 'electron';
 import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  attachBrowserBridge,
+  BrowserController,
+  BrowserError,
+  browserStateMessage,
+  type BrowserBridgeChild,
+  type BrowserWebContents,
+} from './browser';
 import { CoreSupervisor, findFreePort, type ChildLike } from './core-supervisor';
 import {
   attachSecretBridge,
@@ -41,6 +51,49 @@ let pickCount = 0;
 
 let logFile: RotatingLog | undefined;
 let coreToken = '';
+/** Processus du cœur courant (change après un redémarrage) : destinataire de l'état du navigateur. */
+let coreChild: BrowserBridgeChild | undefined;
+
+/**
+ * Navigateur intégré (Phase 9) : une vue native unique, profil isolé `persist:lumio-browser`, sans Node ni preload.
+ * Permissions (caméra, micro, géolocalisation, notifications…) et téléchargements refusés.
+ */
+const browser = new BrowserController({
+  createView: () => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (!win) throw new BrowserError('Fenêtre de Lumio indisponible');
+    const ses = session.fromPartition('persist:lumio-browser');
+    ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+    ses.setPermissionCheckHandler(() => false);
+    ses.on('will-download', (e) => {
+      e.preventDefault();
+      log('navigateur : téléchargement refusé');
+    });
+    const view = new WebContentsView({
+      webPreferences: {
+        session: ses,
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webSecurity: true,
+        spellcheck: false,
+        backgroundThrottling: false, // l'agent pilote la page même masquée
+      },
+    });
+    view.setBackgroundColor('#ffffff');
+    win.contentView.addChildView(view);
+    return {
+      webContents: view.webContents as unknown as BrowserWebContents,
+      setBounds: (r) => view.setBounds(r),
+      setVisible: (v) => view.setVisible(v),
+      clearData: async () => {
+        await ses.clearStorageData();
+        await ses.clearCache();
+      },
+    };
+  },
+  onState: (state) => coreChild?.postMessage?.(browserStateMessage(state)),
+});
 /** Journal : stderr + `userData/logs/lumio.log` (rotation 1 Mo × 5, secrets masqués). */
 const log = (line: string) => {
   process.stderr.write(`[core] ${line}\n`);
@@ -102,7 +155,12 @@ async function startCore(): Promise<CoreSupervisor> {
     port: await findFreePort(),
     token: (coreToken = randomBytes(32).toString('hex')),
     extraEnv,
-    onChild: (child) => attachSecretBridge(child, secretStore),
+    onChild: (child) => {
+      attachSecretBridge(child, secretStore);
+      coreChild = child;
+      attachBrowserBridge(child, browser);
+      child.postMessage?.(browserStateMessage(browser.state()));
+    },
     log,
     onStatus: (status) => {
       for (const w of BrowserWindow.getAllWindows())
@@ -163,7 +221,37 @@ void app.whenReady().then(async () => {
   if (process.env['LUMIO_E2E_HOOKS'] === '1')
     (globalThis as Record<string, unknown>)['__lumioTest'] = {
       crashCore: () => supervisor?.crashForTest(),
+      browserVisible: () => browser.visible(),
+      /** Pilote le navigateur comme le ferait l'agent (snapshot, click, type, screenshot…). */
+      browser: (req: unknown) =>
+        browser.handle(
+          BrowserRequestSchema.parse({
+            type: 'lumio:browser',
+            id: 0,
+            source: 'agent',
+            ...(req as object),
+          }),
+        ),
     };
+
+  // Navigateur intégré : la seule IPC est la MISE EN PAGE de la vue native (rectangle ou masquée) ; ses actions
+  // passent par le core (WebSocket), qui relaie au processus principal.
+  ipcMain.on('lumio:browser-bounds', (e, rect: unknown) => {
+    if (!trusted(e.senderFrame?.url)) return;
+    const r = rect as { x?: unknown; y?: unknown; width?: unknown; height?: unknown } | null;
+    const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : NaN);
+    const box = r ? { x: num(r.x), y: num(r.y), width: num(r.width), height: num(r.height) } : null;
+    try {
+      browser.setBounds(box && Object.values(box).every((v) => !Number.isNaN(v)) ? box : null);
+    } catch (err) {
+      log(`navigateur : ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+  ipcMain.on('lumio:browser-open-external', (e) => {
+    if (!trusted(e.senderFrame?.url)) return;
+    const url = browser.currentUrl(); // jamais une URL venant du renderer
+    if (url) void shell.openExternal(url);
+  });
 
   // Amorçage uniquement (pas d'IPC métier) : adresse + jeton du core, et son état.
   ipcMain.handle('lumio:core-connection', (e) => {

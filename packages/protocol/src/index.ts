@@ -6,4 +6,5 @@ export * from './codec';
 export * from './bootstrap';
 export * from './secret-bridge';
 export * from './mcp-launch';
+export * from './browser';
 export { z } from 'zod';

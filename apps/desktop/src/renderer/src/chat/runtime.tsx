@@ -9,6 +9,7 @@ import { PanelController } from '../code/panel-controller';
 import { AppController } from '../app/app-controller';
 import { McpController } from '../mcp/mcp-controller';
 import { xtermHost } from '../code/terminal-registry';
+import { BrowserController } from '../browser/browser-controller';
 
 export interface Runtime {
   store: ChatStore;
@@ -20,6 +21,8 @@ export interface Runtime {
   mcp: McpController;
   /** Réglages, connexion à Claude, informations du cœur. */
   app: AppController;
+  /** Navigateur intégré (onglet Navigateur et Aperçu). */
+  browser: BrowserController;
   /** Moteur annoncé par le main (« fake » en développement/test). */
   engine: () => CoreConnection['engine'];
 }
@@ -67,6 +70,7 @@ export function createRuntime(): Runtime {
     panel: new PanelController(client, store, xtermHost),
     mcp: new McpController(client, store),
     app: new AppController(client, store),
+    browser: new BrowserController(client, store),
     engine: getEngine,
   };
 }
@@ -82,6 +86,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
     const off = window.lumio.core.onStatus((s) => runtime.store.actions.setCoreStatus(s));
     runtime.client.connect();
     const stopPanel = runtime.panel.start();
+    const stopBrowser = runtime.browser.start();
 
     // Une session de code non affichée qui attend ta réponse : pastille dans la liste + notification système.
     const stopWatch = runtime.store.subscribe((state, prev) => {
@@ -106,6 +111,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
       off();
       stopWatch();
       stopPanel();
+      stopBrowser();
       clearInterval(clock);
       runtime.client.close();
     };

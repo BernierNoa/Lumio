@@ -70,7 +70,7 @@ export class PanelController {
     this.store.actions.setPanel({ open: !open });
   }
 
-  show(tab: 'diff' | 'terminal'): void {
+  show(tab: 'diff' | 'terminal' | 'preview'): void {
     this.store.actions.setPanel({ open: true, tab });
   }
 

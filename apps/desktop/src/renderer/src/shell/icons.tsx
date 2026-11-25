@@ -137,3 +137,36 @@ export const IconTool = () => (
     <path d="M14.7 6.3a4 4 0 0 0-5 5L4 17l3 3 5.7-5.7a4 4 0 0 0 5-5l-2.4 2.4-2.6-.6-.6-2.6 2.6-2.2Z" />
   </Svg>
 );
+
+export const IconArrowLeft = () => (
+  <Svg>
+    <path d="M15 6l-6 6 6 6" />
+  </Svg>
+);
+
+export const IconArrowRight = () => (
+  <Svg>
+    <path d="M9 6l6 6-6 6" />
+  </Svg>
+);
+
+export const IconReload = () => (
+  <Svg>
+    <path d="M20 11a8 8 0 1 0-2.3 5.7" />
+    <path d="M20 4v7h-7" />
+  </Svg>
+);
+
+export const IconClose = () => (
+  <Svg>
+    <path d="M6 6l12 12M18 6L6 18" />
+  </Svg>
+);
+
+export const IconExternal = () => (
+  <Svg>
+    <path d="M14 4h6v6" />
+    <path d="M20 4l-9 9" />
+    <path d="M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5" />
+  </Svg>
+);

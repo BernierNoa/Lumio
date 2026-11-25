@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { type AgentEvent, AgentEventSchema } from './events';
+import { BrowserState } from './browser';
 import {
   AppSettings,
   ClaudeCheck,
@@ -28,6 +29,8 @@ export const ErrorCode = z.enum([
   'session_busy',
   'session_not_running',
   'not_implemented',
+  'browser_unavailable',
+  'browser_error',
   'unsupported_capability',
   'adapter_error',
   'invalid_path',
@@ -89,6 +92,13 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('terminal.resize', Ok),
   reply('terminal.close', Ok),
   reply('terminal.list', z.object({ terminals: z.array(TerminalInfo) })),
+  reply('browser.state', z.object({ state: BrowserState })),
+  reply('browser.navigate', z.object({ state: BrowserState })),
+  reply('browser.back', z.object({ state: BrowserState })),
+  reply('browser.forward', z.object({ state: BrowserState })),
+  reply('browser.reload', z.object({ state: BrowserState })),
+  reply('browser.stop', z.object({ state: BrowserState })),
+  reply('browser.clearData', Ok),
   reply('settings.get', z.object({ settings: AppSettings })),
   reply('settings.update', z.object({ settings: AppSettings })),
   reply('claude.check', z.object({ check: ClaudeCheck })),
@@ -133,6 +143,7 @@ export const ServerMessageSchema = z.union([
   z.object({ type: z.literal('mcp.removed'), serverId: Id }),
   z.object({ type: z.literal('terminal.data'), terminalId: Id, data: z.string() }),
   z.object({ type: z.literal('terminal.exit'), terminalId: Id, code: z.number().int().nullable() }),
+  z.object({ type: z.literal('browser.state'), state: BrowserState }),
 ]);
 export type ServerMessage =
   | { type: 'event'; event: AgentEvent }
@@ -147,4 +158,5 @@ export type ServerMessage =
   | { type: 'mcp.updated'; server: z.infer<typeof McpServerInfo> }
   | { type: 'mcp.removed'; serverId: string }
   | { type: 'terminal.data'; terminalId: string; data: string }
-  | { type: 'terminal.exit'; terminalId: string; code: number | null };
+  | { type: 'terminal.exit'; terminalId: string; code: number | null }
+  | { type: 'browser.state'; state: BrowserState };

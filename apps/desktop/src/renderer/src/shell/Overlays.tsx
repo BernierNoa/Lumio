@@ -164,7 +164,7 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-bg/80 p-4 pt-[14vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade pt-[14vh]"
       onClick={onClose}
     >
       <div
@@ -172,7 +172,7 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
         aria-modal="true"
         aria-label="Palette de commandes"
         data-testid="palette"
-        className="w-full max-w-lg overflow-hidden rounded-xl border border-line bg-panel shadow-halo"
+        className="w-full max-w-lg overflow-hidden rounded-2xl border border-line-strong bg-panel lumio-pop shadow-[var(--shadow-pop)]"
         onClick={(e) => e.stopPropagation()}
       >
         <input
@@ -251,7 +251,7 @@ function ShortcutsHelp({ onClose }: { onClose: () => void }) {
   const groups = [...new Set(SHORTCUTS.map((s) => s.group))];
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/80 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade"
       onClick={onClose}
     >
       <div
@@ -259,7 +259,7 @@ function ShortcutsHelp({ onClose }: { onClose: () => void }) {
         aria-modal="true"
         aria-labelledby="help-title"
         data-testid="shortcuts-help"
-        className="max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-xl border border-line bg-panel p-5 shadow-halo"
+        className="max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-line-strong bg-panel lumio-pop p-5 shadow-[var(--shadow-pop)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between">

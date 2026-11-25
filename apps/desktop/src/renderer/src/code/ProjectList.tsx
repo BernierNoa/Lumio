@@ -150,14 +150,14 @@ function ProjectSettings({ project, onClose }: { project: ProjectInfo; onClose: 
   const [confirming, setConfirming] = useState(false);
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-bg/80 p-4"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={`Réglages du projet ${project.name}`}
-        className="w-full max-w-md rounded-xl border border-line bg-panel p-5 shadow-halo"
+        className="w-full max-w-md rounded-2xl border border-line-strong bg-panel lumio-pop p-5 shadow-[var(--shadow-pop)]"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.key === 'Escape' && onClose()}
       >
@@ -294,7 +294,7 @@ function ProjectBlock({
                 <span className="text-danger">dossier introuvable</span>
               ) : (
                 <>
-                  <span className="rounded border border-line px-1">Local</span>
+                  <span className="sr-only">Local</span>
                   {project.isGit && (
                     <span className="flex items-center gap-1 truncate" data-testid="project-branch">
                       <IconBranch />
@@ -316,8 +316,10 @@ function ProjectBlock({
           aria-label={`Nouvelle session dans ${project.name}`}
           data-testid="new-session"
           disabled={!project.available || link !== 'open'}
-          onClick={() => void controller.newCodeSession(project.id, undefined, newProvider, newModel)}
-          className="rounded-md p-1.5 text-fg-2 hover:bg-panel-3 hover:text-accent disabled:opacity-40"
+          onClick={() =>
+            void controller.newCodeSession(project.id, undefined, newProvider, newModel)
+          }
+          className="rounded-md p-1.5 text-fg-2 opacity-0 transition group-focus-within/proj:opacity-100 group-hover/proj:opacity-100 hover:bg-panel-3 hover:text-accent focus-visible:opacity-100 disabled:opacity-40"
         >
           <IconPlus />
         </button>
@@ -325,7 +327,7 @@ function ProjectBlock({
           type="button"
           aria-label={`Réglages du projet ${project.name}`}
           onClick={() => setSettings(true)}
-          className="rounded-md p-1.5 text-fg-2 hover:bg-panel-3 hover:text-fg"
+          className="rounded-md p-1.5 text-fg-2 opacity-0 transition group-focus-within/proj:opacity-100 group-hover/proj:opacity-100 hover:bg-panel-3 hover:text-fg focus-visible:opacity-100"
         >
           <IconSettings />
         </button>
@@ -423,11 +425,13 @@ export function ProjectList() {
   return (
     <section
       aria-label="Projets et sessions"
-      className="flex w-[300px] shrink-0 flex-col border-r border-line bg-panel"
+      className="flex w-[288px] shrink-0 flex-col border-r border-line bg-panel"
     >
       <div className="flex items-center justify-between gap-2 p-3">
         <h2 className="text-sm font-semibold">Projets</h2>
         <Button
+          variant="ghost"
+          size="sm"
           onClick={() => void controller.addProject()}
           data-testid="add-project"
           disabled={link !== 'open'}
@@ -435,41 +439,6 @@ export function ProjectList() {
           <IconPlus />
           Ajouter
         </Button>
-      </div>
-      <div className="grid grid-cols-2 gap-1.5 border-b border-line px-3 pb-3">
-        <select
-          value={newProvider}
-          aria-label="Fournisseur Code"
-          title="Fournisseur de la prochaine session"
-          data-testid="code-provider-select"
-          onChange={(e) => {
-            const p = e.target.value as Provider;
-            setPickedProvider(p);
-            const ms = modelsForProvider(p, providers, settings);
-            setPickedModel(ms[0]?.id ?? null);
-          }}
-          className="h-8 min-w-0 rounded-lg border border-line bg-panel px-2 text-xs text-fg focus-visible:border-accent"
-        >
-          {enabledProviders.map((p) => (
-            <option key={p} value={p}>
-              {PROVIDER_INFO[p].name}
-            </option>
-          ))}
-        </select>
-        <select
-          value={newModel}
-          aria-label="Modèle Code"
-          title="Modèle de la prochaine session"
-          data-testid="code-model-select"
-          onChange={(e) => setPickedModel(e.target.value)}
-          className="h-8 min-w-0 rounded-lg border border-line bg-panel px-2 text-xs text-fg focus-visible:border-accent"
-        >
-          {availableModels.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.label}
-            </option>
-          ))}
-        </select>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto pb-3">
         {!listLoaded ? (
@@ -485,9 +454,53 @@ export function ProjectList() {
           </div>
         ) : (
           list.map((p) => (
-            <ProjectBlock key={p.id} project={p} sessions={byProject.get(p.id) ?? []} newProvider={newProvider} newModel={newModel} />
+            <ProjectBlock
+              key={p.id}
+              project={p}
+              sessions={byProject.get(p.id) ?? []}
+              newProvider={newProvider}
+              newModel={newModel}
+            />
           ))
         )}
+      </div>
+      <div className="border-t border-line px-3 pt-2.5 pb-3">
+        <p className="mb-1.5 text-[11px] text-fg-2">Nouvelle session avec</p>
+        <div className="grid grid-cols-2 gap-1.5">
+          <select
+            value={newProvider}
+            aria-label="Fournisseur Code"
+            title="Fournisseur de la prochaine session"
+            data-testid="code-provider-select"
+            onChange={(e) => {
+              const p = e.target.value as Provider;
+              setPickedProvider(p);
+              const ms = modelsForProvider(p, providers, settings);
+              setPickedModel(ms[0]?.id ?? null);
+            }}
+            className="h-8 min-w-0 rounded-lg border border-line bg-panel px-2 text-xs text-fg focus-visible:border-accent"
+          >
+            {enabledProviders.map((p) => (
+              <option key={p} value={p}>
+                {PROVIDER_INFO[p].name}
+              </option>
+            ))}
+          </select>
+          <select
+            value={newModel}
+            aria-label="Modèle Code"
+            title="Modèle de la prochaine session"
+            data-testid="code-model-select"
+            onChange={(e) => setPickedModel(e.target.value)}
+            className="h-8 min-w-0 rounded-lg border border-line bg-panel px-2 text-xs text-fg focus-visible:border-accent"
+          >
+            {availableModels.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
     </section>
   );

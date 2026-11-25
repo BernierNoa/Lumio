@@ -66,7 +66,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   const projectList = Object.values(projects);
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/80 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade"
       onClick={onClose}
     >
       <div
@@ -74,7 +74,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         aria-modal="true"
         aria-labelledby="imp-title"
         data-testid="import-dialog"
-        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-line bg-panel p-5 shadow-halo"
+        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line-strong bg-panel lumio-pop p-5 shadow-[var(--shadow-pop)]"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 id="imp-title" className="text-base font-semibold">

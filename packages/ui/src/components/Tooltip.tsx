@@ -3,15 +3,18 @@ import { cloneElement, useId, useState, type ReactElement } from 'react';
 export interface TooltipProps {
   content: string;
   children: ReactElement<Record<string, unknown>>;
+  /** Côté d'affichage (dessous par défaut ; à droite pour un rail de navigation). */
+  side?: 'bottom' | 'right';
+  className?: string;
 }
 
 /** Info-bulle au survol et au focus clavier ; `Échap` la ferme. */
-export function Tooltip({ content, children }: TooltipProps) {
+export function Tooltip({ content, children, side = 'bottom', className }: TooltipProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   return (
     <span
-      className="relative inline-flex"
+      className={`relative inline-flex ${className ?? ''}`}
       onMouseEnter={() => setOpen(true)}
       onMouseLeave={() => setOpen(false)}
       onFocus={() => setOpen(true)}
@@ -23,7 +26,11 @@ export function Tooltip({ content, children }: TooltipProps) {
         <span
           role="tooltip"
           id={id}
-          className="pointer-events-none absolute top-full left-1/2 z-50 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md border border-line bg-panel-3 px-2 py-1 text-xs text-fg"
+          className={`pointer-events-none absolute z-50 whitespace-nowrap rounded-md border border-line-strong bg-panel-3 px-2 py-1 text-xs text-fg shadow-[var(--shadow-pop)] ${
+            side === 'right'
+              ? 'top-1/2 left-full ml-2 -translate-y-1/2'
+              : 'top-full left-1/2 mt-2 -translate-x-1/2'
+          }`}
         >
           {content}
         </span>

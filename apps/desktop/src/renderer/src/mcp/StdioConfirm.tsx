@@ -23,7 +23,7 @@ export function StdioConfirm({
   }, [onCancel]);
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/80 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade"
       onClick={onCancel}
     >
       <div
@@ -32,7 +32,7 @@ export function StdioConfirm({
         aria-labelledby="sc-title"
         aria-describedby="sc-desc"
         data-testid="stdio-confirm"
-        className="w-full max-w-lg rounded-xl border border-line bg-panel p-5 shadow-halo"
+        className="w-full max-w-lg rounded-2xl border border-line-strong bg-panel lumio-pop p-5 shadow-[var(--shadow-pop)]"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 id="sc-title" className="text-base font-semibold">

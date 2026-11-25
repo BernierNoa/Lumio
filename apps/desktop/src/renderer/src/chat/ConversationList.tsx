@@ -24,7 +24,7 @@ function ConfirmDelete({
   }, [onCancel]);
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/80 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade"
       onClick={onCancel}
     >
       <div
@@ -32,7 +32,7 @@ function ConfirmDelete({
         aria-modal="true"
         aria-labelledby="del-title"
         aria-describedby="del-desc"
-        className="w-full max-w-sm rounded-xl border border-line bg-panel p-5 shadow-halo"
+        className="w-full max-w-sm rounded-2xl border border-line-strong bg-panel lumio-pop p-5 shadow-[var(--shadow-pop)]"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 id="del-title" className="text-base font-semibold">
@@ -199,11 +199,13 @@ export function ConversationList() {
   return (
     <section
       aria-label="Conversations"
-      className="flex w-[280px] shrink-0 flex-col border-r border-line bg-panel"
+      className="flex w-[288px] shrink-0 flex-col border-r border-line bg-panel"
     >
       <div className="flex items-center justify-between gap-2 p-3">
-        <h2 className="text-sm font-medium">Conversations</h2>
+        <h2 className="text-sm font-semibold">Conversations</h2>
         <Button
+          variant="ghost"
+          size="sm"
           onClick={() => controller.newChat()}
           data-testid="new-chat"
           aria-label="Nouveau chat"

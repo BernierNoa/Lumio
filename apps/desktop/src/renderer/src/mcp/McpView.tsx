@@ -248,14 +248,14 @@ export function McpView() {
     <>
       <section
         aria-label="Serveurs MCP"
-        className="flex w-[330px] shrink-0 flex-col border-r border-line bg-panel"
+        className="flex w-[288px] shrink-0 flex-col border-r border-line bg-panel"
       >
         <div className="flex items-center justify-between gap-2 p-3">
           <h2 className="text-sm font-semibold whitespace-nowrap">Serveurs MCP</h2>
           <div className="flex gap-1.5">
             <Button
               variant="ghost"
-              className="h-8 px-3 text-xs"
+              size="sm"
               disabled={link !== 'open'}
               onClick={() => setImporting(true)}
               data-testid="mcp-import"
@@ -263,7 +263,8 @@ export function McpView() {
               Importer
             </Button>
             <Button
-              className="h-8 px-3 text-xs"
+              variant="ghost"
+              size="sm"
               disabled={link !== 'open'}
               onClick={() => mcp.select('new')}
               data-testid="mcp-add"

@@ -215,3 +215,28 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Dialogues : fond et carte apparaissent en douceur (aucune animation si le système la réduit, voir plus haut). */
+@keyframes lumio-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes lumio-pop-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+  }
+}
+.lumio-fade {
+  animation: lumio-fade-in 140ms ease-out;
+}
+.lumio-pop {
+  animation: lumio-pop-in 180ms var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lumio-fade,
+  .lumio-pop {
+    animation: none;
+  }
+}

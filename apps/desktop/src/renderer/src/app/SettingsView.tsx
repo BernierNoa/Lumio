@@ -103,7 +103,7 @@ export function SettingsView() {
     <>
       <nav
         aria-label="Sections des réglages"
-        className="flex w-[260px] shrink-0 flex-col gap-1 border-r border-line bg-panel p-3"
+        className="flex w-[220px] shrink-0 flex-col gap-1 border-r border-line bg-panel p-3"
       >
         <h2 className="px-2 py-1 text-sm font-medium">Réglages</h2>
         {SECTIONS.map((s) => (

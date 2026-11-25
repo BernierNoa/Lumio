@@ -1,17 +1,7 @@
-import { SidebarItem } from '@lumio/ui';
+import { SidebarItem, Tooltip } from '@lumio/ui';
 import type { KeyboardEvent } from 'react';
 import { navigate, type Route } from '../router';
-import {
-  IconBot,
-  IconChat,
-  IconCode,
-  IconFlow,
-  IconFolder,
-  IconGlobe,
-  IconPlug,
-  IconSettings,
-  IconTerminal,
-} from './icons';
+import { IconChat, IconCode, IconFlow, IconPlug, IconSettings } from './icons';
 
 const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> = [
   { id: 'chat', label: 'Chat', icon: <IconChat /> },
@@ -20,15 +10,8 @@ const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> = [
   { id: 'settings', label: 'Réglages', icon: <IconSettings /> },
 ];
 
-const SOON = [
-  { label: 'Projets', icon: <IconFolder /> },
-  { label: 'Agents', icon: <IconBot /> },
-  { label: 'Workflows', icon: <IconFlow /> },
-  { label: 'Navigateur', icon: <IconGlobe /> },
-  { label: 'Terminal', icon: <IconTerminal /> },
-];
 
-/** Navigation au clavier : ↑/↓ entre les entrées actives, Début/Fin aux extrémités (les « bientôt » sont ignorées). */
+/** Navigation au clavier : ↑/↓ entre les entrées actives, Début/Fin aux extrémités (Réglages en bas du rail). */
 function onNavKey(e: KeyboardEvent<HTMLElement>): void {
   const keys = ['ArrowDown', 'ArrowUp', 'Home', 'End'];
   if (!keys.includes(e.key)) return;
@@ -48,43 +31,38 @@ function onNavKey(e: KeyboardEvent<HTMLElement>): void {
 }
 
 export function Sidebar({ route }: { route: Route }) {
+  const item = (it: (typeof ACTIVE)[number]) => (
+    <Tooltip key={it.id} content={it.label} side="right">
+      <SidebarItem
+        compact
+        icon={it.icon}
+        label={it.label}
+        active={route === it.id}
+        onClick={() => navigate(it.id)}
+      />
+    </Tooltip>
+  );
   return (
     <nav
       aria-label="Fonctionnalités"
       onKeyDown={onNavKey}
-      className="flex w-[208px] shrink-0 flex-col gap-1 border-r border-line bg-panel-2 p-3"
+      className="flex w-[60px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-panel-2 px-2 py-3"
     >
-      {ACTIVE.map((it) => (
-        <SidebarItem
-          key={it.id}
-          icon={it.icon}
-          label={it.label}
-          active={route === it.id}
-          onClick={() => navigate(it.id)}
-        />
-      ))}
-      <details className="group mt-3 border-t border-line pt-3">
-        <summary className="flex h-8 cursor-pointer list-none items-center justify-between rounded-lg px-3 text-[11px] font-medium tracking-wider text-fg-2 uppercase select-none hover:text-fg [&::-webkit-details-marker]:hidden">
-          À venir
-          <span aria-hidden className="transition group-open:rotate-90">
-            ›
-          </span>
-        </summary>
-        <div className="mt-1 flex flex-col gap-1">
-          {SOON.map((it) => (
-            <SidebarItem key={it.label} icon={it.icon} label={it.label} soon />
-          ))}
-        </div>
-      </details>
-      {import.meta.env.DEV && (
-        <div className="mt-auto">
-          <SidebarItem
-            label="Design (dev)"
-            active={route === 'design'}
-            onClick={() => navigate('design')}
-          />
-        </div>
-      )}
+      {ACTIVE.filter((it) => it.id !== 'settings').map(item)}
+      <div className="mt-auto flex flex-col items-center gap-1.5">
+        {import.meta.env.DEV && (
+          <Tooltip content="Design (dev)" side="right">
+            <SidebarItem
+              compact
+              icon={<IconFlow />}
+              label="Design (dev)"
+              active={route === 'design'}
+              onClick={() => navigate('design')}
+            />
+          </Tooltip>
+        )}
+        {ACTIVE.filter((it) => it.id === 'settings').map(item)}
+      </div>
     </nav>
   );
 }

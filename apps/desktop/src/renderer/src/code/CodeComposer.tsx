@@ -152,7 +152,7 @@ export function CodeComposer(p: CodeComposerProps) {
             ))}
           </ul>
         )}
-        <div className="flex items-end gap-2 rounded-2xl border border-line-strong bg-panel p-2.5 shadow-[0_8px_24px_-12px_rgb(0_0_0/0.7)] transition focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
+        <div className="flex flex-col gap-1 rounded-2xl border border-line-strong bg-panel p-2 shadow-[0_8px_24px_-12px_rgb(0_0_0/0.7)] transition focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
           <textarea
             ref={ref}
             value={text}
@@ -178,37 +178,14 @@ export function CodeComposer(p: CodeComposerProps) {
             aria-expanded={popupOpen}
             className="max-h-[200px] min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-sm text-fg outline-none placeholder:text-fg-2 disabled:opacity-60"
           />
-          {p.working ? (
-            <Button
-              variant="ghost"
-              onClick={p.onStop}
-              aria-label="Arrêter la réponse"
-              className="border-danger/60 text-danger"
-            >
-              <IconStop />
-              Stop
-            </Button>
-          ) : (
-            <Button
-              variant="send"
-              onClick={submit}
-              disabled={p.disabled || !text.trim()}
-              aria-label="Envoyer"
-            >
-              <IconSend />
-            </Button>
-          )}
-        </div>
-        <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-[11px] text-fg-2">
-          <label className="flex items-center gap-2">
-            Mode
+          <div className="flex items-center justify-between gap-2">
             <select
               value={p.mode}
               aria-label="Mode de permission"
               data-testid="mode-select"
               onChange={(e) => p.onMode(e.target.value as PermissionMode)}
               title="Maj+Tab change de mode · Échap interrompt · @ joint un fichier"
-              className="h-7 rounded-full border border-transparent bg-panel-3 px-3 text-xs text-fg transition hover:border-line-strong focus-visible:border-accent"
+              className="h-8 rounded-lg border border-transparent bg-transparent px-2 text-xs text-fg-2 transition hover:border-line hover:text-fg focus-visible:border-accent"
             >
               {MODES.map((m) => (
                 <option key={m.id} value={m.id}>
@@ -216,7 +193,28 @@ export function CodeComposer(p: CodeComposerProps) {
                 </option>
               ))}
             </select>
-          </label>
+
+            {p.working ? (
+              <Button
+                variant="ghost"
+                onClick={p.onStop}
+                aria-label="Arrêter la réponse"
+                className="border-danger/60 text-danger"
+              >
+                <IconStop />
+                Stop
+              </Button>
+            ) : (
+              <Button
+                variant="send"
+                onClick={submit}
+                disabled={p.disabled || !text.trim()}
+                aria-label="Envoyer"
+              >
+                <IconSend />
+              </Button>
+            )}
+          </div>
         </div>
       </div>
     </div>

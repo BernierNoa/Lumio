@@ -1,5 +1,4 @@
 import type { Provider } from '@lumio/protocol';
-import { Logo } from '@lumio/ui';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import {
   PROVIDER_INFO,
@@ -239,7 +238,6 @@ export function ConversationView() {
             icon={<IconChat />}
             title="Commence une conversation"
             text="Pose une question à Claude. Les réponses arrivent en streaming. Cette conversation n’a accès ni à tes fichiers ni au terminal."
-            action={<Logo size={16} className="mt-2 text-xs text-fg-2" />}
           />
         ) : (
           <div

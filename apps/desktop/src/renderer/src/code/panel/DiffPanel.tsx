@@ -30,19 +30,23 @@ export function DiffPanel({ projectId }: { projectId: string }) {
 
   if (status.state === 'not_repo') {
     return (
-      <div
-        className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"
-        data-testid="not-a-repo"
-      >
-        <h3 className="text-sm font-medium">Ce dossier n’est pas un dépôt Git</h3>
-        <p className="max-w-md text-sm text-fg-2">
-          Sans dépôt, impossible de suivre les modifications de l’agent ni de les valider. Rien
-          n’est créé automatiquement : initialise le dépôt si tu le souhaites.
-        </p>
-        <Button onClick={() => void panel.init(projectId)} data-testid="git-init">
+      <div className="flex items-start justify-between gap-6 p-5" data-testid="not-a-repo">
+        <div className="min-w-0">
+          <h3 className="text-sm font-medium">Ce dossier n’est pas un dépôt Git</h3>
+          <p className="mt-1 max-w-lg text-[13px] leading-relaxed text-fg-2">
+            Sans dépôt, impossible de suivre et de valider les modifications de l’agent. Rien n’est
+            créé automatiquement.
+          </p>
+          {git?.error && <p className="mt-2 text-xs text-danger">{git.error}</p>}
+        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => void panel.init(projectId)}
+          data-testid="git-init"
+        >
           Initialiser le dépôt
         </Button>
-        {git?.error && <p className="text-xs text-danger">{git.error}</p>}
       </div>
     );
   }

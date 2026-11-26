@@ -1,7 +1,9 @@
 import { Logo } from '@lumio/ui';
+import { MachineSwitcher } from '../remote/MachineSwitcher';
 
 /**
- * Barre de titre dessinée par le renderer (fenêtre sans cadre, PLAN §4) : logo seul, la version est dans Réglages.
+ * Barre de titre dessinée par le renderer (fenêtre sans cadre, PLAN §4) : logo et machine affichée (ce PC ou un
+ * serveur distant) ; la version est dans Réglages.
  * `env(titlebar-area-width)` réserve la place des boutons natifs sous Windows/Linux.
  */
 export function TitleBar() {
@@ -18,6 +20,7 @@ export function TitleBar() {
         }}
       >
         <Logo size={18} className="text-sm" />
+        <MachineSwitcher />
       </div>
     </header>
   );

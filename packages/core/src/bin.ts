@@ -24,7 +24,15 @@ import { CodexAdapter } from './adapters/codex';
 import { FakeAdapter } from './adapters/fake';
 import { DEFAULT_MODELS_BY_PROVIDER } from '@lumio/protocol';
 import { CORE_SHUTDOWN } from '@lumio/protocol';
-import { MemorySecretStore, RemoteSecretStore, type ParentPortLike } from './secrets';
+import {
+  FileSecretStore,
+  MemorySecretStore,
+  RemoteSecretStore,
+  type ParentPortLike,
+} from './secrets';
+import { RemoteManager } from './remote/manager';
+import { defaultPackageSource } from './remote/server-package';
+import { CORE_VERSION } from './version';
 import { RemoteBrowser } from './browser/remote-browser';
 import { startCore } from './server';
 
@@ -39,13 +47,17 @@ const { values } = parseArgs({
     'data-dir': { type: 'string' },
     port: { type: 'string' },
     host: { type: 'string' },
+    /** Mode serveur distant (lancé par `server/start.sh`) : secrets en fichier 0600, pas de gestion de serveurs. */
+    server: { type: 'boolean' },
+    /** Fichier écrit une fois le port ouvert : `{"pid":…,"port":…}`. */
+    'state-file': { type: 'string' },
     help: { type: 'boolean', short: 'h' },
   },
 });
 
 if (values.help) {
   console.log(
-    'lumio-core [--data-dir <dossier>] [--port <n>] [--host 127.0.0.1]\nJeton : variable LUMIO_CORE_TOKEN, sinon <dataDir>/token',
+    'lumio-core [--data-dir <dossier>] [--port <n>] [--host 127.0.0.1] [--server] [--state-file <fichier>]\nJeton : variable LUMIO_CORE_TOKEN, sinon <dataDir>/token',
   );
   process.exit(0);
 }
@@ -122,6 +134,27 @@ const parentPort = (process as unknown as { parentPort?: ParentPortLike }).paren
 // Tests e2e uniquement : état de connexion simulé (fichier contenant `ok` ou `not_logged_in`).
 const claudeStateFile = process.env['LUMIO_E2E_CLAUDE_STATE_FILE'];
 
+const secretStore = values.server
+  ? new FileSecretStore(join(dataDir, 'secrets.json'))
+  : parentPort
+    ? new RemoteSecretStore(parentPort)
+    : new MemorySecretStore();
+// Serveurs distants : gérés par le cœur local de l'app (jamais par un cœur lui-même distant).
+const remote = values.server
+  ? undefined
+  : new RemoteManager({
+      dataDir,
+      secrets: secretStore,
+      version: process.env['LUMIO_APP_VERSION'] ?? CORE_VERSION,
+      packageSource: defaultPackageSource({
+        cacheDir: join(dataDir, 'server-packages'),
+        ...(process.env['LUMIO_SERVER_FEED'] ? { feedUrl: process.env['LUMIO_SERVER_FEED'] } : {}),
+        ...(process.env['LUMIO_SERVER_PACKAGE']
+          ? { localPackage: process.env['LUMIO_SERVER_PACKAGE'] }
+          : {}),
+      }),
+    });
+
 const core = await startCore({
   ...(claudeStateFile
     ? {
@@ -133,7 +166,8 @@ const core = await startCore({
           }),
       }
     : {}),
-  secretStore: parentPort ? new RemoteSecretStore(parentPort) : new MemorySecretStore(),
+  secretStore,
+  ...(remote ? { remote } : {}),
   // Navigateur intégré : seulement sous Electron (vue native du processus principal).
   ...(parentPort ? { browser: new RemoteBrowser(parentPort) } : {}),
   ...(process.env['LUMIO_CLAUDE_HOME'] ? { homeDir: process.env['LUMIO_CLAUDE_HOME'] } : {}),
@@ -188,6 +222,11 @@ console.log(
     ...(tokenFile ? { tokenFile } : {}),
   }),
 );
+
+if (values['state-file'])
+  writeFileSync(values['state-file'], JSON.stringify({ pid: process.pid, port: core.port }), {
+    mode: 0o600,
+  });
 
 const stop = () => void core.close().then(() => process.exit(0));
 process.on('SIGINT', stop);

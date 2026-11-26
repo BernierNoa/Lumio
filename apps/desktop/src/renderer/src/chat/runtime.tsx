@@ -10,6 +10,8 @@ import { AppController } from '../app/app-controller';
 import { McpController } from '../mcp/mcp-controller';
 import { xtermHost } from '../code/terminal-registry';
 import { BrowserController } from '../browser/browser-controller';
+import { activeMachine } from '../remote/machine';
+import { CONNECT_TIMEOUT_MS, RemoteController } from '../remote/remote-controller';
 
 export interface Runtime {
   store: ChatStore;
@@ -23,6 +25,12 @@ export interface Runtime {
   app: AppController;
   /** Navigateur intégré (onglet Navigateur et Aperçu). */
   browser: BrowserController;
+  /** Serveurs distants (gérés par le cœur local) et machine affichée. */
+  remote: RemoteController;
+  /** Client du cœur LOCAL (identique à `client` quand l'interface affiche ce PC). */
+  localClient: CoreClient;
+  /** État du lien avec le cœur local (identique à `store` sur ce PC). */
+  localStore: ChatStore;
   /** Moteur annoncé par le main (« fake » en développement/test). */
   engine: () => CoreConnection['engine'];
 }
@@ -51,26 +59,57 @@ async function waitForCore(store: ChatStore): Promise<CoreConnection> {
   }
 }
 
+/** Attend que le client soit connecté (le cœur local ouvre le tunnel vers le serveur distant). */
+async function whenOpen(store: ChatStore): Promise<void> {
+  const deadline = Date.now() + 60_000;
+  while (store.getState().link !== 'open') {
+    if (Date.now() > deadline) throw new Error('Le cœur local est injoignable');
+    await sleep(100);
+  }
+}
+
 export function createRuntime(): Runtime {
   const store = createChatStore();
+  const machine = activeMachine();
   let engine: CoreConnection['engine'] = 'claude';
+  // Interface sur un serveur distant : un second client parle au cœur local (gestion des serveurs, tunnel).
+  const localStore = machine ? createChatStore() : store;
+  const localClient = machine
+    ? new CoreClient({ store: localStore, getConnection: () => waitForCore(localStore) })
+    : undefined;
   const client = new CoreClient({
     store,
     getConnection: async () => {
-      const connection = await waitForCore(store);
-      engine = connection.engine;
-      return connection;
+      const local = await waitForCore(store);
+      if (!machine || !localClient) {
+        engine = local.engine;
+        return local;
+      }
+      await whenOpen(localStore);
+      const r = await localClient.request(
+        { type: 'remote.connect', remoteId: machine },
+        { timeoutMs: CONNECT_TIMEOUT_MS },
+      );
+      if (r.command !== 'remote.connect') throw new Error('Réponse inattendue');
+      engine = r.data.connection.engine;
+      return r.data.connection;
     },
   });
   const getEngine = () => engine;
+  const remote = new RemoteController(localClient ?? client, client, machine);
   return {
     store,
     client,
-    controller: new ChatController(client, store, getEngine),
+    localClient: localClient ?? client,
+    localStore,
+    controller: new ChatController(client, store, getEngine, () =>
+      machine ? remote.pickFolder() : window.lumio.pickFolder(),
+    ),
     panel: new PanelController(client, store, xtermHost),
     mcp: new McpController(client, store),
     app: new AppController(client, store),
     browser: new BrowserController(client, store),
+    remote,
     engine: getEngine,
   };
 }
@@ -84,7 +123,13 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const off = window.lumio.core.onStatus((s) => runtime.store.actions.setCoreStatus(s));
+    if (runtime.localClient !== runtime.client) runtime.localClient.connect();
     runtime.client.connect();
+    const stopRemote = runtime.remote.start();
+    // Liste des serveurs : relue à chaque (re)connexion au cœur local.
+    const stopRemoteRefresh = runtime.localStore.subscribe((state, prev) => {
+      if (state.link === 'open' && prev.link !== 'open') void runtime.remote.refresh();
+    });
     const stopPanel = runtime.panel.start();
     const stopBrowser = runtime.browser.start();
 
@@ -113,7 +158,10 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
       stopPanel();
       stopBrowser();
       clearInterval(clock);
+      stopRemote();
+      stopRemoteRefresh();
       runtime.client.close();
+      if (runtime.localClient !== runtime.client) runtime.localClient.close();
     };
   }, [runtime]);
 

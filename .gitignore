@@ -10,4 +10,5 @@ packages/core/native/
 
 # Empaquetage
 apps/desktop/build/core/
+apps/desktop/build/server/
 apps/desktop/release/

@@ -4,6 +4,7 @@ import {
   type SecretReply,
   type SecretRequest,
 } from '@lumio/protocol';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 
 /**
  * Stockage de secrets injectable. L'implémentation `safeStorage` (chiffrement par l'OS) viendra avec
@@ -33,6 +34,44 @@ export class MemorySecretStore implements SecretStore {
   }
   keys() {
     return Promise.resolve([...this.map.keys()]);
+  }
+}
+
+/**
+ * Fichier JSON en 0600 (cœur distant sur un serveur, sans safeStorage) : même protection que `~/.ssh`.
+ */
+export class FileSecretStore implements SecretStore {
+  constructor(private readonly file: string) {}
+  private read(): Record<string, string> {
+    try {
+      return JSON.parse(readFileSync(this.file, 'utf8')) as Record<string, string>;
+    } catch {
+      return {};
+    }
+  }
+  private write(map: Record<string, string>): void {
+    writeFileSync(this.file, JSON.stringify(map), { mode: 0o600 });
+    try {
+      chmodSync(this.file, 0o600);
+    } catch {
+      /* Windows : ACL du profil */
+    }
+  }
+  get(key: string) {
+    return Promise.resolve(this.read()[key]);
+  }
+  set(key: string, value: string) {
+    this.write({ ...this.read(), [key]: value });
+    return Promise.resolve();
+  }
+  delete(key: string) {
+    const map = this.read();
+    delete map[key];
+    this.write(map);
+    return Promise.resolve();
+  }
+  keys() {
+    return Promise.resolve(Object.keys(this.read()));
   }
 }
 

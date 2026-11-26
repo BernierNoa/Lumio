@@ -22,7 +22,8 @@ const shortUrl = (url: string) => url.replace(/^https?:\/\//, '').replace(/\/$/,
  * une vue native passe toujours au-dessus du HTML.
  */
 export function BrowserSurface({ compact = false }: { compact?: boolean }) {
-  const { browser } = useRuntime();
+  const { browser, client, localClient } = useRuntime();
+  const onServer = client !== localClient;
   const { state, detected, error, agentActive } = useStore(browser.store);
   const area = useRef<HTMLDivElement>(null);
   // Brouillon de la barre d'adresse pendant la saisie ; sinon elle affiche l'URL courante.
@@ -79,7 +80,9 @@ export function BrowserSurface({ compact = false }: { compact?: boolean }) {
         className="flex h-full items-center justify-center p-6 text-sm text-fg-2"
         data-testid="browser-unavailable"
       >
-        Navigateur intégré indisponible.
+        {onServer
+          ? 'Navigateur intégré indisponible sur un serveur distant : reviens sur « Ce PC » pour l’utiliser.'
+          : 'Navigateur intégré indisponible.'}
       </div>
     );
   }

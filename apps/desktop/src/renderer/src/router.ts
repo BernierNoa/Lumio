@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 
-export type Route = 'chat' | 'code' | 'browser' | 'mcp' | 'settings' | 'design';
+export type Route = 'chat' | 'code' | 'browser' | 'mcp' | 'servers' | 'settings' | 'design';
 
-const ROUTES: Route[] = ['chat', 'code', 'browser', 'mcp', 'settings', 'design'];
+const ROUTES: Route[] = ['chat', 'code', 'browser', 'mcp', 'servers', 'settings', 'design'];
 
 function parse(hash: string): Route {
   const id = hash.replace(/^#\/?/, '') as Route;

@@ -8,6 +8,9 @@ allowBuilds:
   node-pty: false
   better-sqlite3: true
   electron-winstaller: false
+  # SSH (serveurs distants) : implémentation JavaScript pure, sans liaison native optionnelle.
+  ssh2: false
+  cpu-features: false
 # Installateur Windows construit aussi depuis Linux/macOS : récupérer les binaires natifs Windows
 # (binaire de Claude Code du SDK, prébuilds node-pty / better-sqlite3) en plus de ceux de la machine.
 supportedArchitectures:

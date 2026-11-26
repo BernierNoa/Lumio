@@ -10,6 +10,8 @@ import { BrowserSurface } from './browser/BrowserSurface';
 import { GlobalShortcuts } from './shell/Overlays';
 import { SettingsView } from './app/SettingsView';
 import { ClaudeWatcher, WelcomeGate } from './app/WelcomeGate';
+import { ServersView } from './remote/ServersView';
+import { RemoteFolderPicker } from './remote/RemoteFolderPicker';
 
 // Page /design : chargée uniquement en développement (code mort éliminé du build).
 const DesignPage = import.meta.env.DEV ? lazy(() => import('./pages/Design')) : null;
@@ -20,6 +22,7 @@ const ACCENT: Record<Route, 'chat' | 'code'> = {
   code: 'code',
   browser: 'code',
   mcp: 'code',
+  servers: 'code',
   settings: 'chat',
   design: 'chat',
 };
@@ -48,12 +51,12 @@ export function App() {
   }, [route]);
 
   return (
-    <div className="flex h-full flex-col">
-      <TitleBar />
-      <div className="flex min-h-0 flex-1">
-        <Sidebar route={route} />
-        {/* Le client du core vit toute la durée de l'app : changer d'onglet ne coupe pas le streaming. */}
-        <ChatRuntimeProvider>
+    // Le client du core vit toute la durée de l'app : changer d'onglet ne coupe pas le streaming.
+    <ChatRuntimeProvider>
+      <div className="flex h-full flex-col">
+        <TitleBar />
+        <div className="flex min-h-0 flex-1">
+          <Sidebar route={route} />
           <TabSync route={route} />
           <GlobalShortcuts route={route} />
           <ClaudeWatcher />
@@ -66,14 +69,16 @@ export function App() {
             </main>
           )}
           {route === 'mcp' && <McpView />}
+          {route === 'servers' && <ServersView />}
           {route === 'settings' && <SettingsView />}
-        </ChatRuntimeProvider>
-        {route === 'design' && DesignPage && (
-          <Suspense fallback={null}>
-            <DesignPage />
-          </Suspense>
-        )}
+          <RemoteFolderPicker />
+          {route === 'design' && DesignPage && (
+            <Suspense fallback={null}>
+              <DesignPage />
+            </Suspense>
+          )}
+        </div>
       </div>
-    </div>
+    </ChatRuntimeProvider>
   );
 }

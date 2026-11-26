@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Copie la dernière release GitHub PUBLIÉE de Lumio (installateur, blockmap, latest.yml) dans le dossier servi par
+# Copie la dernière release GitHub PUBLIÉE de Lumio (installateur, blockmap, latest.yml, paquet serveur Linux et
+# SHA256SUMS.txt) dans le dossier servi par
 # nginx, après vérification d'intégrité. Les brouillons et pré-versions sont ignorés. Lancé par un timer systemd.
 # Variables : LUMIO_REPO, LUMIO_UPDATES_DIR, GH_BIN (tests).
 set -euo pipefail
@@ -16,7 +17,8 @@ if [ "$tag" = "$(cat "$DEST/.tag" 2>/dev/null || true)" ]; then exit 0; fi
 tmp="$(mktemp -d "$DEST/.tmp.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
 "$GH" release download "$tag" -R "$REPO" -D "$tmp" \
-  -p 'Lumio-Setup-*.exe' -p 'Lumio-Setup-*.exe.blockmap' -p 'latest.yml' -p 'SHA256SUMS.txt'
+  -p 'Lumio-Setup-*.exe' -p 'Lumio-Setup-*.exe.blockmap' -p 'latest.yml' -p 'SHA256SUMS.txt' \
+  -p 'lumio-server-linux-x64-*.tar.gz'
 
 exe="$(find "$tmp" -maxdepth 1 -name 'Lumio-Setup-*.exe' | head -n 1)"
 [ -n "$exe" ] && [ -f "$tmp/latest.yml" ] && [ -f "$tmp/SHA256SUMS.txt" ] \
@@ -31,8 +33,10 @@ actual="$(openssl dgst -sha512 -binary "$exe" | base64 -w0)"
   || { echo "version de latest.yml différente du tag $tag" >&2; exit 1; }
 
 chmod 644 "$tmp"/*
-for f in "$tmp"/Lumio-Setup-*; do mv -f "$f" "$DEST/"; done
+for f in "$tmp"/Lumio-Setup-* "$tmp"/lumio-server-linux-x64-*.tar.gz; do if [ -e "$f" ]; then mv -f "$f" "$DEST/"; fi; done
+mv -f "$tmp/SHA256SUMS.txt" "$DEST/SHA256SUMS.txt" # vérifie le paquet serveur téléchargé par l'app (docs/remote.md)
 mv -f "$tmp/latest.yml" "$DEST/latest.yml" # en dernier : l'app ne voit la version qu'une fois l'installateur en place
 find "$DEST" -maxdepth 1 -name 'Lumio-Setup-*' ! -name "Lumio-Setup-${tag#v}.exe*" -delete
+find "$DEST" -maxdepth 1 -name 'lumio-server-linux-x64-*.tar.gz' ! -name "lumio-server-linux-x64-${tag#v}.tar.gz" -delete
 echo "$tag" > "$DEST/.tag"
 echo "Lumio $tag publiée dans $DEST"

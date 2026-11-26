@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { type AgentEvent, AgentEventSchema } from './events';
 import { BrowserState } from './browser';
+import { DirListing, RemoteConnectResult, RemoteHostInfo, RemoteStatus } from './remote';
 import {
   AppSettings,
   ClaudeCheck,
@@ -31,6 +32,10 @@ export const ErrorCode = z.enum([
   'not_implemented',
   'browser_unavailable',
   'browser_error',
+  'unknown_remote',
+  'host_key_unknown',
+  'host_key_changed',
+  'remote_error',
   'unsupported_capability',
   'adapter_error',
   'invalid_path',
@@ -99,6 +104,17 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('browser.reload', z.object({ state: BrowserState })),
   reply('browser.stop', z.object({ state: BrowserState })),
   reply('browser.clearData', Ok),
+  reply(
+    'remote.list',
+    z.object({ remotes: z.array(RemoteHostInfo), statuses: z.array(RemoteStatus) }),
+  ),
+  reply('remote.add', z.object({ remote: RemoteHostInfo })),
+  reply('remote.update', z.object({ remote: RemoteHostInfo })),
+  reply('remote.remove', Ok),
+  reply('remote.connect', RemoteConnectResult),
+  reply('remote.disconnect', Ok),
+  reply('remote.stopServer', Ok),
+  reply('fs.listDirs', DirListing),
   reply('settings.get', z.object({ settings: AppSettings })),
   reply('settings.update', z.object({ settings: AppSettings })),
   reply('claude.check', z.object({ check: ClaudeCheck })),
@@ -144,6 +160,7 @@ export const ServerMessageSchema = z.union([
   z.object({ type: z.literal('terminal.data'), terminalId: Id, data: z.string() }),
   z.object({ type: z.literal('terminal.exit'), terminalId: Id, code: z.number().int().nullable() }),
   z.object({ type: z.literal('browser.state'), state: BrowserState }),
+  z.object({ type: z.literal('remote.status'), status: RemoteStatus }),
 ]);
 export type ServerMessage =
   | { type: 'event'; event: AgentEvent }
@@ -159,4 +176,5 @@ export type ServerMessage =
   | { type: 'mcp.removed'; serverId: string }
   | { type: 'terminal.data'; terminalId: string; data: string }
   | { type: 'terminal.exit'; terminalId: string; code: number | null }
-  | { type: 'browser.state'; state: BrowserState };
+  | { type: 'browser.state'; state: BrowserState }
+  | { type: 'remote.status'; status: RemoteStatus };

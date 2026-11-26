@@ -1,16 +1,24 @@
 import { SidebarItem, Tooltip } from '@lumio/ui';
 import type { KeyboardEvent } from 'react';
 import { navigate, type Route } from '../router';
-import { IconChat, IconCode, IconFlow, IconGlobe, IconPlug, IconSettings } from './icons';
+import {
+  IconChat,
+  IconCode,
+  IconFlow,
+  IconGlobe,
+  IconPlug,
+  IconServer,
+  IconSettings,
+} from './icons';
 
 const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> = [
   { id: 'chat', label: 'Chat', icon: <IconChat /> },
   { id: 'code', label: 'Code', icon: <IconCode /> },
   { id: 'browser', label: 'Navigateur', icon: <IconGlobe /> },
   { id: 'mcp', label: 'MCP', icon: <IconPlug /> },
+  { id: 'servers', label: 'Serveurs', icon: <IconServer /> },
   { id: 'settings', label: 'Réglages', icon: <IconSettings /> },
 ];
-
 
 /** Navigation au clavier : ↑/↓ entre les entrées actives, Début/Fin aux extrémités (Réglages en bas du rail). */
 function onNavKey(e: KeyboardEvent<HTMLElement>): void {

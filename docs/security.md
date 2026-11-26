@@ -25,3 +25,11 @@ Profil isolé `persist:lumio-browser`, pages sans Node (`sandbox`, `contextIsola
 des sites et téléchargements refusés. L'agent y accède par un MCP local (127.0.0.1, jeton Bearer distinct, masqué) ;
 ses outils suivent le mode de permission de la session. Détails et limites (connexions du profil, injection de prompt) :
 [browser.md](browser.md).
+
+## Serveurs distants
+
+Connexion SSH depuis le cœur local (ssh2) ; clé d'hôte vérifiée (empreinte `SHA256:` confirmée par l'utilisateur à la
+première connexion, toute modification refusée sans nouvelle confirmation). Mots de passe et phrases de passe chiffrés
+par safeStorage (`remote:<id>`), clé privée laissée sur le PC. Le cœur distant n'écoute que sur 127.0.0.1 du serveur
+(accès par le tunnel SSH, jeton propre au serveur, fichiers 0600 dans `~/.lumio-server/data`). Le paquet installé est
+vérifié par le SHA-256 publié avec la release. Détails : [remote.md](remote.md).

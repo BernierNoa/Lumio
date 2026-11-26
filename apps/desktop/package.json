@@ -16,7 +16,8 @@
     "pack:dir": "node scripts/stage-core.mjs && electron-vite build && electron-builder --linux dir --config electron-builder.yml",
     "pack:win": "node scripts/stage-core.mjs --platform win32 && electron-vite build && electron-builder --win nsis --x64 --config electron-builder.yml",
     "smoke:packaged": "node scripts/smoke-packaged.mjs",
-    "icons": "node scripts/make-icons.mjs"
+    "icons": "node scripts/make-icons.mjs",
+    "pack:server": "node scripts/pack-server.mjs"
   },
   "devDependencies": {
     "@electron/rebuild": "^4.2.1",
@@ -24,10 +25,12 @@
     "@tailwindcss/vite": "^4.3.5",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@types/ssh2": "^1.15.6",
     "@vitejs/plugin-react": "^6.3.0",
     "electron": "^45.4.1",
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
+    "ssh2": "^1.17.0",
     "tailwindcss": "^4.3.5",
     "vite": "^8.3.8"
   },

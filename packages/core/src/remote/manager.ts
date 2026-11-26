@@ -1,0 +1,261 @@
+import {
+  ProtocolError,
+  type CoreConnection,
+  type RemoteHostInfo,
+  type RemoteHostInput,
+  type RemoteHostPatch,
+  type RemoteState,
+  type RemoteStatus,
+} from '@lumio/protocol';
+import type { Logger } from '../logger';
+import type { SecretStore } from '../secrets';
+import type { PackageSource } from './server-package';
+import { HostKeyError, connectSsh, type SshConnector, type SshSession } from './ssh';
+import { RemoteStore } from './store';
+import { openTunnel, type Tunnel } from './tunnel';
+
+/** Dossier du serveur sur la machine distante (relatif au dossier personnel). */
+export const SERVER_DIR = '.lumio-server';
+
+/** Citation POSIX sûre d'un argument de shell. */
+export const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
+
+/** Exécute un script POSIX quel que soit le shell de connexion de l'utilisateur (bash, zsh, fish…). */
+const sh = (script: string) => `sh -c ${shq(script)}`;
+
+/** Sonde : système, Node ≥ 22 (PATH, nvm, volta, fnm, /usr) et présence de la version installée. */
+export function probeScript(version: string): string {
+  return [
+    'echo "os=$(uname -s) arch=$(uname -m)"',
+    'for n in "$(command -v node 2>/dev/null || true)" "$HOME"/.nvm/versions/node/*/bin/node "$HOME"/.volta/bin/node "$HOME"/.local/share/fnm/aliases/default/bin/node /usr/local/bin/node /usr/bin/node; do',
+    '  [ -n "$n" ] && [ -x "$n" ] || continue',
+    `  m=$("$n" -p 'process.versions.node.split(".")[0]' 2>/dev/null) || continue`,
+    '  if [ "$m" -ge 22 ] 2>/dev/null; then echo "node=$n"; break; fi',
+    'done',
+    `[ -f "$HOME/${SERVER_DIR}/${version}/.installed" ] && echo installed=1`,
+    'exit 0',
+  ].join('\n');
+}
+
+export function parseProbe(out: string): {
+  os: string;
+  arch: string;
+  node?: string;
+  installed: boolean;
+} {
+  const os = /os=(\S+)/.exec(out)?.[1] ?? '';
+  const arch = /arch=(\S+)/.exec(out)?.[1] ?? '';
+  const node = /^node=(.+)$/m.exec(out)?.[1]?.trim();
+  return { os, arch, ...(node ? { node } : {}), installed: /^installed=1$/m.test(out) };
+}
+
+interface Live {
+  session: SshSession;
+  tunnel: Tunnel;
+  connection: CoreConnection;
+  version: string;
+}
+
+export interface RemoteManagerOptions {
+  dataDir: string;
+  secrets: SecretStore;
+  /** Version de l'app : le cœur distant installé est exactement celle-ci. */
+  version: string;
+  packageSource: PackageSource;
+  connector?: SshConnector;
+  logger?: Logger;
+}
+
+/**
+ * Connexions aux serveurs distants, gérées par le cœur LOCAL : SSH (clé d'hôte vérifiée), installation du cœur
+ * distant à la version de l'app, lancement détaché (les sessions continuent si Lumio se ferme), tunnel local.
+ */
+export class RemoteManager {
+  readonly store: RemoteStore;
+  private readonly live = new Map<string, Live>();
+  private readonly pending = new Map<string, Promise<Live>>();
+  private readonly statuses = new Map<string, RemoteStatus>();
+  private readonly listeners = new Set<(s: RemoteStatus) => void>();
+  private readonly connector: SshConnector;
+
+  constructor(private readonly o: RemoteManagerOptions) {
+    if (!/^[\w.-]+$/.test(o.version)) throw new Error(`Version invalide : ${o.version}`);
+    this.store = new RemoteStore(o.dataDir, o.secrets);
+    this.connector = o.connector ?? connectSsh;
+  }
+
+  subscribe(l: (s: RemoteStatus) => void): () => void {
+    this.listeners.add(l);
+    return () => this.listeners.delete(l);
+  }
+
+  private status(id: string, state: RemoteState, message?: string): void {
+    const s: RemoteStatus = { id, state, ...(message ? { message } : {}) };
+    this.statuses.set(id, s);
+    for (const l of this.listeners) l(s);
+  }
+
+  async list(): Promise<{ remotes: RemoteHostInfo[]; statuses: RemoteStatus[] }> {
+    const remotes = await this.store.list();
+    return {
+      remotes,
+      statuses: remotes.map((r) => this.statuses.get(r.id) ?? { id: r.id, state: 'disconnected' }),
+    };
+  }
+
+  add(input: RemoteHostInput) {
+    return this.store.add(input);
+  }
+
+  async update(id: string, patch: RemoteHostPatch) {
+    const r = await this.store.update(id, patch);
+    await this.disconnect(id); // nouveaux paramètres : la prochaine connexion les prend
+    return r;
+  }
+
+  async remove(id: string): Promise<void> {
+    await this.disconnect(id);
+    await this.store.remove(id);
+    this.statuses.delete(id);
+  }
+
+  /** Idempotent : renvoie la connexion existante si elle est encore ouverte. */
+  async connect(
+    id: string,
+    trustFingerprint?: string,
+  ): Promise<{ connection: CoreConnection; version: string }> {
+    this.store.get(id);
+    const existing = this.live.get(id);
+    if (existing) return { connection: existing.connection, version: existing.version };
+    let p = this.pending.get(id);
+    if (!p) {
+      p = this.open(id, trustFingerprint).finally(() => this.pending.delete(id));
+      this.pending.set(id, p);
+    }
+    const l = await p;
+    return { connection: l.connection, version: l.version };
+  }
+
+  private async open(id: string, trust?: string): Promise<Live> {
+    const r = this.store.get(id);
+    const { version } = this.o;
+    this.status(id, 'connecting', `Connexion SSH à ${r.host}…`);
+    let session: SshSession | undefined;
+    try {
+      const secret = await this.store.secret(id).catch(() => undefined);
+      try {
+        session = await this.connector(
+          {
+            host: r.host,
+            port: r.port,
+            username: r.username,
+            auth: r.auth,
+            ...(r.keyPath ? { keyPath: r.keyPath } : {}),
+            ...(secret ? { secret } : {}),
+          },
+          (fp) => fp === r.fingerprint || (!!trust && fp === trust),
+        );
+      } catch (e) {
+        if (e instanceof HostKeyError) {
+          const changed = !!r.fingerprint;
+          throw new ProtocolError(
+            changed ? 'host_key_changed' : 'host_key_unknown',
+            changed
+              ? "La clé d'hôte du serveur a changé : connexion refusée"
+              : "Première connexion : confirme l'empreinte du serveur",
+            { fingerprint: e.fingerprint, ...(changed ? { expected: r.fingerprint } : {}) },
+          );
+        }
+        throw e;
+      }
+      if (session.fingerprint !== r.fingerprint) this.store.trust(id, session.fingerprint);
+
+      const probe = parseProbe((await session.exec(sh(probeScript(version)))).stdout);
+      if (probe.os !== 'Linux' || probe.arch !== 'x86_64')
+        throw new Error(
+          `Système non pris en charge : ${probe.os || '?'} ${probe.arch || '?'} (Linux x86_64 requis)`,
+        );
+      if (!probe.node) throw new Error('Node.js 22 ou plus est requis sur le serveur');
+      const dir = `$HOME/${SERVER_DIR}/${version}`;
+
+      if (!probe.installed) {
+        this.status(id, 'installing', 'Envoi du serveur Lumio…');
+        const pkg = await this.o.packageSource(version);
+        await session.exec(sh(`mkdir -p "$HOME/${SERVER_DIR}"`));
+        const archive = `${SERVER_DIR}/${version}.tar.gz`;
+        await session.upload(pkg, archive);
+        this.status(id, 'installing', 'Installation sur le serveur (Claude Code compris)…');
+        const inst = await session.exec(
+          sh(
+            `set -e; rm -rf "${dir}"; mkdir -p "${dir}"; tar -xzf "$HOME/${archive}" -C "${dir}"; rm -f "$HOME/${archive}"; sh "${dir}/server/install.sh" ${shq(probe.node)}`,
+          ),
+        );
+        if (inst.code !== 0)
+          throw new Error(`Installation impossible : ${lastLine(inst.stderr || inst.stdout)}`);
+      }
+
+      this.status(id, 'starting', 'Démarrage du cœur distant…');
+      const start = await session.exec(sh(`sh "${dir}/server/start.sh" ${shq(probe.node)}`));
+      const state = /\{.*"port":\s*(\d+).*\}/.exec(start.stdout);
+      if (start.code !== 0 || !state?.[1])
+        throw new Error(`Démarrage impossible : ${lastLine(start.stderr || start.stdout)}`);
+      const token = (await session.exec(sh(`cat "$HOME/${SERVER_DIR}/data/token"`))).stdout.trim();
+      if (token.length < 16) throw new Error('Jeton du cœur distant illisible');
+
+      const s = session;
+      const tunnel = await openTunnel((p) => s.forward(p), Number(state[1]));
+      const live: Live = {
+        session: s,
+        tunnel,
+        version,
+        connection: { url: `ws://127.0.0.1:${tunnel.port}`, token, engine: 'claude' },
+      };
+      this.live.set(id, live);
+      s.onClose(() => {
+        if (this.live.get(id) !== live) return;
+        this.live.delete(id);
+        void tunnel.close();
+        this.status(id, 'disconnected', 'Connexion SSH fermée');
+      });
+      this.status(id, 'connected', `Connecté à ${r.host}`);
+      this.o.logger?.info('serveur distant connecté', { host: r.host });
+      return live;
+    } catch (e) {
+      session?.close();
+      const message = e instanceof Error ? e.message : String(e);
+      this.status(id, 'error', message);
+      if (e instanceof ProtocolError) throw e;
+      throw new ProtocolError('remote_error', message);
+    }
+  }
+
+  async disconnect(id: string): Promise<void> {
+    const l = this.live.get(id);
+    if (!l) return;
+    this.live.delete(id);
+    await l.tunnel.close();
+    l.session.close();
+    this.status(id, 'disconnected');
+  }
+
+  /** Arrête le cœur distant (et donc ses sessions), puis ferme la connexion. */
+  async stopServer(id: string): Promise<void> {
+    await this.connect(id);
+    const l = this.live.get(id);
+    if (l) {
+      await l.session.exec(
+        sh(
+          `f="$HOME/${SERVER_DIR}/data/server.json"; pid=$(sed -n 's/.*"pid":[ ]*\\([0-9]*\\).*/\\1/p' "$f" 2>/dev/null); [ -n "$pid" ] && kill "$pid" 2>/dev/null; rm -f "$f"; exit 0`,
+        ),
+      );
+    }
+    await this.disconnect(id);
+  }
+
+  async dispose(): Promise<void> {
+    await Promise.all([...this.live.keys()].map((id) => this.disconnect(id)));
+  }
+}
+
+const lastLine = (s: string) =>
+  s.trim().split(/\r?\n/).filter(Boolean).at(-1)?.slice(0, 500) ?? 'erreur inconnue';

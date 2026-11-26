@@ -5,6 +5,8 @@ name: Release (installateur Windows)
 # Déclenchement manuel (workflow_dispatch) : construit et attache l'installateur comme artefact du run, sans release.
 # Mise à jour automatique : le serveur (deploy/updates/) copie `latest.yml` + l'installateur de la dernière release
 # PUBLIÉE ; l'application les lit (docs/updates.md). Pas de signature de code.
+# Serveurs distants (docs/remote.md) : le paquet Linux du cœur (`lumio-server-linux-x64-<version>.tar.gz`), construit
+# par le job `server`, est publié avec l'installateur et listé dans SHA256SUMS.txt.
 on:
   push:
     tags: ['v*']
@@ -14,7 +16,43 @@ permissions:
   contents: write # création de la release (GITHUB_TOKEN du run, aucun secret ajouté)
 
 jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.21.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Cœur + dépendances de production pour Linux x64 (node-pty compilé pour Node), sans le binaire de Claude
+      # Code (installé sur le serveur depuis npm, version épinglée).
+      - name: Construire le paquet serveur
+        run: pnpm --filter @lumio/desktop pack:server
+      - name: Smoke test du paquet serveur (démarrage en mode serveur)
+        run: |
+          set -eu
+          pkg=$(ls apps/desktop/release/lumio-server-linux-x64-*.tar.gz)
+          dir=$(mktemp -d)
+          tar -xzf "$pkg" -C "$dir"
+          data=$(mktemp -d)
+          node "$dir/dist/bin.js" --server --data-dir "$data" --state-file "$data/server.json" &
+          pid=$!
+          for i in $(seq 1 100); do [ -s "$data/server.json" ] && break; sleep 0.2; done
+          cat "$data/server.json"
+          grep -q '"port"' "$data/server.json"
+          kill "$pid"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lumio-server
+          path: apps/desktop/release/lumio-server-linux-x64-*.tar.gz
+          if-no-files-found: error
+
   windows:
+    needs: server
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,15 +82,23 @@ jobs:
         run: pnpm --filter @lumio/desktop pack:win
       - name: Smoke test de l'application empaquetée
         run: pnpm --filter @lumio/desktop smoke:packaged
-      - name: Somme SHA-256
+      - uses: actions/download-artifact@v4
+        with:
+          name: lumio-server
+          path: apps/desktop/release
+      - name: Sommes SHA-256
         shell: pwsh
         run: |
           $dir = 'apps/desktop/release'
           $exe = Get-ChildItem $dir -Filter 'Lumio-Setup-*.exe' | Select-Object -First 1
           if (-not $exe) { throw 'Installateur introuvable' }
-          $hash = (Get-FileHash $exe.FullName -Algorithm SHA256).Hash.ToLower()
+          $srv = Get-ChildItem $dir -Filter 'lumio-server-linux-x64-*.tar.gz' | Select-Object -First 1
+          if (-not $srv) { throw 'Paquet serveur introuvable' }
           # Format `sha256sum` (deux espaces, LF, sans BOM) : vérifiable avec `sha256sum -c`.
-          [System.IO.File]::WriteAllText("$PWD/$dir/SHA256SUMS.txt", "$hash  $($exe.Name)`n")
+          $lines = foreach ($f in @($exe, $srv)) {
+            "$((Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower())  $($f.Name)`n"
+          }
+          [System.IO.File]::WriteAllText("$PWD/$dir/SHA256SUMS.txt", ($lines -join ''))
           Get-Content "$dir/SHA256SUMS.txt"
       - uses: actions/upload-artifact@v4
         with:
@@ -62,6 +108,7 @@ jobs:
             apps/desktop/release/Lumio-Setup-*.exe.blockmap
             apps/desktop/release/latest.yml
             apps/desktop/release/SHA256SUMS.txt
+            apps/desktop/release/lumio-server-linux-x64-*.tar.gz
           if-no-files-found: error
       - name: Release GitHub (brouillon)
         if: startsWith(github.ref, 'refs/tags/v')
@@ -74,7 +121,8 @@ jobs:
           if (-not (Test-Path $notes)) { throw "Notes de release introuvables : $notes" }
           $dir = 'apps/desktop/release'
           $exe = (Get-ChildItem $dir -Filter 'Lumio-Setup-*.exe' | Select-Object -First 1).FullName
-          $files = @($exe, "$exe.blockmap", "$dir/latest.yml", "$dir/SHA256SUMS.txt")
+          $srv = (Get-ChildItem $dir -Filter 'lumio-server-linux-x64-*.tar.gz' | Select-Object -First 1).FullName
+          $files = @($exe, "$exe.blockmap", "$dir/latest.yml", "$dir/SHA256SUMS.txt", $srv)
           foreach ($f in $files) { if (-not (Test-Path $f)) { throw "Fichier de release introuvable : $f" } }
           gh release create $tag @files --draft --verify-tag --title "Lumio $tag" --notes-file $notes
           if ($LASTEXITCODE -ne 0) { throw 'gh release create a échoué' }

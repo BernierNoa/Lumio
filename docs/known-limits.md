@@ -6,6 +6,7 @@
 - Multi-fournisseurs (Claude, ChatGPT/Codex, Gemini/Antigravity) : Codex et Antigravity n'ont que des permissions statiques en mode non interactif, pas de mode Chat « 0 outil » natif (limités à `read-only`/`plan`), et Antigravity ne permet pas de changer de modèle en cours de session ni d'isoler strictement les MCP globaux (`docs/providers.md`). Pas de worktrees, workflows, serveur VPS.
 - Bouton « Annuler » (`git restore`) du PLAN §7 Phase 5 non implémenté (aucune commande Git destructive).
 - Les connecteurs du compte Claude ne sont chargés que si le réglage est activé ; MCP absent des chats.
+- Serveurs distants : Linux x64 avec Node.js ≥ 22 et npm seulement (pas d'Alpine/musl ni ARM) ; navigateur intégré indisponible quand l'interface affiche un serveur ; secrets MCP du serveur dans un fichier 0600 (pas de trousseau) ; l'agent agit avec les droits de l'utilisateur SSH. Voir [remote.md](remote.md).
 - Navigateur intégré : l'agent agit avec les connexions du profil du navigateur ; le contenu des pages entre dans son contexte (injection de prompt possible) ; un seul onglet, pas de téléchargement. Voir [browser.md](browser.md).
 - Le texte en streaming n'est pas expurgé des secrets MCP (seuls les messages complets et sorties d'outils le sont).
 - Args et URL des serveurs MCP stockés en clair.

@@ -13,6 +13,7 @@ import {
   SessionKind,
 } from './common';
 import { BrowserUrl } from './browser';
+import { RemoteHostInput, RemoteHostPatch } from './remote';
 
 /** Une commande = `{ id, type, ...params }` ; `id` sert à corréler la réponse. */
 function cmd<T extends string, S extends z.ZodRawShape>(type: T, shape: S) {
@@ -188,6 +189,20 @@ export const clientCommands = [
   cmd('browser.stop', {}),
   /** Efface cookies, stockage et cache du profil du navigateur intégré. */
   cmd('browser.clearData', {}),
+  /**
+   * Serveurs distants (Phase 10) : gérés par le cœur LOCAL (connexion SSH, installation, tunnel).
+   * `trustFingerprint` confirme une clé d'hôte inconnue (première connexion), après accord de l'utilisateur.
+   */
+  cmd('remote.list', {}),
+  cmd('remote.add', { remote: RemoteHostInput }),
+  cmd('remote.update', { remoteId: Id, patch: RemoteHostPatch }),
+  cmd('remote.remove', { remoteId: Id }),
+  cmd('remote.connect', { remoteId: Id, trustFingerprint: z.string().max(200).optional() }),
+  cmd('remote.disconnect', { remoteId: Id }),
+  /** Arrête le cœur distant (les sessions en cours sur le serveur s'arrêtent). */
+  cmd('remote.stopServer', { remoteId: Id }),
+  /** Dossiers d'un répertoire de la machine du cœur (absent : dossier personnel). */
+  cmd('fs.listDirs', { path: z.string().max(4096).optional() }),
   cmd('settings.get', {}),
   cmd('settings.update', { patch: AppSettingsPatch }),
   /** Vérifie que Claude Code est utilisable et connecté (booléen constaté, aucun identifiant lu). */

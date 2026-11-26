@@ -157,7 +157,7 @@ export class CoreClient {
       this.pending.delete(message.id!);
       clearTimeout(p.timer);
       if (message.type === 'error')
-        p.reject(new CoreError(message.error.code, message.error.message));
+        p.reject(new CoreError(message.error.code, message.error.message, message.error.details));
       else p.resolve(message);
       return;
     }
@@ -221,16 +221,20 @@ export class CoreClient {
     if (r.command === 'session.get') store.actions.setHistory(r.data.session, r.data.events);
   }
 
-  request(cmd: CommandInput): Promise<Reply> {
+  /** `timeoutMs` : délai propre à une commande longue (ex. installation sur un serveur distant). */
+  request(cmd: CommandInput, opts: { timeoutMs?: number } = {}): Promise<Reply> {
     const socket = this.socket;
     if (!socket || socket.readyState !== OPEN)
       return Promise.reject(new CoreError('unavailable', 'Le cœur est injoignable'));
     const id = `r${++this.counter}`;
     return new Promise<Reply>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new CoreError('timeout', 'Le cœur ne répond pas'));
-      }, this.o.requestTimeoutMs ?? 15_000);
+      const timer = setTimeout(
+        () => {
+          this.pending.delete(id);
+          reject(new CoreError('timeout', 'Le cœur ne répond pas'));
+        },
+        opts.timeoutMs ?? this.o.requestTimeoutMs ?? 15_000,
+      );
       this.pending.set(id, { resolve, reject, timer });
       try {
         socket.send(encodeClientMessage({ ...cmd, id } as ClientMessage));
@@ -255,6 +259,8 @@ export class CoreError extends Error {
   constructor(
     readonly code: string,
     message: string,
+    /** Détails structurés fournis par le cœur (ex. empreinte d'une clé d'hôte). */
+    readonly details?: unknown,
   ) {
     super(message);
     this.name = 'CoreError';

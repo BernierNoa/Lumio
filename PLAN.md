@@ -190,6 +190,10 @@ Notes Phase 7 : sessions MCP hermétiques (`strictMcpConfig` par défaut ; régl
 
 Une `WebContentsView` unique (processus principal, profil `persist:lumio-browser`) partagée par l'onglet **Navigateur** et l'**Aperçu** du panneau Code ; commandes `browser.*` relayées par le core (pont `parentPort`), état `browser.state` ; MCP intégré `lumio_browser` (Streamable HTTP sur le serveur du core, jeton distinct) injecté dans les sessions de code des 3 fournisseurs, soumis au mode de permission ; réglage « Proposer le navigateur à l'agent » + effacement des données. Seule IPC ajoutée : mise en page de la vue. Doc : `docs/browser.md`.
 
+### Phase 10 — Serveurs distants (piloter un VPS) — ✅ fait (Linux : tests unitaires, SSH réel ssh2, e2e Electron, installation + démarrage + tunnel réels avec un connecteur local le 2026-11-26 ; à valider : connexion depuis Windows vers un vrai VPS, première release avec paquet serveur)
+
+Le cœur LOCAL se connecte en SSH (ssh2, clé / agent / mot de passe, clé d'hôte vérifiée à la première connexion puis épinglée), installe sur le serveur le cœur de la même version (`~/.lumio-server/<version>`, paquet Linux x64 publié avec la release et vérifié par SHA-256 ; Claude Code récupéré par npm sur le serveur), le lance détaché (`--server`, 127.0.0.1 seulement, secrets en fichier 0600) et ouvre un tunnel local. L'interface s'y branche comme au cœur local : projets, sessions, terminal et fichiers du serveur ; les sessions continuent quand Lumio est fermé. Page **Serveurs**, sélecteur de machine dans la barre de titre, choix d'un dossier distant (`fs.listDirs`). Aucune IPC ajoutée : commandes `remote.*` en WebSocket vers le cœur local. Doc : `docs/remote.md`.
+
 ## 8. Définition du MVP terminé
 
 - [~] L'installateur Windows s'installe et l'app démarre sans terminal ouvert (construit + smoke Linux ; à valider sous Windows).

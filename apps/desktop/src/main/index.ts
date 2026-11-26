@@ -15,6 +15,7 @@ import { existsSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SERVER_FEED_URL } from './server-feed';
 import {
   attachBrowserBridge,
   BrowserController,
@@ -134,12 +135,16 @@ async function startCore(): Promise<CoreSupervisor> {
     'LUMIO_FAKE_DELAY',
     'LUMIO_E2E_CLAUDE_STATE_FILE',
     'LUMIO_E2E_CLAUDE_BIN',
+    'LUMIO_SERVER_PACKAGE', // développement : paquet serveur construit localement (pnpm pack:server)
   ]) {
     const v = process.env[k];
     if (v) extraEnv[k] = v;
   }
   if (process.env['LUMIO_CLAUDE_HOME'])
     extraEnv['LUMIO_CLAUDE_HOME'] = process.env['LUMIO_CLAUDE_HOME']; // tests : faux ~/.claude.json
+  // Serveurs distants : le cœur distant installé est exactement la version de l'app.
+  extraEnv['LUMIO_APP_VERSION'] = app.getVersion();
+  extraEnv['LUMIO_SERVER_FEED'] = SERVER_FEED_URL;
   if (existsSync(native)) extraEnv['LUMIO_SQLITE_NATIVE'] = native; // repli si recompilé (rebuild:electron)
 
   const s = new CoreSupervisor({

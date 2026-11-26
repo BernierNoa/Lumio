@@ -7,4 +7,5 @@ export * from './bootstrap';
 export * from './secret-bridge';
 export * from './mcp-launch';
 export * from './browser';
+export * from './remote';
 export { z } from 'zod';

@@ -38,6 +38,8 @@ import { TerminalManager, type PtyFactory } from './terminal';
 import { SessionManager } from './session-manager';
 import { openStorage } from './storage/db';
 import { Repo } from './storage/repo';
+import type { RemoteManager } from './remote/manager';
+import { listDirs } from './fs-list';
 
 export interface CoreOptions {
   /** Défaut : 127.0.0.1. Tout autre hôte exige `allowNonLoopback` (future version VPS derrière Tailscale). */
@@ -67,6 +69,8 @@ export interface CoreOptions {
   providersCheck?: () => Promise<ProviderStatus[]>;
   /** Navigateur intégré (processus principal d'Electron) ; absent : core seul, pas de navigateur. */
   browser?: BrowserBackend;
+  /** Serveurs distants (cœur LOCAL de l'app seulement) ; absent : commandes `remote.*` refusées. */
+  remote?: RemoteManager;
 }
 
 export interface CoreHandle {
@@ -240,6 +244,16 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const unsubscribeBrowser = browser.subscribe((state) => {
     for (const ws of wss.clients) send(ws, { type: 'browser.state', state });
   });
+  const remote = options.remote;
+  const unsubscribeRemote =
+    remote?.subscribe((status) => {
+      for (const ws of wss.clients) send(ws, { type: 'remote.status', status });
+    }) ?? (() => undefined);
+  const needRemote = (): RemoteManager => {
+    if (!remote)
+      throw new ProtocolError('not_implemented', 'Serveurs distants : gérés par le cœur local');
+    return remote;
+  };
   const unsubscribeEvents = manager.subscribe((event: AgentEvent) => {
     for (const ws of wss.clients) send(ws, { type: 'event', event });
   });
@@ -491,6 +505,45 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       case 'browser.clearData':
         await browser.call({ op: 'clearData' }, 'user');
         return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'remote.list':
+        return { type: 'reply', id: m.id, command: m.type, data: await needRemote().list() };
+      case 'remote.add':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { remote: await needRemote().add(m.remote) },
+        };
+      case 'remote.update':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { remote: await needRemote().update(m.remoteId, m.patch) },
+        };
+      case 'remote.remove':
+        await needRemote().remove(m.remoteId);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'remote.connect':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: await needRemote().connect(m.remoteId, m.trustFingerprint),
+        };
+      case 'remote.disconnect':
+        await needRemote().disconnect(m.remoteId);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'remote.stopServer':
+        await needRemote().stopServer(m.remoteId);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'fs.listDirs':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: listDirs(m.path, options.homeDir ?? homedir()),
+        };
       case 'settings.get':
         return { type: 'reply', id: m.id, command: m.type, data: { settings: settings.get() } };
       case 'settings.update':
@@ -615,6 +668,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     secretStore,
     async close() {
       unsubscribeBrowser();
+      unsubscribeRemote();
+      await remote?.dispose();
       unsubscribeEvents();
       unsubscribeSessions();
       unsubscribeProjects();

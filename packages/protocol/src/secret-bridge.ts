@@ -8,7 +8,10 @@ export const SECRET_REQUEST = 'lumio:secret';
 export const SECRET_REPLY = 'lumio:secret-reply';
 
 /** Seules les clés du registre MCP sont acceptées (`mcp:<id>:env|header:<nom>`). */
-export const SecretKey = z.string().regex(/^mcp:[A-Za-z0-9-]{1,64}:(env|header):[^\s:]{1,200}$/);
+/** Clés admises : secrets MCP (`mcp:<id>:env|header:<nom>`) et serveurs distants (`remote:<id>`). */
+export const SecretKey = z
+  .string()
+  .regex(/^(mcp:[A-Za-z0-9-]{1,64}:(env|header):[^\s:]{1,200}|remote:[A-Za-z0-9-]{1,64})$/);
 
 export const SecretRequestSchema = z.discriminatedUnion('op', [
   z.object({

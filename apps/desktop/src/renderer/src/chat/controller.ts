@@ -1,4 +1,10 @@
-import type { CoreConnection, PermissionMode, ProjectInfo, Provider, SessionInfo } from '@lumio/protocol';
+import type {
+  CoreConnection,
+  PermissionMode,
+  ProjectInfo,
+  Provider,
+  SessionInfo,
+} from '@lumio/protocol';
 import type { CoreClient } from '../core/client';
 import type { ChatStore } from '../store';
 
@@ -32,6 +38,8 @@ export class ChatController {
     private readonly client: CoreClient,
     private readonly store: ChatStore,
     private readonly engine: () => CoreConnection['engine'],
+    /** Choix d'un dossier : sélecteur natif (ce PC) ou navigateur de dossiers du serveur distant. */
+    private readonly pickFolder: () => Promise<string | null> = () => window.lumio.pickFolder(),
   ) {}
 
   private fail(e: unknown): void {
@@ -137,10 +145,10 @@ export class ChatController {
 
   // ---------- onglet Code ----------
 
-  /** Ouvre le sélecteur de dossier natif (main), puis laisse le core valider et enregistrer le projet. */
+  /** Ouvre le sélecteur de dossier (natif, ou celui du serveur distant), puis le core valide et enregistre. */
   async addProject(): Promise<ProjectInfo | null> {
     try {
-      const folder = await window.lumio.pickFolder();
+      const folder = await this.pickFolder();
       if (!folder) return null;
       const r = await this.client.request({ type: 'project.add', path: folder });
       if (r.command !== 'project.add') return null;
@@ -198,7 +206,8 @@ export class ChatController {
     try {
       const s = this.store.getState().settings;
       const prov = provider ?? s.defaultCodeProvider ?? 'claude';
-      const chosenModel = model ?? (prov === s.defaultCodeProvider ? s.defaultCodeModel : undefined);
+      const chosenModel =
+        model ?? (prov === s.defaultCodeProvider ? s.defaultCodeModel : undefined);
       const r = await this.client.request({
         type: 'session.create',
         kind: 'code',

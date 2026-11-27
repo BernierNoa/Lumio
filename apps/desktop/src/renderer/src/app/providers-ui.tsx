@@ -11,7 +11,14 @@ export const PROVIDERS: readonly Provider[] = ['claude', 'codex', 'agy'];
 
 export const PROVIDER_INFO: Record<
   Provider,
-  { name: string; vendor: string; short: string; dotClass: string; loginCommand: string; limitNote: string }
+  {
+    name: string;
+    vendor: string;
+    short: string;
+    dotClass: string;
+    loginCommand: string;
+    limitNote: string;
+  }
 > = {
   claude: {
     name: 'Claude',
@@ -27,7 +34,8 @@ export const PROVIDER_INFO: Record<
     short: 'ChatGPT',
     dotClass: 'bg-ok',
     loginCommand: 'codex login',
-    limitNote: 'Permissions statiques (sandbox), pas d’entrée en streaming, liste de modèles statique.',
+    limitNote:
+      'Permissions statiques (sandbox), pas d’entrée en streaming, liste de modèles statique.',
   },
   agy: {
     name: 'Gemini',
@@ -35,7 +43,8 @@ export const PROVIDER_INFO: Record<
     short: 'Gemini',
     dotClass: 'bg-code',
     loginCommand: 'agy',
-    limitNote: 'Permissions statiques en mode headless, liste de modèles dynamique, changement de modèle fixe par session.',
+    limitNote:
+      'Permissions statiques en mode headless, liste de modèles dynamique, changement de modèle fixe par session.',
   },
 };
 
@@ -50,6 +59,7 @@ export const FALLBACK_CAPABILITIES: Record<Provider, AdapterCapabilities> = {
     dynamicModels: false,
     chatNoTools: true,
     switchModelMidSession: true,
+    compact: true,
   },
   codex: {
     dynamicPermissions: false,
@@ -61,6 +71,7 @@ export const FALLBACK_CAPABILITIES: Record<Provider, AdapterCapabilities> = {
     dynamicModels: false,
     chatNoTools: false,
     switchModelMidSession: true,
+    compact: false,
   },
   agy: {
     dynamicPermissions: false,
@@ -72,6 +83,7 @@ export const FALLBACK_CAPABILITIES: Record<Provider, AdapterCapabilities> = {
     dynamicModels: true,
     chatNoTools: false,
     switchModelMidSession: false,
+    compact: false,
   },
 };
 
@@ -79,7 +91,9 @@ export function capabilitiesOf(
   provider: Provider,
   providers: readonly ProviderStatus[],
 ): AdapterCapabilities {
-  return providers.find((p) => p.provider === provider)?.capabilities ?? FALLBACK_CAPABILITIES[provider];
+  return (
+    providers.find((p) => p.provider === provider)?.capabilities ?? FALLBACK_CAPABILITIES[provider]
+  );
 }
 
 export function modelsForProvider(

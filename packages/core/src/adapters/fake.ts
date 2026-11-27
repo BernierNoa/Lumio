@@ -1,7 +1,19 @@
-import type { AdapterCapabilities, AgentEventDraft, Engine, PermissionDecision, PermissionMode } from '@lumio/protocol';
+import type {
+  AdapterCapabilities,
+  AgentEventDraft,
+  Engine,
+  PermissionDecision,
+  PermissionMode,
+} from '@lumio/protocol';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { CLAUDE_CAPABILITIES, type AdapterSession, type AdapterSink, type AdapterStartOptions, type AgentAdapter } from '../adapter';
+import {
+  CLAUDE_CAPABILITIES,
+  type AdapterSession,
+  type AdapterSink,
+  type AdapterStartOptions,
+  type AgentAdapter,
+} from '../adapter';
 import { AgyEventMapper } from './agy-mapper';
 import { SdkEventMapper } from './claude-mapper';
 import { CodexEventMapper } from './codex-mapper';
@@ -118,6 +130,34 @@ class FakeSession implements AdapterSession {
     this.aborted = false;
     this.runTurn(text)
       .catch((e: unknown) => this.sink.crash(e))
+      .finally(() => {
+        this.running = false;
+      });
+  }
+
+  /** Comme `/compact` de Claude Code : frontière de compaction puis résultat sans usage. */
+  compact(): void {
+    // Le core n'appelle compact qu'au repos ; `running` peut encore être vrai juste après `turn.completed`.
+    this.running = true;
+    const mapper = new SdkEventMapper();
+    const delay = typeof this.delayMs === 'number' ? this.delayMs : 0;
+    void this.sleep(delay * 4)
+      .then(() => {
+        for (const raw of [
+          {
+            type: 'system',
+            subtype: 'compact_boundary',
+            compact_metadata: { trigger: 'manual', pre_tokens: 48_000, post_tokens: 6_000 },
+          },
+          {
+            type: 'result',
+            subtype: 'success',
+            duration_ms: 1,
+            usage: { input_tokens: 0, output_tokens: 0 },
+          },
+        ])
+          for (const d of mapper.map(raw)) this.sink.emit(d);
+      })
       .finally(() => {
         this.running = false;
       });

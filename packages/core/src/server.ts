@@ -40,6 +40,7 @@ import { openStorage } from './storage/db';
 import { Repo } from './storage/repo';
 import type { RemoteManager } from './remote/manager';
 import { listDirs } from './fs-list';
+import { SkillsService } from './skills';
 
 export interface CoreOptions {
   /** Défaut : 127.0.0.1. Tout autre hôte exige `allowNonLoopback` (future version VPS derrière Tailscale). */
@@ -120,6 +121,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     (options.dataDir === ':memory:' ? undefined : join(options.dataDir, 'chats'));
   // Le registre MCP a besoin des projets, et le gestionnaire de sessions du registre : on les relie ensuite.
   const settings = new SettingsService(repo);
+  const skills = new SkillsService(options.dataDir, options.homeDir ?? homedir());
   const ref: { mcp?: McpRegistry } = {};
   const manager = new SessionManager(
     repo,
@@ -133,6 +135,10 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       ...(chatsDir ? { chatsDir } : {}),
       mcp: { resolveSession: (session) => withBrowser(session, ref.mcp!.resolveSession(session)) },
       claude: (projectId) => settings.effective(projectId ? repo.getProject(projectId) : undefined),
+      skills: {
+        launch: () => skills.launch(settings.get().skillFilter),
+        discover: (names) => skills.discover(names),
+      },
     },
   );
 
@@ -543,6 +549,43 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           id: m.id,
           command: m.type,
           data: listDirs(m.path, options.homeDir ?? homedir()),
+        };
+      case 'session.compact':
+        manager.compact(m.sessionId);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'skills.list':
+        return { type: 'reply', id: m.id, command: m.type, data: { skills: skills.list() } };
+      case 'skills.get':
+        return { type: 'reply', id: m.id, command: m.type, data: { skill: skills.get(m.name) } };
+      case 'skills.save':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { skills: skills.save(m.skill, m.previousName) },
+        };
+      case 'skills.remove':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { skills: skills.remove(m.name) },
+        };
+      case 'skills.setEnabled':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { skills: skills.setEnabled(m.skillId, m.enabled) },
+        };
+      case 'skills.importPreview':
+        return { type: 'reply', id: m.id, command: m.type, data: skills.importPreview() };
+      case 'skills.import':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { skills: skills.import(m.names) },
         };
       case 'settings.get':
         return { type: 'reply', id: m.id, command: m.type, data: { settings: settings.get() } };

@@ -183,3 +183,9 @@ export const IconMonitor = () => (
     <path d="M8 20h8M12 16v4" />
   </Svg>
 );
+export const IconSparkles = () => (
+  <Svg>
+    <path d="M12 3.5 13.6 8a2 2 0 0 0 1.3 1.3L19.5 11l-4.6 1.6a2 2 0 0 0-1.3 1.3L12 18.5l-1.6-4.6a2 2 0 0 0-1.3-1.3L4.5 11l4.6-1.6A2 2 0 0 0 10.4 8Z" />
+    <path d="M19 3v3M17.5 4.5h3" />
+  </Svg>
+);

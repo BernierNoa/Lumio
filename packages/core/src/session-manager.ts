@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { classifyError } from './errors';
 import { detectGit, validateMentions, validateProjectDir } from './projects';
-import type { AdapterSession, AgentAdapter } from './adapter';
+import { CAPABILITIES_BY_PROVIDER, type AdapterSession, type AgentAdapter } from './adapter';
 import { silentLogger, type Logger } from './logger';
 import type { McpLaunch, McpLaunchResolver } from './mcp/registry';
 import type { EffectiveClaude } from './settings';
@@ -73,6 +73,11 @@ export class SessionManager {
       mcp?: McpLaunchResolver;
       /** Réglages effectifs d'une session (surcharge du projet sinon réglage global). */
       claude?: (projectId: string | null) => EffectiveClaude;
+      /** Skills d'une session de code (plugin Lumio + filtre) ; et skills découverts par le moteur. */
+      skills?: {
+        launch: (session: SessionInfo) => { plugins?: string[]; skills?: string[] };
+        discover: (names: string[]) => void;
+      };
     } = {},
   ) {}
 
@@ -206,6 +211,8 @@ export class SessionManager {
           ...(mcp && Object.keys(mcp.servers).length
             ? { mcpServers: mcp.servers, secretValues: mcp.secretValues }
             : {}),
+          // Chat : sans outil, donc sans skill (rien à charger, rien à lister).
+          ...(session.kind === 'code' ? (this.options.skills?.launch(session) ?? {}) : {}),
         },
         {
           emit: (draft) => {
@@ -217,6 +224,7 @@ export class SessionManager {
           crash: (error) => {
             if (alive()) this.crash(sessionId, live, error);
           },
+          reportSkills: (names) => this.options.skills?.discover(names),
         },
       );
     } catch (e) {
@@ -263,6 +271,30 @@ export class SessionManager {
     this.setStatus(sessionId, 'working', live);
     try {
       live.adapterSession.send(text);
+    } catch (e) {
+      this.crash(sessionId, live, e);
+    }
+  }
+
+  /** Compaction à la demande : résumé de la conversation par le moteur (capacité `compact`). */
+  compact(sessionId: string): void {
+    const session = this.require(sessionId);
+    if (!CAPABILITIES_BY_PROVIDER[session.provider]?.compact)
+      throw new ProtocolError(
+        'unsupported_capability',
+        'Compaction indisponible pour ce fournisseur',
+      );
+    if (session.status === 'working' || session.status === 'waiting')
+      throw new ProtocolError('session_busy', 'Un tour est déjà en cours');
+    if (!session.engineSessionId)
+      throw new ProtocolError('session_not_running', 'Rien à compacter : la conversation est vide');
+    this.start(sessionId);
+    const live = this.requireLive(sessionId);
+    if (!live.adapterSession.compact)
+      throw new ProtocolError('unsupported_capability', 'Compaction indisponible pour ce moteur');
+    this.setStatus(sessionId, 'working', live);
+    try {
+      live.adapterSession.compact();
     } catch (e) {
       this.crash(sessionId, live, e);
     }

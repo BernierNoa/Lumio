@@ -31,6 +31,8 @@ function planStatus(v: unknown): 'pending' | 'in_progress' | 'completed' {
 export class SdkEventMapper {
   private currentMessageId: string | undefined;
   private interruptRequested = false;
+  /** Taille du contexte au dernier appel du modèle (hors sous-agents) pendant le tour en cours. */
+  private lastContext: number | undefined;
 
   /**
    * `secrets` : valeurs (serveurs MCP) masquées dans les textes complets, sorties d'outils et erreurs.
@@ -69,8 +71,22 @@ export class SdkEventMapper {
     }
   }
 
-  /** `system/init` : état de connexion des serveurs MCP (le reste de `system/*` n'a pas d'équivalent). */
+  /** `system/init` : état des serveurs MCP ; `compact_boundary` : conversation compactée. */
   private mapSystem(m: Obj): AgentEventDraft[] {
+    if (m['subtype'] === 'compact_boundary') {
+      const meta = isObj(m['compact_metadata']) ? m['compact_metadata'] : {};
+      const pre = num(meta['pre_tokens']);
+      const post = num(meta['post_tokens']);
+      this.lastContext = undefined;
+      return [
+        {
+          type: 'context.compacted',
+          trigger: meta['trigger'] === 'auto' ? 'auto' : 'manual',
+          preTokens: Math.max(0, Math.round(pre ?? 0)),
+          ...(post === undefined ? {} : { postTokens: Math.max(0, Math.round(post)) }),
+        },
+      ];
+    }
     if (m['subtype'] !== 'init' || !Array.isArray(m['mcp_servers'])) return [];
     const known = ['connected', 'failed', 'needs-auth', 'pending', 'disabled'] as const;
     const servers = m['mcp_servers'].filter(isObj).flatMap((s) => {
@@ -109,6 +125,15 @@ export class SdkEventMapper {
     const message = m['message'];
     if (!isObj(message)) return [];
     const out: AgentEventDraft[] = [];
+    // Contexte réellement envoyé au modèle à cet appel (le `usage` du résultat, lui, cumule tous les appels).
+    const usage = isObj(message['usage']) ? message['usage'] : undefined;
+    if (usage && m['parent_tool_use_id'] == null) {
+      const ctx =
+        (num(usage['input_tokens']) ?? 0) +
+        (num(usage['cache_read_input_tokens']) ?? 0) +
+        (num(usage['cache_creation_input_tokens']) ?? 0);
+      if (ctx > 0) this.lastContext = ctx;
+    }
     const messageId = str(message['id']) ?? str(m['uuid']) ?? 'unknown';
     const content = blocks(message['content']);
     const text = content
@@ -180,6 +205,14 @@ export class SdkEventMapper {
     const cacheRead = num(u?.['cache_read_input_tokens']);
     const cacheCreation = num(u?.['cache_creation_input_tokens']);
     const costUsd = num(m['total_cost_usd']);
+    const contextTokens = this.lastContext;
+    this.lastContext = undefined;
+    const windows = isObj(m['modelUsage'])
+      ? Object.values(m['modelUsage'])
+          .filter(isObj)
+          .map((x) => num(x['contextWindow']) ?? 0)
+      : [];
+    const contextWindow = windows.length ? Math.max(...windows) : 0;
     out.push({
       type: 'turn.completed',
       reason: interrupted ? 'interrupted' : isError ? 'error' : 'completed',
@@ -195,6 +228,8 @@ export class SdkEventMapper {
           }
         : {}),
       ...(costUsd === undefined ? {} : { costUsd }),
+      ...(contextTokens === undefined ? {} : { contextTokens: Math.round(contextTokens) }),
+      ...(contextWindow > 0 ? { contextWindow: Math.round(contextWindow) } : {}),
     });
     return out;
   }

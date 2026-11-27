@@ -11,6 +11,7 @@ import { McpController } from '../mcp/mcp-controller';
 import { xtermHost } from '../code/terminal-registry';
 import { BrowserController } from '../browser/browser-controller';
 import { activeMachine } from '../remote/machine';
+import { SkillsController } from '../skills/skills-controller';
 import { CONNECT_TIMEOUT_MS, RemoteController } from '../remote/remote-controller';
 
 export interface Runtime {
@@ -25,6 +26,8 @@ export interface Runtime {
   app: AppController;
   /** Navigateur intégré (onglet Navigateur et Aperçu). */
   browser: BrowserController;
+  /** Skills de la machine affichée. */
+  skills: SkillsController;
   /** Serveurs distants (gérés par le cœur local) et machine affichée. */
   remote: RemoteController;
   /** Client du cœur LOCAL (identique à `client` quand l'interface affiche ce PC). */
@@ -110,6 +113,7 @@ export function createRuntime(): Runtime {
     app: new AppController(client, store),
     browser: new BrowserController(client, store),
     remote,
+    skills: new SkillsController(client),
     engine: getEngine,
   };
 }

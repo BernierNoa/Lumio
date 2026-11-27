@@ -31,6 +31,8 @@ export const AdapterCapabilities = z.object({
   chatNoTools: z.boolean(),
   /** Changement de modèle possible entre deux tours d'une même session. */
   switchModelMidSession: z.boolean(),
+  /** Compaction de la conversation à la demande (`/compact`). */
+  compact: z.boolean(),
 });
 export type AdapterCapabilities = z.infer<typeof AdapterCapabilities>;
 
@@ -306,6 +308,11 @@ export const AppSettings = z.object({
   customModels: CustomModelsByProvider,
   /** Navigateur intégré proposé à l'agent (MCP `lumio_browser`) dans les sessions de code. */
   browserForAgent: z.boolean(),
+  /**
+   * Économie de tokens : seuls les skills cochés dans la page Skills sont proposés à l'agent (la liste complète
+   * des skills de Claude Code coûte ~2 400 tokens au premier tour de chaque session de code).
+   */
+  skillFilter: z.boolean(),
 });
 export type AppSettings = z.infer<typeof AppSettings>;
 
@@ -325,6 +332,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     agy: DEFAULT_MODELS_BY_PROVIDER.agy.map((m) => m.id),
   },
   browserForAgent: true,
+  skillFilter: true,
 };
 
 /** Constaté en lançant le binaire officiel de Claude Code ; Lumio ne lit ni ne garde aucun identifiant. */

@@ -55,6 +55,16 @@ export const eventPayloads = {
     usage: Usage.optional(),
     durationMs: z.number().int().nonnegative(),
     costUsd: z.number().nonnegative().optional(),
+    /** Taille du contexte au dernier appel du modèle de ce tour (entrée + cache), en tokens. */
+    contextTokens: z.number().int().nonnegative().optional(),
+    /** Fenêtre de contexte du modèle (tokens), si connue. */
+    contextWindow: z.number().int().positive().optional(),
+  }),
+  /** Conversation compactée (résumé) : à la demande ou automatiquement par le moteur. */
+  'context.compacted': z.object({
+    trigger: z.enum(['manual', 'auto']),
+    preTokens: z.number().int().nonnegative(),
+    postTokens: z.number().int().nonnegative().optional(),
   }),
   /** État des serveurs MCP de la session (lancement, puis `system/init` du SDK). Jamais de secret. */
   'mcp.status': z.object({

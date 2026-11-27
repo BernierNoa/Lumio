@@ -21,7 +21,14 @@ export type TranscriptItem =
       result?: { output: string; isError: boolean };
     }
   | { kind: 'error'; seq: number; code: string; message: string }
-  | { kind: 'interrupted'; seq: number };
+  | { kind: 'interrupted'; seq: number }
+  | {
+      kind: 'compacted';
+      seq: number;
+      trigger: 'manual' | 'auto';
+      preTokens: number;
+      postTokens?: number;
+    };
 
 export function buildTranscript(events: readonly AgentEvent[]): TranscriptItem[] {
   const items: TranscriptItem[] = [];
@@ -97,6 +104,15 @@ export function buildTranscript(events: readonly AgentEvent[]): TranscriptItem[]
         break;
       case 'error':
         items.push({ kind: 'error', seq: e.seq, code: e.code, message: e.message });
+        break;
+      case 'context.compacted':
+        items.push({
+          kind: 'compacted',
+          seq: e.seq,
+          trigger: e.trigger,
+          preTokens: e.preTokens,
+          ...(e.postTokens === undefined ? {} : { postTokens: e.postTokens }),
+        });
         break;
       default:
         break; // session.status, plan.update : pas d'élément de conversation

@@ -9,7 +9,13 @@ import {
 } from '@anthropic-ai/claude-agent-sdk';
 import type { Engine, PermissionDecision, PermissionMode } from '@lumio/protocol';
 import { randomUUID } from 'node:crypto';
-import { CLAUDE_CAPABILITIES, type AdapterSession, type AdapterSink, type AdapterStartOptions, type AgentAdapter } from '../adapter';
+import {
+  CLAUDE_CAPABILITIES,
+  type AdapterSession,
+  type AdapterSink,
+  type AdapterStartOptions,
+  type AgentAdapter,
+} from '../adapter';
 import { SdkEventMapper, engineSessionIdOf } from './claude-mapper';
 import { sanitizeSuggestions } from './permissions';
 import { createInputChannel } from './stream-input';
@@ -103,6 +109,11 @@ class ClaudeSession implements AdapterSession {
       canUseTool,
       // Chat : aucun outil intégré (le dossier de travail est de toute façon isolé).
       ...(start.restrictTools ? { tools: [] } : {}),
+      // Skills : plugin local de Lumio, et filtre (économie de tokens) si demandé.
+      ...(start.plugins?.length
+        ? { plugins: start.plugins.map((path) => ({ type: 'local' as const, path })) }
+        : {}),
+      ...(start.skills ? { skills: [...start.skills] } : {}),
       ...(start.mcpServers && Object.keys(start.mcpServers).length
         ? { mcpServers: start.mcpServers }
         : {}),
@@ -129,6 +140,9 @@ class ClaudeSession implements AdapterSession {
             engineIdSent = true;
           }
         }
+        const r = raw as { type?: unknown; subtype?: unknown; skills?: unknown };
+        if (r.type === 'system' && r.subtype === 'init' && Array.isArray(r.skills))
+          this.sink.reportSkills?.(r.skills.filter((x): x is string => typeof x === 'string'));
         for (const draft of this.mapper.map(raw)) this.sink.emit(draft);
       }
     } catch (e) {
@@ -149,6 +163,15 @@ class ClaudeSession implements AdapterSession {
     for (const id of [...this.pending.keys()])
       this.settle(id, { behavior: 'deny', message: 'Interrompu', interrupt: true });
     await this.q.interrupt();
+  }
+
+  /** Commande intégrée de Claude Code : résume la conversation (événement `compact_boundary`). */
+  compact(): void {
+    this.channel.push({
+      type: 'user',
+      message: { role: 'user', content: '/compact' },
+      parent_tool_use_id: null,
+    });
   }
 
   async setMode(mode: PermissionMode): Promise<void> {

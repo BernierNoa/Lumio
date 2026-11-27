@@ -1,4 +1,11 @@
-import type { AdapterCapabilities, AgentEventDraft, Engine, PermissionDecision, PermissionMode, Provider } from '@lumio/protocol';
+import type {
+  AdapterCapabilities,
+  AgentEventDraft,
+  Engine,
+  PermissionDecision,
+  PermissionMode,
+  Provider,
+} from '@lumio/protocol';
 import type { SdkMcpServer } from './mcp/launch';
 
 export interface AdapterStartOptions {
@@ -17,6 +24,10 @@ export interface AdapterStartOptions {
   mcpServers?: Record<string, SdkMcpServer>;
   /** Valeurs à masquer dans tout ce que l'adaptateur remonte (sorties d'outils, erreurs, statuts). */
   secretValues?: readonly string[];
+  /** Plugins locaux à charger (dossiers) : skills de Lumio. Claude seulement. */
+  plugins?: readonly string[];
+  /** Skills proposés au modèle (filtre) ; absent = tous ceux que Claude Code découvre. Claude seulement. */
+  skills?: readonly string[];
 }
 
 /** Canal par lequel un adaptateur remonte ce qui se passe, sans jamais connaître le stockage ni le WebSocket. */
@@ -26,6 +37,8 @@ export interface AdapterSink {
   setEngineSessionId(id: string): void;
   /** Panne irrécupérable de l'adaptateur : le core isole la session sans toucher aux autres. */
   crash(error: unknown): void;
+  /** Skills découverts par le moteur au démarrage (noms tels que vus par le modèle). */
+  reportSkills?(names: string[]): void;
 }
 
 /** Une session vivante d'un moteur (un process Claude Code, un rejeu de fixture…). */
@@ -36,6 +49,8 @@ export interface AdapterSession {
   setMode(mode: PermissionMode): Promise<void>;
   setModel(model: string): Promise<void>;
   respondPermission(requestId: string, decision: PermissionDecision, message?: string): void;
+  /** Compacte la conversation (capacité `compact`). */
+  compact?(): void;
   close(): Promise<void>;
 }
 
@@ -49,6 +64,7 @@ export const CLAUDE_CAPABILITIES: AdapterCapabilities = {
   dynamicModels: false,
   chatNoTools: true,
   switchModelMidSession: true,
+  compact: true,
 };
 
 export const CODEX_CAPABILITIES: AdapterCapabilities = {
@@ -61,6 +77,7 @@ export const CODEX_CAPABILITIES: AdapterCapabilities = {
   dynamicModels: false,
   chatNoTools: false,
   switchModelMidSession: true,
+  compact: false,
 };
 
 export const AGY_CAPABILITIES: AdapterCapabilities = {
@@ -73,6 +90,7 @@ export const AGY_CAPABILITIES: AdapterCapabilities = {
   dynamicModels: true,
   chatNoTools: false,
   switchModelMidSession: false,
+  compact: false,
 };
 
 export const CAPABILITIES_BY_PROVIDER: Record<Provider, AdapterCapabilities> = {

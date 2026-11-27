@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { type AgentEvent, AgentEventSchema } from './events';
 import { BrowserState } from './browser';
+import { SkillDraft, SkillImportItem, SkillInfo } from './skills';
 import { DirListing, RemoteConnectResult, RemoteHostInfo, RemoteStatus } from './remote';
 import {
   AppSettings,
@@ -36,6 +37,7 @@ export const ErrorCode = z.enum([
   'host_key_unknown',
   'host_key_changed',
   'remote_error',
+  'unknown_skill',
   'unsupported_capability',
   'adapter_error',
   'invalid_path',
@@ -115,6 +117,14 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('remote.disconnect', Ok),
   reply('remote.stopServer', Ok),
   reply('fs.listDirs', DirListing),
+  reply('session.compact', Ok),
+  reply('skills.list', z.object({ skills: z.array(SkillInfo) })),
+  reply('skills.get', z.object({ skill: SkillDraft })),
+  reply('skills.save', z.object({ skills: z.array(SkillInfo) })),
+  reply('skills.remove', z.object({ skills: z.array(SkillInfo) })),
+  reply('skills.setEnabled', z.object({ skills: z.array(SkillInfo) })),
+  reply('skills.importPreview', z.object({ path: z.string(), items: z.array(SkillImportItem) })),
+  reply('skills.import', z.object({ skills: z.array(SkillInfo) })),
   reply('settings.get', z.object({ settings: AppSettings })),
   reply('settings.update', z.object({ settings: AppSettings })),
   reply('claude.check', z.object({ check: ClaudeCheck })),

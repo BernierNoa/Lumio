@@ -194,6 +194,10 @@ Une `WebContentsView` unique (processus principal, profil `persist:lumio-browser
 
 Le cœur LOCAL se connecte en SSH (ssh2, clé / agent / mot de passe, clé d'hôte vérifiée à la première connexion puis épinglée), installe sur le serveur le cœur de la même version (`~/.lumio-server/<version>`, paquet Linux x64 publié avec la release et vérifié par SHA-256 ; Claude Code récupéré par npm sur le serveur), le lance détaché (`--server`, 127.0.0.1 seulement, secrets en fichier 0600) et ouvre un tunnel local. L'interface s'y branche comme au cœur local : projets, sessions, terminal et fichiers du serveur ; les sessions continuent quand Lumio est fermé. Page **Serveurs**, sélecteur de machine dans la barre de titre, choix d'un dossier distant (`fs.listDirs`). Aucune IPC ajoutée : commandes `remote.*` en WebSocket vers le cœur local. Doc : `docs/remote.md`.
 
+### Phase 11 — Économie de tokens et skills — ✅ fait (mesures réelles, tests unitaires, e2e Electron, tour réel Claude : skill invoqué, compaction 13,8 k → 2,4 k, le 2026-11-27)
+
+Mesures de consommation (`docs/skills-et-tokens.md`) → filtre des skills (option `skills` du SDK, −46 % au 1er tour d'une session de code), jauge de contexte par session (`turn.completed.contextTokens`/`contextWindow`), compaction à la demande (`session.compact`, événement `context.compacted`, capacité `compact`). Page **Skills** : skills Lumio (création, édition, import de `~/.claude/skills`) servis par un plugin local, skills de Claude Code découverts et cochables ; réglage `skillFilter`.
+
 ## 8. Définition du MVP terminé
 
 - [~] L'installateur Windows s'installe et l'app démarre sans terminal ouvert (construit + smoke Linux ; à valider sous Windows).

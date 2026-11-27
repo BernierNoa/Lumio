@@ -4,7 +4,13 @@ import { ErrorCard } from '../chat/ErrorCards';
 import { Message, Skeleton, Thinking } from '../chat/ConversationView';
 import { useChat, useRuntime } from '../chat/runtime';
 import { buildTranscript, isThinking } from '../chat/transcript';
-import { PROVIDER_INFO, ProviderBadge, capabilitiesOf, modelsForProvider } from '../app/providers-ui';
+import {
+  PROVIDER_INFO,
+  ProviderBadge,
+  capabilitiesOf,
+  modelsForProvider,
+} from '../app/providers-ui';
+import { CompactedDivider, ContextMeter } from '../chat/ContextMeter';
 import { EmptyState } from '../shell/EmptyState';
 import { IconBranch, IconCode } from '../shell/icons';
 import { McpIndicator } from '../mcp/McpIndicator';
@@ -122,6 +128,7 @@ export function CodeConversation() {
             </select>
           );
         })()}
+        <ContextMeter sessionId={session.id} provider={session.provider} />
         <McpIndicator sessionId={session.id} projectId={session.projectId} />
       </header>
       {capabilitiesOf(session.provider, providers).staticPermissionsOnly && (
@@ -205,6 +212,8 @@ export function CodeConversation() {
                       Terminée (interrompue)
                     </p>
                   );
+                case 'compacted':
+                  return <CompactedDivider key={`c-${item.seq}`} item={item} />;
               }
             })}
             {thinking && !waitingPerm && <Thinking />}

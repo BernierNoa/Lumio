@@ -9,6 +9,7 @@ import {
 import { EmptyState } from '../shell/EmptyState';
 import { IconChat } from '../shell/icons';
 import { Composer } from './Composer';
+import { CompactedDivider, ContextMeter } from './ContextMeter';
 import { ErrorCard, PermissionCard } from './ErrorCards';
 import { Markdown } from './Markdown';
 import { useChat, useRuntime } from './runtime';
@@ -211,6 +212,7 @@ export function ConversationView() {
             ))}
           </select>
         </label>
+        {session && <ContextMeter sessionId={session.id} provider={session.provider} />}
       </header>
       {!caps.chatNoTools && (
         <div
@@ -276,6 +278,8 @@ export function ConversationView() {
                       Réponse interrompue
                     </p>
                   );
+                case 'compacted':
+                  return <CompactedDivider key={`c-${item.seq}`} item={item} />;
                 case 'tool':
                   return null; // aucun outil dans le chat
               }

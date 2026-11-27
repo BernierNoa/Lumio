@@ -14,6 +14,7 @@ import {
 } from './common';
 import { BrowserUrl } from './browser';
 import { RemoteHostInput, RemoteHostPatch } from './remote';
+import { SkillDraft, SkillName } from './skills';
 
 /** Une commande = `{ id, type, ...params }` ; `id` sert à corréler la réponse. */
 function cmd<T extends string, S extends z.ZodRawShape>(type: T, shape: S) {
@@ -203,6 +204,18 @@ export const clientCommands = [
   cmd('remote.stopServer', { remoteId: Id }),
   /** Dossiers d'un répertoire de la machine du cœur (absent : dossier personnel). */
   cmd('fs.listDirs', { path: z.string().max(4096).optional() }),
+  /** Compacte la conversation (résumé) pour réduire le contexte envoyé à chaque tour. */
+  cmd('session.compact', { sessionId: Id }),
+  /** Skills : ceux de Lumio (modifiables) et ceux découverts dans Claude Code (à cocher). */
+  cmd('skills.list', {}),
+  cmd('skills.get', { name: SkillName }),
+  /** Crée ou met à jour un skill Lumio ; `previousName` pour le renommer. */
+  cmd('skills.save', { skill: SkillDraft, previousName: SkillName.optional() }),
+  cmd('skills.remove', { name: SkillName }),
+  cmd('skills.setEnabled', { skillId: z.string().min(1).max(200), enabled: z.boolean() }),
+  /** Lecture SEULE de `~/.claude/skills` (skills de l'utilisateur) avant import. */
+  cmd('skills.importPreview', {}),
+  cmd('skills.import', { names: z.array(SkillName).min(1).max(200) }),
   cmd('settings.get', {}),
   cmd('settings.update', { patch: AppSettingsPatch }),
   /** Vérifie que Claude Code est utilisable et connecté (booléen constaté, aucun identifiant lu). */

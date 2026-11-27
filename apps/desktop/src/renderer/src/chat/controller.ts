@@ -143,6 +143,15 @@ export class ChatController {
     }
   }
 
+  /** Résume la conversation (moins de tokens renvoyés à chaque tour suivant). */
+  async compact(sessionId: string): Promise<void> {
+    try {
+      await this.client.request({ type: 'session.compact', sessionId });
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
   // ---------- onglet Code ----------
 
   /** Ouvre le sélecteur de dossier (natif, ou celui du serveur distant), puis le core valide et enregistre. */

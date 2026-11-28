@@ -1,3 +1,4 @@
+import { Select } from '@lumio/ui';
 import type { Provider } from '@lumio/protocol';
 import { useLayoutEffect, useMemo, useRef } from 'react';
 import {
@@ -32,7 +33,7 @@ export function Thinking() {
           />
         ))}
       </span>
-      Claude réfléchit…
+      Lumio réfléchit…
     </div>
   );
 }
@@ -161,57 +162,51 @@ export function ConversationView() {
             moteur fake
           </span>
         )}
-        <label className="flex items-center gap-2 text-xs text-fg-2">
-          <span aria-hidden className={`size-2 rounded-full ${PROVIDER_INFO[provider].dotClass}`} />
-          <select
-            value={provider}
-            aria-label="Fournisseur"
-            data-testid="chat-provider-select"
-            disabled={Boolean(session)}
-            title={
-              session
-                ? 'Le fournisseur est fixé à la création de la conversation.'
-                : 'Choisir le fournisseur pour la nouvelle conversation'
-            }
-            onChange={(e) => {
-              const nextP = e.target.value as Provider;
-              setDraftProvider(nextP);
-              const nextModels = modelsForProvider(nextP, providers, settings);
-              setDraftModel(nextModels[0]?.id ?? null);
-            }}
-            className="h-8 rounded-lg border border-transparent bg-transparent px-2 text-sm text-fg transition hover:border-line focus-visible:border-accent disabled:opacity-60"
-          >
-            {enabledProviders.map((p) => (
-              <option key={p} value={p}>
-                {PROVIDER_INFO[p].name} ({PROVIDER_INFO[p].vendor})
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex items-center gap-2 text-xs text-fg-2">
-          <select
-            value={model}
-            aria-label="Modèle"
-            data-testid="chat-model-select"
-            disabled={modelChangeDisabled}
-            title={
-              modelChangeDisabled
-                ? `${PROVIDER_INFO[provider].name} ne permet pas de changer de modèle en cours de session.`
-                : undefined
-            }
-            onChange={(e) => {
-              setDraftModel(e.target.value);
-              void controller.setModel(selectedId, e.target.value);
-            }}
-            className="h-8 rounded-lg border border-transparent bg-transparent px-2 text-sm text-fg transition hover:border-line focus-visible:border-accent disabled:opacity-60"
-          >
-            {availableModels.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Select
+          value={provider}
+          ariaLabel="Fournisseur"
+          testId="chat-provider-select"
+          disabled={Boolean(session)}
+          align="right"
+          title={
+            session
+              ? 'Le fournisseur est fixé à la création de la conversation.'
+              : 'Choisir le fournisseur pour la nouvelle conversation'
+          }
+          leading={
+            <span
+              aria-hidden
+              className={`size-2 rounded-full ${PROVIDER_INFO[provider].dotClass}`}
+            />
+          }
+          options={enabledProviders.map((p) => ({
+            value: p,
+            label: `${PROVIDER_INFO[p].name} (${PROVIDER_INFO[p].vendor})`,
+          }))}
+          onChange={(v) => {
+            const nextP = v as Provider;
+            setDraftProvider(nextP);
+            const nextModels = modelsForProvider(nextP, providers, settings);
+            setDraftModel(nextModels[0]?.id ?? null);
+          }}
+        />
+        <Select
+          value={model}
+          ariaLabel="Modèle"
+          testId="chat-model-select"
+          disabled={modelChangeDisabled}
+          align="right"
+          title={
+            modelChangeDisabled
+              ? `${PROVIDER_INFO[provider].name} ne permet pas de changer de modèle en cours de session.`
+              : undefined
+          }
+          options={availableModels.map((m) => ({ value: m.id, label: m.label }))}
+          onChange={(v) => {
+            setDraftModel(v);
+            void controller.setModel(selectedId, v);
+          }}
+        />
         {session && <ContextMeter sessionId={session.id} provider={session.provider} />}
       </header>
       {!caps.chatNoTools && (
@@ -220,8 +215,10 @@ export function ConversationView() {
           data-testid="chat-tools-warning"
           className="border-b border-warn/30 bg-warn/10 px-4 py-1.5 text-xs text-warn"
         >
-          {PROVIDER_INFO[provider].name} ne propose pas de mode « aucun outil » : le chat s’exécute
-          dans le mode le plus restrictif ({provider === 'codex' ? 'read-only' : 'plan'}).
+          {PROVIDER_INFO[provider].name} ne propose pas de mode « aucun outil » : le chat s’exécute{' '}
+          {provider === 'codex'
+            ? 'dans le mode le plus restrictif (read-only).'
+            : 'en mode auto : rien de dangereux sans ton accord.'}
         </div>
       )}
 

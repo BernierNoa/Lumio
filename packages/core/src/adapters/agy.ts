@@ -1,7 +1,13 @@
 import type { Engine, PermissionMode } from '@lumio/protocol';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { AGY_CAPABILITIES, type AdapterSession, type AdapterSink, type AdapterStartOptions, type AgentAdapter } from '../adapter';
+import {
+  AGY_CAPABILITIES,
+  type AdapterSession,
+  type AdapterSink,
+  type AdapterStartOptions,
+  type AgentAdapter,
+} from '../adapter';
 import { prepareAgyMcp, type AgyMcpPrepared } from '../mcp/provider-config';
 import { redactSecrets } from '../mcp/redact';
 import { AgyEventMapper, agyConversationIdOf } from './agy-mapper';
@@ -59,8 +65,9 @@ class AgySession implements AdapterSession {
   }
 
   private agyMode(): 'plan' | 'accept-edits' | 'auto' {
-    if (this.start.restrictTools || this.mode === 'plan') return 'plan';
-    return 'accept-edits';
+    // Chat (pas de mode « sans outil ») : `auto` laisse l'agent travailler sans rien de dangereux ni écriture non validée.
+    if (this.mode === 'plan') return 'plan';
+    return this.start.restrictTools ? 'auto' : 'accept-edits';
   }
 
   private buildEnv(): NodeJS.ProcessEnv {

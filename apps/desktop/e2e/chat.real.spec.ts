@@ -5,7 +5,7 @@
  *   PowerShell : $env:LUMIO_E2E_CLAUDE=1; pnpm e2e
  */
 import { expect, test } from '@playwright/test';
-import { launch, newUserData, send } from './helpers';
+import { launch, newUserData, pick, send } from './helpers';
 
 test.skip(
   !process.env['LUMIO_E2E_CLAUDE'],
@@ -18,7 +18,7 @@ test('discuter avec le vrai Claude depuis le Chat, puis retrouver la conversatio
   let { app, page, errors } = await launch(userData, { LUMIO_ENGINE: 'claude' });
   await expect(page.getByText('moteur fake')).toHaveCount(0);
 
-  await page.getByLabel('Modèle').selectOption('claude-haiku-5-5');
+  await pick(page, 'chat-model-select', 'claude-haiku-5-5');
   await send(page, 'Réponds uniquement par le mot : pong');
   await expect(page.getByTestId('msg-user').first()).toContainText('pong');
   const reply = page.locator('[data-testid="msg-assistant"][data-streaming="false"]').first();

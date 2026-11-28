@@ -104,3 +104,9 @@ export function makePlainDir(name: string): string {
   writeFileSync(join(dir, 'notes.txt'), 'bonjour\n');
   return dir;
 }
+
+/** Choisit une option dans une liste `Select` de l'app (bouton + liste déroulante). */
+export async function pick(page: Page, testId: string, value: string): Promise<void> {
+  await page.getByTestId(testId).click();
+  await page.locator(`[role="listbox"] [role="option"][data-value="${value}"]`).click();
+}

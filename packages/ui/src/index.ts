@@ -4,6 +4,7 @@ export { Input } from './components/Input';
 export { Kbd } from './components/Kbd';
 export { Logo } from './components/Logo';
 export { SidebarItem, type SidebarItemProps } from './components/SidebarItem';
+export { Select, type SelectOption, type SelectProps } from './components/Select';
 export { Tabs, type TabItem, type TabsProps } from './components/Tabs';
 export { Tooltip, type TooltipProps } from './components/Tooltip';
 export { cn } from './cn';

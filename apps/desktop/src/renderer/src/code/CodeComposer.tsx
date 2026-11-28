@@ -1,4 +1,4 @@
-import { Button } from '@lumio/ui';
+import { Button, Select } from '@lumio/ui';
 import type { PermissionMode } from '@lumio/protocol';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { IconSend, IconStop } from '../shell/icons';
@@ -179,20 +179,16 @@ export function CodeComposer(p: CodeComposerProps) {
             className="max-h-[200px] min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-sm text-fg outline-none placeholder:text-fg-2 disabled:opacity-60"
           />
           <div className="flex items-center justify-between gap-2">
-            <select
+            <Select
               value={p.mode}
-              aria-label="Mode de permission"
-              data-testid="mode-select"
-              onChange={(e) => p.onMode(e.target.value as PermissionMode)}
+              ariaLabel="Mode de permission"
+              testId="mode-select"
+              placement="top"
               title="Maj+Tab change de mode · Échap interrompt · @ joint un fichier"
-              className="h-8 rounded-lg border border-transparent bg-transparent px-2 text-xs text-fg-2 transition hover:border-line hover:text-fg focus-visible:border-accent"
-            >
-              {MODES.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
+              options={MODES.map((m) => ({ value: m.id, label: m.label }))}
+              onChange={(v) => p.onMode(v as PermissionMode)}
+              className="h-8 border-transparent bg-transparent text-xs text-fg-2 hover:text-fg"
+            />
 
             {p.working ? (
               <Button

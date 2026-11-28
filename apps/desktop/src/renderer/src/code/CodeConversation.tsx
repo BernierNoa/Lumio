@@ -1,3 +1,4 @@
+import { Select } from '@lumio/ui';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { StatusBanners } from '../chat/ChatView';
 import { ErrorCard } from '../chat/ErrorCards';
@@ -107,25 +108,21 @@ export function CodeConversation() {
           const curModel = session.model ?? models[0]?.id ?? settings.defaultCodeModel;
           const disabled = !caps.switchModelMidSession;
           return (
-            <select
+            <Select
               value={curModel}
-              aria-label="Modèle de la session"
-              data-testid="session-model-select"
+              ariaLabel="Modèle de la session"
+              testId="session-model-select"
               disabled={disabled}
+              align="right"
               title={
                 disabled
                   ? `${PROVIDER_INFO[session.provider].name} ne permet pas de changer de modèle en cours de session.`
                   : 'Changer de modèle pour le tour suivant'
               }
-              onChange={(e) => void controller.setModel(session.id, e.target.value)}
-              className="h-7 max-w-[8.5rem] shrink-0 rounded-lg border border-transparent bg-transparent px-2 text-xs text-fg transition hover:border-line focus-visible:border-accent disabled:opacity-60"
-            >
-              {models.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </select>
+              options={models.map((m) => ({ value: m.id, label: m.label }))}
+              onChange={(v) => void controller.setModel(session.id, v)}
+              className="h-7 max-w-[11rem] shrink-0 border-transparent bg-transparent text-xs"
+            />
           );
         })()}
         <ContextMeter sessionId={session.id} provider={session.provider} />

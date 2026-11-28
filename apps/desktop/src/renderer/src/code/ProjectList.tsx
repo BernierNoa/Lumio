@@ -1,4 +1,4 @@
-import { Button, Input } from '@lumio/ui';
+import { Button, Input, Select } from '@lumio/ui';
 import type { ProjectInfo, Provider, SessionInfo } from '@lumio/protocol';
 import { PROVIDER_INFO, enabledProviderList, modelsForProvider } from '../app/providers-ui';
 import { useMemo, useState } from 'react';
@@ -467,39 +467,31 @@ export function ProjectList() {
       <div className="border-t border-line px-3 pt-2.5 pb-3">
         <p className="mb-1.5 text-[11px] text-fg-2">Nouvelle session avec</p>
         <div className="grid grid-cols-2 gap-1.5">
-          <select
+          <Select
             value={newProvider}
-            aria-label="Fournisseur Code"
+            ariaLabel="Fournisseur Code"
             title="Fournisseur de la prochaine session"
-            data-testid="code-provider-select"
-            onChange={(e) => {
-              const p = e.target.value as Provider;
+            testId="code-provider-select"
+            placement="top"
+            className="h-8 w-full min-w-0 text-xs"
+            options={enabledProviders.map((p) => ({ value: p, label: PROVIDER_INFO[p].name }))}
+            onChange={(v) => {
+              const p = v as Provider;
               setPickedProvider(p);
               const ms = modelsForProvider(p, providers, settings);
               setPickedModel(ms[0]?.id ?? null);
             }}
-            className="h-8 min-w-0 rounded-lg border border-line bg-panel px-2 text-xs text-fg focus-visible:border-accent"
-          >
-            {enabledProviders.map((p) => (
-              <option key={p} value={p}>
-                {PROVIDER_INFO[p].name}
-              </option>
-            ))}
-          </select>
-          <select
+          />
+          <Select
             value={newModel}
-            aria-label="Modèle Code"
+            ariaLabel="Modèle Code"
             title="Modèle de la prochaine session"
-            data-testid="code-model-select"
-            onChange={(e) => setPickedModel(e.target.value)}
-            className="h-8 min-w-0 rounded-lg border border-line bg-panel px-2 text-xs text-fg focus-visible:border-accent"
-          >
-            {availableModels.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </select>
+            testId="code-model-select"
+            placement="top"
+            className="h-8 w-full min-w-0 text-xs"
+            options={availableModels.map((m) => ({ value: m.id, label: m.label }))}
+            onChange={setPickedModel}
+          />
         </div>
       </div>
     </section>

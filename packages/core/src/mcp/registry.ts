@@ -401,7 +401,6 @@ export class McpRegistry implements McpLaunchResolver {
   /** Construit `mcpServers` d'une session de code. Un serveur défaillant ne bloque jamais la session. */
   async resolveSession(session: SessionInfo): Promise<McpLaunch> {
     const launch: McpLaunch = { servers: {}, statuses: [], secretValues: [] };
-    if (session.kind !== 'code') return launch;
     const chosen = this.selected(session, this.repo.listMcp(), this.repo.listMcpBindings());
     for (const row of chosen) {
       try {

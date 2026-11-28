@@ -107,8 +107,8 @@ export function modelsForProvider(
   }
   const custom = settings.customModels?.[provider];
   if (custom && custom.length > 0) {
-    const defaults = new Map(DEFAULT_MODELS_BY_PROVIDER[provider].map((m) => [m.id, m.label]));
-    return custom.map((id) => ({ id, label: defaults.get(id) ?? id }));
+    const defaults = new Map(DEFAULT_MODELS_BY_PROVIDER[provider].map((m) => [m.id, m]));
+    return custom.map((id) => defaults.get(id) ?? { id, label: id });
   }
   if (status && status.models.length > 0) return status.models;
   return [...DEFAULT_MODELS_BY_PROVIDER[provider]];

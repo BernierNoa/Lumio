@@ -1,7 +1,13 @@
-import type { Engine, PermissionMode } from '@lumio/protocol';
+import type { Effort, Engine, PermissionMode } from '@lumio/protocol';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { CODEX_CAPABILITIES, type AdapterSession, type AdapterSink, type AdapterStartOptions, type AgentAdapter } from '../adapter';
+import {
+  CODEX_CAPABILITIES,
+  type AdapterSession,
+  type AdapterSink,
+  type AdapterStartOptions,
+  type AgentAdapter,
+} from '../adapter';
 import { prepareCodexMcp, type CodexMcpPrepared } from '../mcp/provider-config';
 import { redactSecrets } from '../mcp/redact';
 import { CodexEventMapper, codexThreadIdOf } from './codex-mapper';
@@ -36,6 +42,7 @@ class CodexSession implements AdapterSession {
   private threadId: string | null;
   private mode: PermissionMode;
   private model: string | null;
+  private effort: Effort | null;
   private activeChild: ChildProcess | null = null;
   private interrupted = false;
   private closed = false;
@@ -49,6 +56,7 @@ class CodexSession implements AdapterSession {
     this.threadId = start.resume ?? null;
     this.mode = start.permissionMode;
     this.model = start.model ?? null;
+    this.effort = start.effort ?? null;
     const servers = start.mcpServers ?? {};
     this.mcpPrepared = Object.keys(servers).length ? prepareCodexMcp(servers) : null;
     if (Object.keys(servers).length) {
@@ -75,6 +83,8 @@ class CodexSession implements AdapterSession {
   private buildArgs(prompt: string): string[] {
     const base = ['--json', '--skip-git-repo-check', '--ignore-user-config'];
     if (this.model) base.push('-m', this.model);
+    if (this.effort)
+      base.push('-c', `model_reasoning_effort="${this.effort === 'max' ? 'xhigh' : this.effort}"`);
     if (this.mcpPrepared?.configArgs.length) base.push(...this.mcpPrepared.configArgs);
 
     if (this.threadId) {
@@ -172,6 +182,11 @@ class CodexSession implements AdapterSession {
 
   async setModel(model: string): Promise<void> {
     this.model = model;
+    await Promise.resolve();
+  }
+
+  async setEffort(effort: Effort | null): Promise<void> {
+    this.effort = effort;
     await Promise.resolve();
   }
 

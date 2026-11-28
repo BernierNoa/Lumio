@@ -511,6 +511,17 @@ export function SettingsView() {
                   />
                 </Row>
                 <Row
+                  title="Outils dans le Chat"
+                  hint="Le Chat peut utiliser les serveurs MCP activés pour tous les projets et le navigateur intégré (si proposé à l’agent). Chaque outil reste soumis à ton autorisation. S’applique aux prochaines conversations."
+                >
+                  <Toggle
+                    label="Outils dans le Chat"
+                    testId="setting-chat-tools"
+                    checked={settings.chatTools}
+                    onChange={(v) => void app.updateSettings({ chatTools: v })}
+                  />
+                </Row>
+                <Row
                   title="Effacer les données du navigateur"
                   hint="Cookies, connexions, stockage et cache du navigateur intégré (profil séparé de Lumio et de ton navigateur habituel)."
                 >

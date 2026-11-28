@@ -284,3 +284,34 @@ describe('SessionManager + FakeAdapter', () => {
     expect(manager.list()).toEqual([]);
   });
 });
+
+describe('effort de réflexion', () => {
+  it('est enregistré à la création, modifiable, et transmis au moteur vivant', async () => {
+    const seen: Array<string | null | undefined> = [];
+    const adapter: AgentAdapter = {
+      engine: 'fake',
+      capabilities: CLAUDE_CAPABILITIES,
+      start(opts: AdapterStartOptions): AdapterSession {
+        seen.push(opts.effort);
+        return {
+          send: () => undefined,
+          interrupt: async () => undefined,
+          setMode: async () => undefined,
+          setModel: async () => undefined,
+          setEffort: async (e) => void seen.push(e),
+          respondPermission: () => undefined,
+          close: async () => undefined,
+        };
+      },
+    };
+    const mgr = makeManager(repo, { fake: adapter });
+    const s = mgr.create({ ...params, effort: 'high' });
+    expect(s.effort).toBe('high');
+    mgr.start(s.id);
+    await mgr.setEffort(s.id, 'low');
+    expect(mgr.get(s.id).session.effort).toBe('low');
+    expect(seen).toEqual(['high', 'low']);
+    await mgr.setEffort(s.id, null);
+    expect(mgr.get(s.id).session.effort).toBeNull();
+  });
+});

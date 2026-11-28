@@ -1,6 +1,7 @@
 import type {
   AdapterCapabilities,
   AgentEventDraft,
+  Effort,
   Engine,
   PermissionDecision,
   PermissionMode,
@@ -11,6 +12,8 @@ import type { SdkMcpServer } from './mcp/launch';
 export interface AdapterStartOptions {
   cwd: string;
   model?: string | null;
+  /** Effort de réflexion (null/absent : défaut du modèle). */
+  effort?: Effort | null;
   permissionMode: PermissionMode;
   /** Identifiant de session du moteur à reprendre (`resume`). */
   resume?: string | null;
@@ -48,6 +51,8 @@ export interface AdapterSession {
   interrupt(): Promise<void>;
   setMode(mode: PermissionMode): Promise<void>;
   setModel(model: string): Promise<void>;
+  /** Change l'effort de réflexion (à partir du tour suivant). Absent : pas de réglage (Gemini : variantes de modèle). */
+  setEffort?(effort: Effort | null): Promise<void>;
   respondPermission(requestId: string, decision: PermissionDecision, message?: string): void;
   /** Compacte la conversation (capacité `compact`). */
   compact?(): void;

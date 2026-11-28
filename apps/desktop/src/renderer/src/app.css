@@ -240,3 +240,23 @@
     animation: none;
   }
 }
+
+/* Apparition douce des messages du chat (désactivée si l'utilisateur réduit les animations). */
+@keyframes msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.msg-in {
+  animation: msg-in 0.22s var(--ease-out) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .msg-in {
+    animation: none;
+  }
+}

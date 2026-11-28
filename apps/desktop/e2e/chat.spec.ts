@@ -12,7 +12,7 @@ test('créer, envoyer, voir le streaming, interrompre, redémarrer, retrouver', 
 
   // État vide
   await expect(page.getByTestId('list-empty')).toBeVisible();
-  await expect(page.getByText('Commence une conversation')).toBeVisible();
+  await expect(page.getByText('Comment puis-je t’aider ?')).toBeVisible();
   await snap(page, 'chat-empty');
 
   // Envoi : la réponse arrive en streaming (texte partiel visible avant la fin)

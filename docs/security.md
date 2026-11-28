@@ -26,6 +26,15 @@ des sites et téléchargements refusés. L'agent y accède par un MCP local (127
 ses outils suivent le mode de permission de la session. Détails et limites (connexions du profil, injection de prompt) :
 [browser.md](browser.md).
 
+## Chat : outils et aperçus
+
+Le Chat n'a aucun outil intégré (pas de fichiers, pas de terminal) mais peut appeler les serveurs MCP de portée globale
+et le navigateur intégré (réglage « Outils dans le Chat ») ; chaque appel suit le mode de permission de la conversation.
+Les pages HTML affichées en aperçu sont servies par le cœur (127.0.0.1, adresse aléatoire de 192 bits, en mémoire) dans
+un iframe `sandbox="allow-scripts"` : origine opaque (aucun accès à l'application, à ses données ni au WebSocket), et
+CSP `default-src 'none'` sans `connect-src`, donc aucune requête sortante, formulaire ni fenêtre. Les ressources
+(images, styles, scripts, polices) ne peuvent venir que de `https`.
+
 ## Serveurs distants
 
 Connexion SSH depuis le cœur local (ssh2) ; clé d'hôte vérifiée (empreinte `SHA256:` confirmée par l'utilisateur à la

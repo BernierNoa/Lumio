@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  Effort,
   Engine,
   Id,
   McpEnvName,
@@ -114,6 +115,7 @@ export const clientCommands = [
     title: z.string().optional(),
     projectId: Id.optional(),
     model: z.string().optional(),
+    effort: Effort.optional(),
     permissionMode: PermissionMode.default('default'),
   }),
   cmd('session.send', {
@@ -125,6 +127,7 @@ export const clientCommands = [
   cmd('session.interrupt', sessionId),
   cmd('session.setMode', { ...sessionId, mode: PermissionMode }),
   cmd('session.setModel', { ...sessionId, model: z.string().min(1) }),
+  cmd('session.setEffort', { ...sessionId, effort: Effort.nullable() }),
   cmd('permission.respond', {
     ...sessionId,
     requestId: Id,
@@ -250,6 +253,8 @@ export const clientCommands = [
   }),
   /** Serveurs MCP effectivement injectés dans les sessions d'un projet (noms seulement). */
   cmd('mcp.active', { projectId: Id }),
+  /** Dépose une page HTML à afficher en aperçu isolé (servie par le cœur, adresse non devinable). */
+  cmd('artifact.put', { html: z.string().min(1).max(2_000_000) }),
 ] as const;
 
 export const ClientMessageSchema = z.discriminatedUnion('type', [...clientCommands]);

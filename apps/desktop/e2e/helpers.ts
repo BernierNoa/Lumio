@@ -1,4 +1,9 @@
-import { _electron as electron, type ElectronApplication, type Page } from '@playwright/test';
+import {
+  _electron as electron,
+  expect,
+  type ElectronApplication,
+  type Page,
+} from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -105,8 +110,15 @@ export function makePlainDir(name: string): string {
   return dir;
 }
 
-/** Choisit une option dans une liste `Select` de l'app (bouton + liste déroulante). */
+/**
+ * Choisit une option dans une liste `Select` de l'app (bouton + liste déroulante). Réessaie : juste après le
+ * démarrage, l'interface se remonte une fois quand la vérification de Claude se termine (la liste s'est alors fermée).
+ */
 export async function pick(page: Page, testId: string, value: string): Promise<void> {
-  await page.getByTestId(testId).click();
-  await page.locator(`[role="listbox"] [role="option"][data-value="${value}"]`).click();
+  await expect(async () => {
+    await page.getByTestId(testId).click({ timeout: 4000 });
+    await page
+      .locator(`[role="listbox"] [role="option"][data-value="${value}"]`)
+      .click({ timeout: 4000 });
+  }).toPass({ timeout: 30_000 });
 }

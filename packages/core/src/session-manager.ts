@@ -2,6 +2,7 @@ import {
   ProtocolError,
   type AgentEvent,
   type AgentEventDraft,
+  type Effort,
   type Engine,
   type PermissionDecision,
   type PermissionMode,
@@ -30,6 +31,7 @@ export interface CreateSessionParams {
   title?: string | undefined;
   projectId?: string | undefined;
   model?: string | undefined;
+  effort?: Effort | undefined;
   permissionMode: PermissionMode;
 }
 
@@ -91,7 +93,7 @@ export class SessionManager {
   async prepareMcp(sessionId: string): Promise<void> {
     const resolver = this.options.mcp;
     const session = this.repo.getSession(sessionId);
-    if (!resolver || !session || session.kind !== 'code' || this.live.has(sessionId)) return;
+    if (!resolver || !session || this.live.has(sessionId)) return;
     try {
       this.mcpPrepared.set(sessionId, await resolver.resolveSession(session));
     } catch (e) {
@@ -166,6 +168,7 @@ export class SessionManager {
       provider,
       engine,
       model: params.model ?? null,
+      effort: params.effort ?? null,
       permissionMode: params.permissionMode,
       cwd,
       branch,
@@ -203,6 +206,7 @@ export class SessionManager {
         {
           cwd: session.cwd,
           model: session.model,
+          effort: session.effort,
           permissionMode: session.permissionMode,
           resume: session.engineSessionId,
           restrictTools: session.kind === 'chat',
@@ -325,6 +329,15 @@ export class SessionManager {
     }
     this.patch(sessionId, { model });
     if (live) await this.guard(sessionId, live, () => live.adapterSession.setModel(model));
+  }
+
+  async setEffort(sessionId: string, effort: Effort | null): Promise<void> {
+    const session = this.require(sessionId);
+    this.patch(sessionId, { effort });
+    const live = this.live.get(sessionId);
+    const adapter = this.adapters[session.engine];
+    if (live && adapter && live.adapterSession.setEffort)
+      await this.guard(sessionId, live, () => live.adapterSession.setEffort!(effort));
   }
 
   respondPermission(

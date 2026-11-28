@@ -28,6 +28,7 @@ export const sessions = sqliteTable('sessions', {
   provider: text('provider', { enum: ['claude', 'codex', 'agy'] }).notNull().default('claude'),
   engine: text('engine', { enum: ['claude', 'codex', 'agy', 'fake'] }).notNull(),
   model: text('model'),
+  effort: text('effort', { enum: ['low', 'medium', 'high', 'xhigh', 'max'] }),
   permissionMode: text('permission_mode', { enum: ['default', 'acceptEdits', 'plan'] }).notNull(),
   cwd: text('cwd').notNull(),
   branch: text('branch'),

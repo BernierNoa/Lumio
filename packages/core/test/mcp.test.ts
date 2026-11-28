@@ -193,8 +193,10 @@ describe('registre', () => {
       kind: 'code',
       projectId: p1.id,
       title: 't',
-      provider: 'claude', engine: 'fake',
+      provider: 'claude',
+      engine: 'fake',
       model: null,
+      effort: null,
       permissionMode: 'default',
       cwd: p1.path,
       branch: null,
@@ -216,8 +218,12 @@ describe('registre', () => {
         .sort(),
     ).toEqual(['glob', 'local']);
     expect(await names(null)).toEqual(['glob']);
-    // pas de MCP dans les chats
-    expect((await registry.resolveSession(session({ kind: 'chat' }))).servers).toEqual({});
+    // le chat reçoit les serveurs de portée globale (pas ceux liés à un projet)
+    expect(
+      Object.keys(
+        (await registry.resolveSession(session({ kind: 'chat', projectId: null }))).servers,
+      ),
+    ).toEqual(['glob']);
     expect(() => registry.bind(glob.id, {}, true)).toThrowError(/projet OU une session/);
     expect(() => registry.bind(glob.id, { projectId: 'nope' }, true)).toThrowError(/inconnu/i);
   });

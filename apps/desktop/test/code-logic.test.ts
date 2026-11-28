@@ -30,6 +30,7 @@ const session = (id: string, over: Partial<SessionInfo> = {}): SessionInfo => ({
   title: id,
   provider: 'claude', engine: 'fake',
   model: null,
+  effort: null,
   permissionMode: 'default',
   cwd: '/work',
   branch: 'main',

@@ -168,3 +168,54 @@ describe.skipIf(!enabled)('sessions MCP hermétiques (réel)', () => {
     );
   }, 300_000);
 });
+
+describe.skipIf(!enabled)('chat : outils MCP et effort (réel)', () => {
+  it('un chat reçoit un serveur MCP, l’effort est accepté, l’outil est appelé après autorisation', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lumio-chat-mcp-'));
+    const events: AgentEvent[] = [];
+    const adapter = new ClaudeAdapter();
+    let engineSessionId = '';
+    const session = adapter.start(
+      {
+        cwd: dir,
+        model,
+        effort: 'low',
+        permissionMode: 'default',
+        restrictTools: true,
+        mcpServers: {
+          'lumio-test': {
+            type: 'stdio',
+            command: process.execPath,
+            args: [join(__dirname, 'fixtures', 'mcp-server.mjs')],
+            env: {},
+          },
+        },
+      },
+      {
+        emit: (d) => events.push(d as AgentEvent),
+        setEngineSessionId: (id) => (engineSessionId = id),
+        crash: (e) => {
+          throw e;
+        },
+      },
+    );
+    session.send(
+      "Appelle l'outil echo du serveur lumio-test avec le texte 'ping-chat', puis donne son résultat.",
+    );
+    const req = await waitFor(
+      () => find(events, 'permission.request'),
+      120_000,
+      'permission.request',
+    );
+    expect(req.tool).toContain('lumio-test');
+    session.respondPermission(req.requestId, 'allow');
+    await waitFor(() => events.some((e) => e.type === 'turn.completed'), 120_000, 'fin du tour');
+    const result = events.find((e) => e.type === 'tool.result') as
+      Extract<AgentEvent, { type: 'tool.result' }> | undefined;
+    expect(result?.output).toContain('echo: ping-chat');
+    await session.setEffort?.('high'); // changement d'effort à chaud accepté
+    expect(engineSessionId).toBeTruthy();
+    await session.close();
+    rmSync(dir, { recursive: true, force: true });
+  }, 300_000);
+});

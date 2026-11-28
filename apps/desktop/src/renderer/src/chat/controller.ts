@@ -1,5 +1,6 @@
 import type {
   CoreConnection,
+  Effort,
   PermissionMode,
   ProjectInfo,
   Provider,
@@ -62,15 +63,20 @@ export class ChatController {
     this.store.actions.select(null);
   }
 
-  private async createSession(model: string, provider?: Provider): Promise<SessionInfo> {
+  private async createSession(
+    model: string,
+    provider?: Provider,
+    effort?: Effort | null,
+  ): Promise<SessionInfo> {
     const prov = provider ?? this.store.getState().settings.defaultChatProvider ?? 'claude';
     const r = await this.client.request({
       type: 'session.create',
       kind: 'chat',
       provider: prov,
       engine: this.engine() === 'fake' ? 'fake' : prov,
-      permissionMode: 'default', // explicite : le chat n'a de toute façon aucun outil
+      permissionMode: 'default', // explicite (le moteur choisit sinon son propre défaut)
       model,
+      ...(effort ? { effort } : {}),
     });
     if (r.command !== 'session.create') throw new Error('Réponse inattendue');
     const session = r.data.session;
@@ -80,7 +86,12 @@ export class ChatController {
   }
 
   /** Envoie un message ; crée la conversation si aucune n'est sélectionnée. */
-  async send(text: string, model: string, provider?: Provider): Promise<void> {
+  async send(
+    text: string,
+    model: string,
+    provider?: Provider,
+    effort?: Effort | null,
+  ): Promise<void> {
     const trimmed = text.trim();
     if (!trimmed) return;
     try {
@@ -88,7 +99,7 @@ export class ChatController {
       const session =
         selectedId && sessions[selectedId]
           ? sessions[selectedId]
-          : await this.createSession(model, provider);
+          : await this.createSession(model, provider, effort);
       await this.client.request({ type: 'session.send', sessionId: session.id, text: trimmed });
     } catch (e) {
       this.fail(e);
@@ -138,6 +149,16 @@ export class ChatController {
     if (!sessionId) return;
     try {
       await this.client.request({ type: 'session.setModel', sessionId, model });
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async setEffort(sessionId: string | null, effort: Effort): Promise<void> {
+    this.store.actions.setDraftChatEffort(effort);
+    if (!sessionId) return;
+    try {
+      await this.client.request({ type: 'session.setEffort', sessionId, effort });
     } catch (e) {
       this.fail(e);
     }

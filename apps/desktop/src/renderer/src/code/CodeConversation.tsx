@@ -1,4 +1,6 @@
-import { Select } from '@lumio/ui';
+import { EffortBar, Select } from '@lumio/ui';
+import type { Effort } from '@lumio/protocol';
+import { choiceOf, effortControl, groupModels } from '../chat/effort';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { StatusBanners } from '../chat/ChatView';
 import { ErrorCard } from '../chat/ErrorCards';
@@ -106,23 +108,42 @@ export function CodeConversation() {
           const caps = capabilitiesOf(session.provider, providers);
           const models = modelsForProvider(session.provider, providers, settings);
           const curModel = session.model ?? models[0]?.id ?? settings.defaultCodeModel;
+          const choices = groupModels(models);
+          const effortCtl = effortControl(choices, curModel, session.effort);
           const disabled = !caps.switchModelMidSession;
           return (
-            <Select
-              value={curModel}
-              ariaLabel="Modèle de la session"
-              testId="session-model-select"
-              disabled={disabled}
-              align="right"
-              title={
-                disabled
-                  ? `${PROVIDER_INFO[session.provider].name} ne permet pas de changer de modèle en cours de session.`
-                  : 'Changer de modèle pour le tour suivant'
-              }
-              options={models.map((m) => ({ value: m.id, label: m.label }))}
-              onChange={(v) => void controller.setModel(session.id, v)}
-              className="h-7 max-w-[11rem] shrink-0 border-transparent bg-transparent text-xs"
-            />
+            <>
+              <Select
+                value={choiceOf(choices, curModel)?.id ?? curModel}
+                ariaLabel="Modèle de la session"
+                testId="session-model-select"
+                disabled={disabled}
+                align="right"
+                title={
+                  disabled
+                    ? `${PROVIDER_INFO[session.provider].name} ne permet pas de changer de modèle en cours de session.`
+                    : 'Changer de modèle pour le tour suivant'
+                }
+                options={choices.map((c) => ({ value: c.id, label: c.label }))}
+                onChange={(v) => void controller.setModel(session.id, v)}
+                className="h-7 max-w-[11rem] shrink-0 border-transparent bg-transparent text-xs"
+              />
+              {effortCtl && (
+                <EffortBar
+                  stops={effortCtl.stops}
+                  value={effortCtl.current}
+                  testId="session-effort"
+                  disabled={disabled && !choiceOf(choices, curModel)?.efforts}
+                  title="Effort de réflexion : de faible (rapide) à élevé (approfondi)"
+                  onChange={(v) => {
+                    const r = effortCtl.apply(v as Effort);
+                    if ('model' in r) void controller.setModel(session.id, r.model);
+                    else void controller.setEffort(session.id, r.effort);
+                  }}
+                  className="shrink-0"
+                />
+              )}
+            </>
           );
         })()}
         <ContextMeter sessionId={session.id} provider={session.provider} />

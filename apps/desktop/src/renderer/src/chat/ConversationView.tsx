@@ -1,15 +1,17 @@
-import { Select } from '@lumio/ui';
-import type { Provider } from '@lumio/protocol';
+import { EffortBar, Select } from '@lumio/ui';
+import type { Effort, Provider } from '@lumio/protocol';
 import { useLayoutEffect, useMemo, useRef } from 'react';
+import { useStore } from 'zustand';
 import {
   PROVIDER_INFO,
   capabilitiesOf,
   enabledProviderList,
   modelsForProvider,
 } from '../app/providers-ui';
-import { EmptyState } from '../shell/EmptyState';
-import { IconChat } from '../shell/icons';
+import { ToolCard } from '../code/ToolCard';
+import { IconChat, IconGlobe, IconPlug } from '../shell/icons';
 import { Composer } from './Composer';
+import { choiceOf, effortControl, groupModels } from './effort';
 import { CompactedDivider, ContextMeter } from './ContextMeter';
 import { ErrorCard, PermissionCard } from './ErrorCards';
 import { Markdown } from './Markdown';
@@ -45,29 +47,89 @@ export function Message({
 }) {
   if (item.kind === 'user') {
     return (
-      <div className="flex justify-end" data-testid="msg-user">
-        <div className="max-w-[85%] rounded-2xl rounded-br-md border border-accent/20 bg-accent/10 px-4 py-2.5 text-[0.9375rem] leading-relaxed break-words whitespace-pre-wrap">
+      <div className="msg-in flex justify-end" data-testid="msg-user">
+        <div className="max-w-[85%] rounded-2xl rounded-br-md border border-accent/30 bg-gradient-to-br from-accent/20 to-accent/10 px-4 py-2.5 text-[0.9375rem] leading-relaxed break-words whitespace-pre-wrap shadow-[0_6px_18px_-10px_rgb(0_0_0/0.8)]">
           {item.text}
         </div>
       </div>
     );
   }
   return (
-    <div className="flex gap-3" data-testid="msg-assistant" data-streaming={item.streaming}>
+    <div className="msg-in flex gap-3" data-testid="msg-assistant" data-streaming={item.streaming}>
       <span
         aria-hidden
-        className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-accent/15 ring-1 ring-accent/30"
+        className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-accent/15 ring-1 ring-accent/30"
       >
-        <span className="size-2 rounded-full bg-accent" />
+        <span className="size-2.5 rounded-full bg-accent shadow-accent" />
       </span>
       <div className="min-w-0 flex-1">
+        <div className="mb-1 text-xs font-medium text-fg-2">Lumio</div>
         <Markdown text={item.text} />
         {item.streaming && (
           <span
             aria-hidden
-            className="ml-0.5 inline-block h-4 w-1.5 animate-pulse bg-accent align-middle"
+            className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-accent align-middle"
           />
         )}
+      </div>
+    </div>
+  );
+}
+
+const SUGGESTIONS = [
+  {
+    title: 'Page web',
+    text: 'Crée une jolie page HTML de présentation pour un café de quartier.',
+  },
+  {
+    title: 'Document',
+    text: 'Rédige en Markdown un plan de projet clair avec des étapes et des échéances.',
+  },
+  {
+    title: 'Recherche',
+    text: 'Ouvre le navigateur et résume-moi les dernières actualités sur un sujet de mon choix.',
+  },
+  { title: 'Explication', text: 'Explique-moi simplement comment fonctionne le chiffrement SSH.' },
+] as const;
+
+function Welcome({
+  toolsOn,
+  onPick,
+  disabled,
+}: {
+  toolsOn: boolean;
+  onPick: (text: string) => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-6 px-6 pb-10 text-center">
+      <div className="flex size-16 items-center justify-center rounded-2xl border border-line-strong bg-panel text-accent shadow-accent [&_svg]:size-7">
+        <IconChat />
+      </div>
+      <div>
+        <h2 className="text-2xl font-semibold tracking-tight text-fg">Comment puis-je t’aider ?</h2>
+        <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-fg-2">
+          {toolsOn
+            ? 'Je peux utiliser tes serveurs MCP et le navigateur intégré, et te montrer pages HTML et documents Markdown en aperçu.'
+            : 'Pose une question : les réponses arrivent en streaming, avec aperçu des pages HTML et des documents Markdown.'}
+        </p>
+      </div>
+      <div className="grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2">
+        {SUGGESTIONS.map((sg) => (
+          <button
+            key={sg.title}
+            type="button"
+            disabled={disabled}
+            data-testid="suggestion"
+            onClick={() => onPick(sg.text)}
+            className="group rounded-xl border border-line bg-panel px-4 py-3 text-left transition hover:border-accent/60 hover:bg-panel-3 disabled:opacity-50"
+          >
+            <div className="text-xs font-medium text-accent">{sg.title}</div>
+            <div className="mt-1 text-sm leading-snug text-fg-2 transition group-hover:text-fg">
+              {sg.text}
+            </div>
+          </button>
+        ))}
       </div>
     </div>
   );
@@ -90,7 +152,7 @@ export function Skeleton() {
 }
 
 export function ConversationView() {
-  const { controller, engine, store } = useRuntime();
+  const { controller, engine, store, browser } = useRuntime();
   const selectedId = useChat((s) => s.selectedId);
   const session = useChat((s) => (s.selectedId ? s.sessions[s.selectedId] : undefined));
   const events = useChat((s) => (s.selectedId ? s.events[s.selectedId] : undefined));
@@ -123,6 +185,15 @@ export function ConversationView() {
   const draftModel =
     pickedModel && availableModels.some((m) => m.id === pickedModel) ? pickedModel : fallbackModel;
   const model = session?.model ?? draftModel;
+  const choices = useMemo(() => groupModels(availableModels), [availableModels]);
+  const draftEffort = useChat((s) => s.draftChatEffort);
+  const effort = session ? session.effort : draftEffort;
+  const effortCtl = effortControl(choices, model, effort);
+  const modelChoice = choiceOf(choices, model);
+  const chatTools = settings.chatTools !== false;
+  const mcpCount = useChat((s) => s.mcp.servers.filter((m) => m.enabled && m.enabledGlobal).length);
+  const browserAvailable =
+    useStore(browser.store, (b) => b.state.available) && settings.browserForAgent;
   const modelChangeDisabled = Boolean(session) && !caps.switchModelMidSession;
 
   const items = useMemo(() => buildTranscript(events ?? []), [events]);
@@ -150,10 +221,30 @@ export function ConversationView() {
 
   return (
     <>
-      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-line px-4">
-        <h1 className="min-w-0 flex-1 truncate text-sm font-medium" data-testid="conv-title">
+      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-1.5">
+        <h1 className="min-w-[8rem] flex-1 truncate text-sm font-medium" data-testid="conv-title">
           {session?.title ?? 'Nouveau chat'}
         </h1>
+        {chatTools && (mcpCount > 0 || browserAvailable) && (
+          <span
+            data-testid="chat-tools-chip"
+            title="Outils disponibles dans cette conversation (réglage « Outils dans le Chat »)"
+            className="hidden items-center gap-2 rounded-full border border-line bg-panel px-2.5 py-1 text-[11px] text-fg-2 md:inline-flex"
+          >
+            {mcpCount > 0 && (
+              <span className="inline-flex items-center gap-1 [&_svg]:size-3">
+                <IconPlug />
+                {mcpCount} MCP
+              </span>
+            )}
+            {browserAvailable && (
+              <span className="inline-flex items-center gap-1 [&_svg]:size-3">
+                <IconGlobe />
+                Navigateur
+              </span>
+            )}
+          </span>
+        )}
         {engine() === 'fake' && (
           <span
             className="rounded border border-warn/50 px-1.5 py-0.5 font-mono text-[10px] text-warn"
@@ -191,7 +282,7 @@ export function ConversationView() {
           }}
         />
         <Select
-          value={model}
+          value={modelChoice?.id ?? model}
           ariaLabel="Modèle"
           testId="chat-model-select"
           disabled={modelChangeDisabled}
@@ -201,12 +292,30 @@ export function ConversationView() {
               ? `${PROVIDER_INFO[provider].name} ne permet pas de changer de modèle en cours de session.`
               : undefined
           }
-          options={availableModels.map((m) => ({ value: m.id, label: m.label }))}
+          options={choices.map((c) => ({ value: c.id, label: c.label }))}
           onChange={(v) => {
             setDraftModel(v);
             void controller.setModel(selectedId, v);
           }}
         />
+        {effortCtl && (
+          <EffortBar
+            stops={effortCtl.stops}
+            value={effortCtl.current}
+            testId="chat-effort"
+            disabled={modelChangeDisabled && !modelChoice?.efforts}
+            title="Effort de réflexion : de faible (rapide) à élevé (approfondi)"
+            onChange={(v) => {
+              const r = effortCtl.apply(v as Effort);
+              if ('model' in r) {
+                setDraftModel(r.model);
+                void controller.setModel(selectedId, r.model);
+              } else {
+                void controller.setEffort(selectedId, r.effort);
+              }
+            }}
+          />
+        )}
         {session && <ContextMeter sessionId={session.id} provider={session.provider} />}
       </header>
       {!caps.chatNoTools && (
@@ -233,10 +342,10 @@ export function ConversationView() {
         {!loaded ? (
           <Skeleton />
         ) : items.length === 0 && !thinking ? (
-          <EmptyState
-            icon={<IconChat />}
-            title="Commence une conversation"
-            text="Pose une question à Claude. Les réponses arrivent en streaming. Cette conversation n’a accès ni à tes fichiers ni au terminal."
+          <Welcome
+            toolsOn={chatTools}
+            disabled={unavailable}
+            onPick={(text) => void controller.send(text, model, provider, effort)}
           />
         ) : (
           <div
@@ -278,7 +387,7 @@ export function ConversationView() {
                 case 'compacted':
                   return <CompactedDivider key={`c-${item.seq}`} item={item} />;
                 case 'tool':
-                  return null; // aucun outil dans le chat
+                  return session ? <ToolCard key={item.id} item={item} cwd={session.cwd} /> : null;
               }
             })}
             {thinking && <Thinking />}
@@ -291,7 +400,7 @@ export function ConversationView() {
         {...(reason ? { disabledReason: reason } : {})}
         working={Boolean(working)}
         focusKey={selectedId}
-        onSend={(text) => void controller.send(text, model, provider)}
+        onSend={(text) => void controller.send(text, model, provider, effort)}
         onStop={() => session && void controller.interrupt(session.id)}
       />
     </>

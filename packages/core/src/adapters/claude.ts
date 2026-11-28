@@ -7,7 +7,7 @@ import {
   type Query,
   type SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
-import type { Engine, PermissionDecision, PermissionMode } from '@lumio/protocol';
+import type { Effort, Engine, PermissionDecision, PermissionMode } from '@lumio/protocol';
 import { randomUUID } from 'node:crypto';
 import {
   CLAUDE_CAPABILITIES,
@@ -118,6 +118,7 @@ class ClaudeSession implements AdapterSession {
         ? { mcpServers: start.mcpServers }
         : {}),
       ...(start.model ? { model: start.model } : {}),
+      ...(start.effort ? { effort: start.effort } : {}),
       ...(start.resume ? { resume: start.resume } : {}),
       ...(opts.pathToClaudeCodeExecutable
         ? { pathToClaudeCodeExecutable: opts.pathToClaudeCodeExecutable }
@@ -180,6 +181,10 @@ class ClaudeSession implements AdapterSession {
 
   async setModel(model: string): Promise<void> {
     await this.q.setModel(model);
+  }
+
+  async setEffort(effort: Effort | null): Promise<void> {
+    await this.q.applyFlagSettings({ effortLevel: effort });
   }
 
   respondPermission(requestId: string, decision: PermissionDecision, message?: string): void {

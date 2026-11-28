@@ -36,9 +36,16 @@ export const AdapterCapabilities = z.object({
 });
 export type AdapterCapabilities = z.infer<typeof AdapterCapabilities>;
 
+/** Niveau d'effort de réflexion, du plus rapide au plus poussé. */
+export const Effort = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
+export type Effort = z.infer<typeof Effort>;
+export const EFFORT_ORDER: readonly Effort[] = Effort.options;
+
 export const ProviderModelInfo = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
+  /** Niveaux d'effort réglables sur ce modèle (absent : pas de réglage, ou variantes séparées comme chez Gemini). */
+  efforts: z.array(Effort).optional(),
 });
 export type ProviderModelInfo = z.infer<typeof ProviderModelInfo>;
 
@@ -58,14 +65,14 @@ export type ProviderStatus = z.infer<typeof ProviderStatus>;
 
 export const DEFAULT_MODELS_BY_PROVIDER: Record<Provider, readonly ProviderModelInfo[]> = {
   claude: [
-    { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
-    { id: 'claude-opus-5-5', label: 'Opus 5.5' },
+    { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5', efforts: ['low', 'medium', 'high'] },
+    { id: 'claude-opus-5-5', label: 'Opus 5.5', efforts: ['low', 'medium', 'high'] },
     { id: 'claude-haiku-5-5', label: 'Haiku 5.5' },
   ],
   codex: [
-    { id: 'gpt-5.4', label: 'GPT-5.4' },
-    { id: 'gpt-5.4-mini', label: 'GPT-5.4 Mini' },
-    { id: 'o3', label: 'o3' },
+    { id: 'gpt-5.4', label: 'GPT-5.4', efforts: ['low', 'medium', 'high'] },
+    { id: 'gpt-5.4-mini', label: 'GPT-5.4 Mini', efforts: ['low', 'medium', 'high'] },
+    { id: 'o3', label: 'o3', efforts: ['low', 'medium', 'high'] },
   ],
   agy: [
     { id: 'gemini-4-neon-medium', label: 'Gemini 4 Neon (Medium)' },
@@ -97,6 +104,8 @@ export const SessionInfo = z.object({
   provider: Provider,
   engine: Engine,
   model: z.string().nullable(),
+  /** Effort de réflexion choisi ; null = défaut du modèle. */
+  effort: Effort.nullable().default(null),
   permissionMode: PermissionMode,
   cwd: z.string(),
   branch: z.string().nullable(),
@@ -308,6 +317,8 @@ export const AppSettings = z.object({
   customModels: CustomModelsByProvider,
   /** Navigateur intégré proposé à l'agent (MCP `lumio_browser`) dans les sessions de code. */
   browserForAgent: z.boolean(),
+  /** Le Chat a accès aux serveurs MCP activés (portée globale) et au navigateur intégré. */
+  chatTools: z.boolean(),
   /**
    * Économie de tokens : seuls les skills cochés dans la page Skills sont proposés à l'agent (la liste complète
    * des skills de Claude Code coûte ~2 400 tokens au premier tour de chaque session de code).
@@ -332,6 +343,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     agy: DEFAULT_MODELS_BY_PROVIDER.agy.map((m) => m.id),
   },
   browserForAgent: true,
+  chatTools: true,
   skillFilter: true,
 };
 

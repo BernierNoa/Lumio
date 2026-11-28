@@ -22,6 +22,7 @@ import type { AgentAdapter } from './adapter';
 import { AgyAdapter } from './adapters/agy';
 import { ClaudeAdapter } from './adapters/claude';
 import { CodexAdapter } from './adapters/codex';
+import { ArtifactStore, createArtifactHandler } from './artifacts';
 import { BROWSER_MCP_NAME, BROWSER_MCP_PATH, createBrowserMcpHandler } from './browser/mcp-server';
 import { NoBrowser, type BrowserBackend, type BrowserCall } from './browser/remote-browser';
 import { createLogger, type Logger } from './logger';
@@ -151,13 +152,10 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
    */
   async function withBrowser(session: SessionInfo, base: Promise<McpLaunch>): Promise<McpLaunch> {
     const launch = await base;
-    if (
-      session.kind !== 'code' ||
-      !browser.available ||
-      !bound.url ||
-      !settings.get().browserForAgent
-    )
-      return launch;
+    // Chat : MCP et navigateur seulement si le réglage « Outils dans le Chat » est actif.
+    if (session.kind === 'chat' && !settings.get().chatTools)
+      return { servers: {}, statuses: [], secretValues: [] };
+    if (!browser.available || !bound.url || !settings.get().browserForAgent) return launch;
     if (launch.servers[BROWSER_MCP_NAME]) return launch;
     launch.servers[BROWSER_MCP_NAME] = {
       type: 'http',
@@ -183,8 +181,10 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const gitOf = (projectId: string) => new ProjectGit(projects.pathOf(projectId));
 
   const browserMcp = createBrowserMcpHandler({ backend: browser, token: browserToken, logger });
+  const artifacts = new ArtifactStore();
+  const artifactPage = createArtifactHandler(artifacts);
   const http = createServer((req, res) => {
-    if (browserMcp(req, res)) return;
+    if (browserMcp(req, res) || artifactPage(req, res)) return;
     res.writeHead(426, { 'content-type': 'text/plain' });
     res.end('WebSocket requis');
   });
@@ -319,6 +319,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           title: m.title,
           projectId: m.projectId,
           model: m.model,
+          effort: m.effort,
           permissionMode: m.permissionMode,
         });
         return { type: 'reply', id: m.id, command: m.type, data: { session } };
@@ -344,6 +345,11 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         return { type: 'reply', id: m.id, command: m.type, data: {} };
       case 'session.setModel':
         await manager.setModel(m.sessionId, m.model);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'artifact.put':
+        return { type: 'reply', id: m.id, command: m.type, data: { path: artifacts.put(m.html) } };
+      case 'session.setEffort':
+        await manager.setEffort(m.sessionId, m.effort);
         return { type: 'reply', id: m.id, command: m.type, data: {} };
       case 'permission.respond':
         manager.respondPermission(m.sessionId, m.requestId, m.decision, m.message);

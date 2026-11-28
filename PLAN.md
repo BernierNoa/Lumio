@@ -198,6 +198,10 @@ Le cœur LOCAL se connecte en SSH (ssh2, clé / agent / mot de passe, clé d'hô
 
 Mesures de consommation (`docs/skills-et-tokens.md`) → filtre des skills (option `skills` du SDK, −46 % au 1er tour d'une session de code), jauge de contexte par session (`turn.completed.contextTokens`/`contextWindow`), compaction à la demande (`session.compact`, événement `context.compacted`, capacité `compact`). Page **Skills** : skills Lumio (création, édition, import de `~/.claude/skills`) servis par un plugin local, skills de Claude Code découverts et cochables ; réglage `skillFilter`.
 
+### Phase 12 — Chat utile : outils, aperçus, effort — ✅ fait (tests unitaires, e2e Electron, tour réel Claude : MCP appelé depuis un chat, effort `low` puis `high`, le 2026-11-28)
+
+Le Chat reçoit les serveurs MCP de portée globale et le navigateur intégré (réglage `chatTools`, activé par défaut ; chaque outil reste soumis à autorisation) et affiche leurs appels (`ToolCard`). Les blocs `html`/`svg`/`markdown` d'un message ont un aperçu (onglets Aperçu | Code, copie, enregistrement) : les pages sont déposées au cœur (`artifact.put`) et servies sous une adresse aléatoire (`/artifact/<id>`, CSP sans réseau, `sandbox`) dans un iframe isolé. Barre d'**effort** (faible → élevé) : paramètre `effort` du SDK pour Claude (changement à chaud), `model_reasoning_effort` pour Codex, variantes de modèle pour Gemini (regroupées en une famille) ; colonne `sessions.effort`, commande `session.setEffort`. Refonte visuelle du Chat (accueil à suggestions, messages, cartes d'outils) ; chat Gemini en mode `auto`.
+
 ## 8. Définition du MVP terminé
 
 - [~] L'installateur Windows s'installe et l'app démarre sans terminal ouvert (construit + smoke Linux ; à valider sous Windows).

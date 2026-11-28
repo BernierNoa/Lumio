@@ -3,6 +3,7 @@ import {
   type AgentEvent,
   type AppSettings,
   type ClaudeCheck,
+  type Effort,
   type CoreInfo,
   type CoreStatus,
   type GitDiff,
@@ -97,6 +98,8 @@ export interface ChatState {
   providersLoaded: boolean;
   draftChatProvider: Provider | null;
   draftChatModel: string | null;
+  /** Effort choisi pour la prochaine conversation (null : défaut du modèle). */
+  draftChatEffort: Effort | null;
   coreInfo: CoreInfo | null;
   overlay: Overlay;
   mcp: McpState;
@@ -145,6 +148,7 @@ const initial = (): ChatState => ({
   providersLoaded: false,
   draftChatProvider: null,
   draftChatModel: null,
+  draftChatEffort: null,
   coreInfo: null,
   overlay: null,
   mcp: { servers: [], loaded: false, selectedId: null, testing: {}, active: {} },
@@ -298,6 +302,9 @@ export function createChatStore() {
     },
     setDraftChatProvider(draftChatProvider: Provider | null) {
       set({ draftChatProvider });
+    },
+    setDraftChatEffort(draftChatEffort: Effort | null) {
+      set({ draftChatEffort });
     },
     setDraftChatModel(draftChatModel: string | null) {
       set({ draftChatModel });

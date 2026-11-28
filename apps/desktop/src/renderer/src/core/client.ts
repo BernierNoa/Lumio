@@ -61,6 +61,9 @@ export class CoreClient {
     }
   >();
 
+  /** Adresse HTTP du cœur (même hôte et port que le WebSocket) : aperçus de pages. */
+  httpBase = '';
+
   constructor(private readonly o: ClientOptions) {}
 
   connect(): void {
@@ -108,6 +111,7 @@ export class CoreClient {
       );
       return this.scheduleReconnect();
     }
+    this.httpBase = connection.url.replace(/^ws/, 'http');
     const url = `${connection.url}/?token=${encodeURIComponent(connection.token)}`;
     const socket = (
       this.o.createSocket ?? ((u: string) => new WebSocket(u) as unknown as SocketLike)

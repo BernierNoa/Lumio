@@ -75,6 +75,8 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('session.interrupt', Ok),
   reply('session.setMode', Ok),
   reply('session.setModel', Ok),
+  reply('session.setEffort', Ok),
+  reply('artifact.put', z.object({ path: z.string() })),
   reply('permission.respond', Ok),
   reply('session.rename', Ok),
   reply('session.delete', Ok),

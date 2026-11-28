@@ -1,6 +1,7 @@
 import { memo, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { ArtifactBlock, artifactKind } from './ArtifactBlock';
 import { CodeBlock } from './CodeBlock';
 
 const components: Components = {
@@ -11,7 +12,12 @@ const components: Components = {
       ?.props;
     const language = /language-([\w-]+)/.exec(props?.className ?? '')?.[1];
     const code = String(props?.children ?? '').replace(/\n$/, '');
-    return <CodeBlock code={code} language={language} />;
+    const kind = artifactKind(language);
+    return kind ? (
+      <ArtifactBlock code={code} language={language} kind={kind} />
+    ) : (
+      <CodeBlock code={code} language={language} />
+    );
   },
   code({ className, children, ...rest }) {
     return (

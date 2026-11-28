@@ -32,7 +32,10 @@ export function probeScript(version: string): string {
     `  m=$("$n" -p 'process.versions.node.split(".")[0]' 2>/dev/null) || continue`,
     '  if [ "$m" -ge 22 ] 2>/dev/null; then echo "node=$n"; break; fi',
     'done',
-    `[ -f "$HOME/${SERVER_DIR}/${version}/.installed" ] && echo installed=1`,
+    // Version exacte, sinon une version installée de la même série (x.y.*) : pas de réinstallation pour un correctif.
+    `v=""; if [ -f "$HOME/${SERVER_DIR}/${version}/.installed" ]; then v="${version}"; else`,
+    `  for d in "$HOME/${SERVER_DIR}/${version.split('.').slice(0, 2).join('.')}".*/; do [ -f "$d.installed" ] && v=$(basename "$d"); done; fi`,
+    '[ -n "$v" ] && echo "installed=$v"',
     'exit 0',
   ].join('\n');
 }
@@ -41,12 +44,14 @@ export function parseProbe(out: string): {
   os: string;
   arch: string;
   node?: string;
-  installed: boolean;
+  /** Version déjà installée et utilisable (exacte ou du même x.y). */
+  installed?: string;
 } {
   const os = /os=(\S+)/.exec(out)?.[1] ?? '';
   const arch = /arch=(\S+)/.exec(out)?.[1] ?? '';
   const node = /^node=(.+)$/m.exec(out)?.[1]?.trim();
-  return { os, arch, ...(node ? { node } : {}), installed: /^installed=1$/m.test(out) };
+  const installed = /^installed=([\w.-]+)$/m.exec(out)?.[1];
+  return { os, arch, ...(node ? { node } : {}), ...(installed ? { installed } : {}) };
 }
 
 interface Live {
@@ -176,7 +181,7 @@ export class RemoteManager {
           `Système non pris en charge : ${probe.os || '?'} ${probe.arch || '?'} (Linux x86_64 requis)`,
         );
       if (!probe.node) throw new Error('Node.js 22 ou plus est requis sur le serveur');
-      const dir = `$HOME/${SERVER_DIR}/${version}`;
+      const dir = `$HOME/${SERVER_DIR}/${probe.installed ?? version}`;
 
       if (!probe.installed) {
         this.status(id, 'installing', 'Envoi du serveur Lumio…');

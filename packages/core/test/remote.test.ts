@@ -177,7 +177,7 @@ describe('serveurs distants — connexion', () => {
     const port = (echo.address() as AddressInfo).port;
     const installed = fakeSsh({
       remotePort: port,
-      probe: 'os=Linux arch=x86_64\nnode=/usr/bin/node\ninstalled=1\n',
+      probe: 'os=Linux arch=x86_64\nnode=/usr/bin/node\ninstalled=0.1.5\n',
     });
     const a = manager(installed.connector).m;
     const r = await a.add({ name: 'VPS', host: 'h', username: 'u', auth: 'agent' });
@@ -199,13 +199,14 @@ describe('serveurs distants — connexion', () => {
   });
 
   it('sonde : analyse de la sortie et citation des arguments', () => {
-    expect(parseProbe('os=Linux arch=x86_64\nnode=/home/a b/node\ninstalled=1\n')).toEqual({
+    expect(parseProbe('os=Linux arch=x86_64\nnode=/home/a b/node\ninstalled=0.1.5\n')).toEqual({
       os: 'Linux',
       arch: 'x86_64',
       node: '/home/a b/node',
-      installed: true,
+      installed: '0.1.5',
     });
     expect(probeScript('1.2.3')).toContain('.lumio-server/1.2.3/.installed');
+    expect(probeScript('1.2.3')).toContain('1.2".*/');
     expect(shq("a'b")).toBe(`'a'\\''b'`);
   });
 });

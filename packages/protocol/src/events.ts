@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Id, McpServerStatusName, PermissionDecision, SessionStatus, TurnReason } from './common';
+import { RateLimitStatus, RateLimitWindow } from './usage';
 
 /**
  * Événements d'agent (PLAN §6). Le format est commun à tous les adaptateurs : le renderer ne voit
@@ -65,6 +66,11 @@ export const eventPayloads = {
     trigger: z.enum(['manual', 'auto']),
     preTokens: z.number().int().nonnegative(),
     postTokens: z.number().int().nonnegative().optional(),
+  }),
+  /** Limites de l'abonnement annoncées par le moteur (Claude : `rate_limit_event`). Pas d'élément de conversation. */
+  'rate.limit': z.object({
+    status: RateLimitStatus,
+    windows: z.array(RateLimitWindow).max(20),
   }),
   /** État des serveurs MCP de la session (lancement, puis `system/init` du SDK). Jamais de secret. */
   'mcp.status': z.object({

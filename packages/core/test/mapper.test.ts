@@ -95,3 +95,66 @@ describe('SdkEventMapper (table de mapping PLAN §6)', () => {
     expect(mapper.map('x')).toEqual([]);
   });
 });
+
+describe('SdkEventMapper — quotas', () => {
+  it('traduit rate_limit_event (fenêtres unifiées, secondes → ms)', () => {
+    const mapper = new SdkEventMapper();
+    const out = mapper.map({
+      type: 'rate_limit_event',
+      rate_limit_info: {
+        status: 'allowed_warning',
+        resetsAt: 1795184400,
+        rateLimitType: 'five_hour',
+        unifiedWindows: {
+          five_hour: { utilization: 0.82, resetsAt: 1795184400, status: 'allowed_warning' },
+          seven_day: { utilization: 0.2, resetsAt: 1795251600, status: 'allowed' },
+        },
+      },
+    });
+    expect(out).toEqual([
+      {
+        type: 'rate.limit',
+        status: 'allowed_warning',
+        windows: [
+          {
+            window: 'five_hour',
+            utilization: 0.82,
+            resetsAt: 1795184400000,
+            status: 'allowed_warning',
+          },
+          { window: 'seven_day', utilization: 0.2, resetsAt: 1795251600000, status: 'allowed' },
+        ],
+      },
+    ]);
+  });
+
+  it('sans fenêtres unifiées : utilise la fenêtre principale', () => {
+    const out = new SdkEventMapper().map({
+      type: 'rate_limit_event',
+      rate_limit_info: { status: 'rejected', rateLimitType: 'seven_day', utilization: 1 },
+    });
+    expect(out).toEqual([
+      {
+        type: 'rate.limit',
+        status: 'rejected',
+        windows: [{ window: 'seven_day', utilization: 1, status: 'rejected' }],
+      },
+    ]);
+  });
+
+  it('émet le coût du tour (le total du SDK est cumulé), même après une remise à zéro', () => {
+    const mapper = new SdkEventMapper();
+    const cost = (total: number) => {
+      const e = mapper.map({
+        type: 'result',
+        subtype: 'success',
+        total_cost_usd: total,
+        duration_ms: 1,
+      });
+      return (e[0] as { costUsd?: number }).costUsd;
+    };
+    expect(cost(0.001)).toBeCloseTo(0.001);
+    expect(cost(0.004)).toBeCloseTo(0.003);
+    expect(cost(0.0005)).toBeCloseTo(0.0005);
+  });
+});

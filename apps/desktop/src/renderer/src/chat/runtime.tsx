@@ -12,6 +12,8 @@ import { xtermHost } from '../code/terminal-registry';
 import { BrowserController } from '../browser/browser-controller';
 import { activeMachine } from '../remote/machine';
 import { SkillsController } from '../skills/skills-controller';
+import { UsageController } from '../usage/usage-controller';
+import { LIMIT_WARN, limitAlertKey, windowLabel } from '../usage/usage-logic';
 import { CONNECT_TIMEOUT_MS, RemoteController } from '../remote/remote-controller';
 
 export interface Runtime {
@@ -28,6 +30,8 @@ export interface Runtime {
   browser: BrowserController;
   /** Skills de la machine affichée. */
   skills: SkillsController;
+  /** Quotas et recherche globale de la machine affichée. */
+  usage: UsageController;
   /** Serveurs distants (gérés par le cœur local) et machine affichée. */
   remote: RemoteController;
   /** Client du cœur LOCAL (identique à `client` quand l'interface affiche ce PC). */
@@ -114,6 +118,7 @@ export function createRuntime(): Runtime {
     browser: new BrowserController(client, store),
     remote,
     skills: new SkillsController(client),
+    usage: new UsageController(client),
     engine: getEngine,
   };
 }
@@ -155,10 +160,36 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
         );
       }
     });
+    // Quotas : alerte (une fois par fenêtre et par période) au-delà du seuil ; tableau rafraîchi après chaque tour.
+    const alerted = new Set<string>();
+    const stopUsage = runtime.client.subscribe((m) => {
+      if (m.type !== 'event') return;
+      const e = m.event;
+      if (e.type === 'turn.completed' && runtime.store.getState().tab === 'usage')
+        void runtime.usage.refresh();
+      if (e.type !== 'rate.limit') return;
+      for (const w of e.windows) {
+        const high =
+          w.status === 'rejected' ||
+          w.status === 'allowed_warning' ||
+          (w.utilization ?? 0) >= LIMIT_WARN;
+        const key = limitAlertKey(w.window, w.resetsAt);
+        if (!high || alerted.has(key)) continue;
+        alerted.add(key);
+        const pct = w.utilization === undefined ? '' : ` : ${Math.round(w.utilization * 100)} %`;
+        runtime.store.actions.addNotice(
+          'request',
+          w.status === 'rejected'
+            ? `Limite atteinte (${windowLabel(w.window)}). Voir l’onglet Quotas.`
+            : `Limite bientôt atteinte (${windowLabel(w.window)}${pct}). Voir l’onglet Quotas.`,
+        );
+      }
+    });
     const clock = setInterval(() => runtime.store.actions.tick(), 60_000);
     return () => {
       off();
       stopWatch();
+      stopUsage();
       stopPanel();
       stopBrowser();
       clearInterval(clock);

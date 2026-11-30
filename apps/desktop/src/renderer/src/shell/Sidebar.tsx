@@ -5,6 +5,7 @@ import {
   IconChat,
   IconCode,
   IconFlow,
+  IconGauge,
   IconGlobe,
   IconPlug,
   IconServer,
@@ -18,6 +19,7 @@ const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> = [
   { id: 'browser', label: 'Navigateur', icon: <IconGlobe /> },
   { id: 'mcp', label: 'MCP', icon: <IconPlug /> },
   { id: 'skills', label: 'Skills', icon: <IconSparkles /> },
+  { id: 'usage', label: 'Quotas', icon: <IconGauge /> },
   { id: 'servers', label: 'Serveurs', icon: <IconServer /> },
   { id: 'settings', label: 'Réglages', icon: <IconSettings /> },
 ];

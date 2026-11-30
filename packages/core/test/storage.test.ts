@@ -11,7 +11,8 @@ const session = (id: string): SessionInfo => ({
   kind: 'code',
   projectId: null,
   title: 't',
-  provider: 'claude', engine: 'fake',
+  provider: 'claude',
+  engine: 'fake',
   model: null,
   effort: null,
   permissionMode: 'default',
@@ -41,6 +42,12 @@ describe('SQLite + migrations', () => {
       'mcp_bindings',
       'mcp_servers',
       'projects',
+      'search_fts',
+      'search_fts_config',
+      'search_fts_content',
+      'search_fts_data',
+      'search_fts_docsize',
+      'search_fts_idx',
       'sessions',
       'settings',
     ]);
@@ -54,7 +61,7 @@ describe('SQLite + migrations', () => {
       const n = again.raw.prepare('select count(*) c from __drizzle_migrations').get() as {
         c: number;
       };
-      expect(n.c).toBe(7);
+      expect(n.c).toBe(8);
       again.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

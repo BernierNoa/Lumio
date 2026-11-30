@@ -23,6 +23,11 @@ export const IconChat = () => (
     <path d="M21 12a8 8 0 0 1-11.5 7.2L4 20l1-4.4A8 8 0 1 1 21 12Z" />
   </Svg>
 );
+export const IconGauge = () => (
+  <Svg>
+    <path d="M4 18a8 8 0 1 1 16 0M12 18l4-6" />
+  </Svg>
+);
 export const IconCode = () => (
   <Svg>
     <path d="m8 7-5 5 5 5M16 7l5 5-5 5M14 4l-4 16" />

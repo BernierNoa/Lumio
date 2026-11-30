@@ -29,6 +29,7 @@ describe('événements d’agent (PLAN §6)', () => {
         'turn.completed',
         'mcp.status',
         'context.compacted',
+        'rate.limit',
         'error',
       ].sort(),
     );

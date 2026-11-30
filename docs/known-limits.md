@@ -15,3 +15,5 @@
 - Longs transcripts : `content-visibility` (pas de fenêtrage JS) ; liste des sessions d'un projet non virtualisée (seule la liste des conversations l'est).
 - Linux : `node-pty` se compile (aucun préconstruit) ; `safeStorage` y exige un trousseau (sinon refus d'enregistrer un secret).
 - Le dossier de données est `%APPDATA%\Lumio` (nom de produit) : différent de l'ancien dossier de `pnpm dev`.
+- Quotas : calculés depuis le journal local (supprimer une session retire sa consommation ; les autres appareils et claude.ai ne sont pas comptés) ; limites de l'abonnement annoncées par Claude seulement (pas Codex ni Gemini), mises à jour pendant un tour ; le coût est l'équivalent API indiqué par le moteur.
+- Recherche globale : messages utilisateur et réponses complètes seulement (pas les sorties d'outils) ; jours découpés selon le fuseau de l'interface.

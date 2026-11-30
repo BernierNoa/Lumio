@@ -202,6 +202,10 @@ Mesures de consommation (`docs/skills-et-tokens.md`) → filtre des skills (opti
 
 Le Chat reçoit les serveurs MCP de portée globale et le navigateur intégré (réglage `chatTools`, activé par défaut ; chaque outil reste soumis à autorisation) et affiche leurs appels (`ToolCard`). Les blocs `html`/`svg`/`markdown` d'un message ont un aperçu (onglets Aperçu | Code, copie, enregistrement) : les pages sont déposées au cœur (`artifact.put`) et servies sous une adresse aléatoire (`/artifact/<id>`, CSP sans réseau, `sandbox`) dans un iframe isolé. Barre d'**effort** (faible → élevé) : paramètre `effort` du SDK pour Claude (changement à chaud), `model_reasoning_effort` pour Codex, variantes de modèle pour Gemini (regroupées en une famille) ; colonne `sessions.effort`, commande `session.setEffort`. Refonte visuelle du Chat (accueil à suggestions, messages, cartes d'outils) ; chat Gemini en mode `auto`.
 
+### Phase 13 — Quotas et recherche globale — ✅ fait (tests unitaires, e2e Electron, mesure réelle du coût cumulé du SDK le 2026-11-30 ; à valider sous Windows)
+
+Onglet **Quotas** (`usage.summary`) : tokens (entrée, sortie, cache), tours et équivalent API agrégés depuis les `turn.completed` du journal, par jour (heure locale), fournisseur, projet et session, sur 1/7/30/90 jours. Limites de l'abonnement Claude : `rate_limit_event` du SDK → événement `rate.limit` (fenêtres 5 h / semaine, utilisation, remise à zéro), notice unique au-delà de 80 %. `turn.completed.costUsd` devient le coût du tour (le `total_cost_usd` du SDK est cumulé). **Recherche globale** (`search.query`, Ctrl+K ou Ctrl+Maj+F) : titres et messages complets, index FTS5 `search_fts` tenu par triggers (migration `0008_search.sql`, accents ignorés, préfixes), extraits surlignés, ouverture de la session.
+
 ## 8. Définition du MVP terminé
 
 - [~] L'installateur Windows s'installe et l'app démarre sans terminal ouvert (construit + smoke Linux ; à valider sous Windows).

@@ -39,6 +39,8 @@ import { TerminalManager, type PtyFactory } from './terminal';
 import { SessionManager } from './session-manager';
 import { openStorage } from './storage/db';
 import { Repo } from './storage/repo';
+import { SearchService } from './search';
+import { UsageService } from './usage';
 import type { RemoteManager } from './remote/manager';
 import { listDirs } from './fs-list';
 import { SkillsService } from './skills';
@@ -117,6 +119,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const storage = openStorage(options.dataDir);
   const repo = new Repo(storage.db);
   repo.resetStaleStatuses();
+  const usage = new UsageService(storage.raw);
+  const search = new SearchService(storage.raw);
   const chatsDir =
     options.chatsDir ??
     (options.dataDir === ':memory:' ? undefined : join(options.dataDir, 'chats'));
@@ -696,6 +700,20 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           id: m.id,
           command: m.type,
           data: { servers: mcp.active(m.projectId) },
+        };
+      case 'usage.summary':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { summary: usage.summary({ days: m.days, utcOffsetMinutes: m.utcOffsetMinutes }) },
+        };
+      case 'search.query':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { hits: search.query(m.query, m.limit) },
         };
     }
   }

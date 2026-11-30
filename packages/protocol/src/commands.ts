@@ -255,6 +255,16 @@ export const clientCommands = [
   cmd('mcp.active', { projectId: Id }),
   /** Dépose une page HTML à afficher en aperçu isolé (servie par le cœur, adresse non devinable). */
   cmd('artifact.put', { html: z.string().min(1).max(2_000_000) }),
+  /** Consommation agrégée sur `days` jours ; `utcOffsetMinutes` (getTimezoneOffset) découpe les jours en heure locale. */
+  cmd('usage.summary', {
+    days: z.number().int().min(1).max(365).default(30),
+    utcOffsetMinutes: z.number().int().min(-1000).max(1000).default(0),
+  }),
+  /** Recherche plein texte dans les titres et les messages de toutes les sessions. */
+  cmd('search.query', {
+    query: z.string().max(200),
+    limit: z.number().int().min(1).max(100).default(30),
+  }),
 ] as const;
 
 export const ClientMessageSchema = z.discriminatedUnion('type', [...clientCommands]);

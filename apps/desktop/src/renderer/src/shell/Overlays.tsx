@@ -1,3 +1,4 @@
+import type { SearchHit } from '@lumio/protocol';
 import { Kbd } from '@lumio/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useChat, useRuntime } from '../chat/runtime';
@@ -9,6 +10,11 @@ import {
   findShortcut,
   type PaletteCommand,
 } from '../shortcuts';
+import { splitMarks } from '../usage/usage-logic';
+
+type PaletteItem = { kind: 'cmd'; cmd: PaletteCommand } | { kind: 'hit'; hit: SearchHit };
+const itemId = (it: PaletteItem, i: number) =>
+  it.kind === 'cmd' ? `cmd-${it.cmd.id}` : `hit-${i}`;
 
 /** Commandes de la palette : navigation, création, terminal, aide. */
 function useCommands(): PaletteCommand[] {
@@ -80,6 +86,12 @@ function useCommands(): PaletteCommand[] {
         run: () => void app.checkClaude(),
       },
       {
+        id: 'go-usage',
+        label: 'Voir les quotas',
+        keywords: 'tokens limites consommation usage',
+        run: go('usage'),
+      },
+      {
         id: 'help',
         label: 'Afficher les raccourcis clavier',
         keywords: 'aide',
@@ -103,6 +115,7 @@ export function GlobalShortcuts({ route }: { route: Route }) {
       const act = store.actions;
       switch (def.id) {
         case 'palette':
+        case 'search':
           return act.setOverlay(store.getState().overlay === 'palette' ? null : 'palette');
         case 'help':
           return act.setOverlay(store.getState().overlay === 'help' ? null : 'help');
@@ -146,20 +159,43 @@ export function GlobalShortcuts({ route }: { route: Route }) {
 
 function CommandPalette({ onClose }: { onClose: () => void }) {
   const commands = useCommands();
+  const { usage, controller } = useRuntime();
   const [query, setQuery] = useState('');
+  const [hits, setHits] = useState<SearchHit[]>([]);
   const [active, setActive] = useState(0);
   const input = useRef<HTMLInputElement>(null);
-  const results = useMemo(() => filterCommands(commands, query), [commands, query]);
+  const results = useMemo<PaletteItem[]>(
+    () => [
+      ...filterCommands(commands, query).map((cmd) => ({ kind: 'cmd' as const, cmd })),
+      ...hits.map((hit) => ({ kind: 'hit' as const, hit })),
+    ],
+    [commands, query, hits],
+  );
   const platform = window.lumio.platform;
 
   useEffect(() => {
     input.current?.focus();
   }, []);
 
-  const run = (c: PaletteCommand | undefined) => {
-    if (!c) return;
+  // Recherche globale (titres et messages) : interrogée 150 ms après la dernière frappe.
+  useEffect(() => {
+    let live = true;
+    const t = setTimeout(() => {
+      void usage.search(query).then((h) => live && setHits(h));
+    }, 150);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [usage, query]);
+
+  const run = (it: PaletteItem | undefined) => {
+    if (!it) return;
     onClose();
-    c.run();
+    if (it.kind === 'cmd') return it.cmd.run();
+    const { sessionId, kind } = it.hit;
+    navigate(kind);
+    void (kind === 'chat' ? controller.select(sessionId) : controller.selectCode(sessionId));
   };
 
   return (
@@ -180,11 +216,11 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
           role="combobox"
           aria-expanded="true"
           aria-controls="palette-list"
-          aria-activedescendant={results[active] ? `cmd-${results[active].id}` : undefined}
-          aria-label="Rechercher une commande"
+          aria-activedescendant={results[active] ? itemId(results[active], active) : undefined}
+          aria-label="Rechercher une commande ou une conversation"
           data-testid="palette-input"
           value={query}
-          placeholder="Tape une commande…"
+          placeholder="Commande ou recherche dans les conversations…"
           onChange={(e) => {
             setQuery(e.target.value);
             setActive(0);
@@ -214,25 +250,66 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
         >
           {results.length === 0 && (
             <li className="px-3 py-6 text-center text-sm text-fg-2" data-testid="palette-empty">
-              Aucune commande pour « {query} ».
+              Aucun résultat pour « {query} ».
             </li>
           )}
-          {results.map((c, i) => (
-            <li
-              key={c.id}
-              id={`cmd-${c.id}`}
-              role="option"
-              aria-selected={i === active}
-              data-testid="palette-item"
-              data-id={c.id}
-              onMouseEnter={() => setActive(i)}
-              onClick={() => run(c)}
-              className={`flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm ${i === active ? 'bg-panel-3 text-fg shadow-[inset_2px_0_0_var(--accent)]' : 'text-fg-2'}`}
-            >
-              <span className="flex-1">{c.label}</span>
-              {c.keys && <Kbd>{displayKeys(c.keys, platform)}</Kbd>}
-            </li>
-          ))}
+          {results.map((it, i) => {
+            const cls = `flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm ${i === active ? 'bg-panel-3 text-fg shadow-[inset_2px_0_0_var(--accent)]' : 'text-fg-2'}`;
+            if (it.kind === 'cmd')
+              return (
+                <li
+                  key={it.cmd.id}
+                  id={itemId(it, i)}
+                  role="option"
+                  aria-selected={i === active}
+                  data-testid="palette-item"
+                  data-id={it.cmd.id}
+                  onMouseEnter={() => setActive(i)}
+                  onClick={() => run(it)}
+                  className={cls}
+                >
+                  <span className="flex-1">{it.cmd.label}</span>
+                  {it.cmd.keys && <Kbd>{displayKeys(it.cmd.keys, platform)}</Kbd>}
+                </li>
+              );
+            const h = it.hit;
+            const first = results.findIndex((r) => r.kind === 'hit') === i;
+            return (
+              <li
+                key={`${h.sessionId}-${h.source}-${h.seq ?? ''}`}
+                id={itemId(it, i)}
+                role="option"
+                aria-selected={i === active}
+                data-testid="search-hit"
+                data-session={h.sessionId}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => run(it)}
+                className={`${cls} flex-col !items-stretch !gap-0.5 ${first ? 'mt-1.5 border-t border-line pt-2.5' : ''}`}
+              >
+                <span className="flex items-center gap-2 text-xs">
+                  <span className="rounded bg-panel-2 px-1.5 py-px text-fg-2">
+                    {h.kind === 'chat' ? 'Chat' : 'Code'}
+                  </span>
+                  <span className="truncate text-fg">{h.title}</span>
+                  {h.archived && <span className="text-fg-2">· archivée</span>}
+                </span>
+                {h.source === 'message' && (
+                  <span className="line-clamp-2 text-xs">
+                    {h.role === 'user' ? 'Toi : ' : ''}
+                    {splitMarks(h.snippet).map((p, j) =>
+                      p.mark ? (
+                        <mark key={j} className="rounded-sm bg-accent/25 text-fg">
+                          {p.text}
+                        </mark>
+                      ) : (
+                        <span key={j}>{p.text}</span>
+                      ),
+                    )}
+                  </span>
+                )}
+              </li>
+            );
+          })}
         </ul>
       </div>
     </div>

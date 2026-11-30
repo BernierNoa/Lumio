@@ -1,4 +1,4 @@
-import type { AgentEventDraft } from '@lumio/protocol';
+import type { AgentEventDraft, RateLimitStatus, RateLimitWindow } from '@lumio/protocol';
 import { classifyError } from '../errors';
 import { redactSecrets } from '../mcp/redact';
 
@@ -19,6 +19,25 @@ function toolResultText(content: unknown): string {
     .join('\n');
 }
 
+const LIMIT_STATUSES: readonly string[] = ['allowed', 'allowed_warning', 'rejected'];
+const limitStatus = (v: unknown): RateLimitStatus | undefined =>
+  typeof v === 'string' && LIMIT_STATUSES.includes(v) ? (v as RateLimitStatus) : undefined;
+
+/** Fenêtre de limite du SDK (`resetsAt` en secondes, `utilization` de 0 à 1) → protocole (ms). */
+function limitWindow(window: string, w: Obj): RateLimitWindow {
+  const utilization = num(w['utilization']);
+  const resetsAt = num(w['resetsAt']);
+  const status = limitStatus(w['status']);
+  return {
+    window: window.slice(0, 64),
+    ...(utilization === undefined ? {} : { utilization: Math.min(10, Math.max(0, utilization)) }),
+    ...(resetsAt === undefined || resetsAt < 0
+      ? {}
+      : { resetsAt: Math.round(resetsAt < 1e12 ? resetsAt * 1000 : resetsAt) }),
+    ...(status ? { status } : {}),
+  };
+}
+
 function planStatus(v: unknown): 'pending' | 'in_progress' | 'completed' {
   return v === 'in_progress' || v === 'completed' ? v : 'pending';
 }
@@ -33,6 +52,8 @@ export class SdkEventMapper {
   private interruptRequested = false;
   /** Taille du contexte au dernier appel du modèle (hors sous-agents) pendant le tour en cours. */
   private lastContext: number | undefined;
+  /** `total_cost_usd` est cumulé sur le processus (constaté le 2026-11-30) : on émet l'écart par tour. */
+  private lastTotalCost = 0;
 
   /**
    * `secrets` : valeurs (serveurs MCP) masquées dans les textes complets, sorties d'outils et erreurs.
@@ -66,8 +87,10 @@ export class SdkEventMapper {
         return this.mapResult(raw);
       case 'system':
         return this.mapSystem(raw);
+      case 'rate_limit_event':
+        return this.mapRateLimit(raw);
       default:
-        return []; // system/*, rate_limit_event… : pas d'équivalent dans le protocole Lumio
+        return []; // pas d'équivalent dans le protocole Lumio
     }
   }
 
@@ -183,6 +206,26 @@ export class SdkEventMapper {
     return out;
   }
 
+  /** Limites de l'abonnement : `unifiedWindows` (toutes les fenêtres) ou, à défaut, la fenêtre principale. */
+  private mapRateLimit(m: Obj): AgentEventDraft[] {
+    const info = isObj(m['rate_limit_info']) ? m['rate_limit_info'] : undefined;
+    if (!info) return [];
+    const unified = isObj(info['unifiedWindows']) ? info['unifiedWindows'] : {};
+    const windows = Object.entries(unified)
+      .filter((e): e is [string, Obj] => isObj(e[1]))
+      .map(([id, w]) => limitWindow(id, w));
+    const main = str(info['rateLimitType']);
+    if (windows.length === 0 && main) windows.push(limitWindow(main, info));
+    if (windows.length === 0) return [];
+    return [
+      {
+        type: 'rate.limit',
+        status: limitStatus(info['status']) ?? 'allowed',
+        windows: windows.slice(0, 20),
+      },
+    ];
+  }
+
   private mapResult(m: Obj): AgentEventDraft[] {
     const subtype = str(m['subtype']);
     const isError = m['is_error'] === true || (subtype !== undefined && subtype !== 'success');
@@ -204,7 +247,13 @@ export class SdkEventMapper {
     const u = isObj(m['usage']) ? m['usage'] : undefined;
     const cacheRead = num(u?.['cache_read_input_tokens']);
     const cacheCreation = num(u?.['cache_creation_input_tokens']);
-    const costUsd = num(m['total_cost_usd']);
+    const totalCost = num(m['total_cost_usd']);
+    let costUsd: number | undefined;
+    if (totalCost !== undefined) {
+      // Compteur remis à zéro (nouveau processus) : la valeur reçue est déjà celle du tour.
+      costUsd = totalCost >= this.lastTotalCost ? totalCost - this.lastTotalCost : totalCost;
+      this.lastTotalCost = totalCost;
+    }
     const contextTokens = this.lastContext;
     this.lastContext = undefined;
     const windows = isObj(m['modelUsage'])

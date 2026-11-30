@@ -20,6 +20,13 @@ export const SHORTCUTS: ShortcutDef[] = [
     global: { key: 'k' },
   },
   {
+    id: 'search',
+    group: 'Général',
+    label: 'Rechercher dans toutes les conversations',
+    keys: 'Ctrl+Maj+F',
+    global: { key: 'f', shift: true },
+  },
+  {
     id: 'help',
     group: 'Général',
     label: 'Aide des raccourcis',

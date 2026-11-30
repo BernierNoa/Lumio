@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { type AgentEvent, AgentEventSchema } from './events';
 import { BrowserState } from './browser';
 import { SkillDraft, SkillImportItem, SkillInfo } from './skills';
+import { SearchHit, UsageSummary } from './usage';
 import { DirListing, RemoteConnectResult, RemoteHostInfo, RemoteStatus } from './remote';
 import {
   AppSettings,
@@ -77,6 +78,8 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('session.setModel', Ok),
   reply('session.setEffort', Ok),
   reply('artifact.put', z.object({ path: z.string() })),
+  reply('usage.summary', z.object({ summary: UsageSummary })),
+  reply('search.query', z.object({ hits: z.array(SearchHit) })),
   reply('permission.respond', Ok),
   reply('session.rename', Ok),
   reply('session.delete', Ok),

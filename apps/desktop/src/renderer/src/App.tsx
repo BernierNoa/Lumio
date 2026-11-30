@@ -12,6 +12,7 @@ import { SettingsView } from './app/SettingsView';
 import { ClaudeWatcher, WelcomeGate } from './app/WelcomeGate';
 import { ServersView } from './remote/ServersView';
 import { SkillsView } from './skills/SkillsView';
+import { UsageView } from './usage/UsageView';
 import { RemoteFolderPicker } from './remote/RemoteFolderPicker';
 
 // Page /design : chargée uniquement en développement (code mort éliminé du build).
@@ -24,6 +25,7 @@ const ACCENT: Record<Route, 'chat' | 'code'> = {
   browser: 'code',
   mcp: 'code',
   skills: 'code',
+  usage: 'code',
   servers: 'code',
   settings: 'chat',
   design: 'chat',
@@ -72,6 +74,7 @@ export function App() {
           )}
           {route === 'mcp' && <McpView />}
           {route === 'skills' && <SkillsView />}
+          {route === 'usage' && <UsageView />}
           {route === 'servers' && <ServersView />}
           {route === 'settings' && <SettingsView />}
           <RemoteFolderPicker />

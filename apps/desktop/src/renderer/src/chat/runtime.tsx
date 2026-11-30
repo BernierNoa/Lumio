@@ -12,6 +12,7 @@ import { xtermHost } from '../code/terminal-registry';
 import { BrowserController } from '../browser/browser-controller';
 import { activeMachine } from '../remote/machine';
 import { SkillsController } from '../skills/skills-controller';
+import { ProjectsController } from '../projects/projects-controller';
 import { CONNECT_TIMEOUT_MS, RemoteController } from '../remote/remote-controller';
 
 export interface Runtime {
@@ -28,6 +29,8 @@ export interface Runtime {
   browser: BrowserController;
   /** Skills de la machine affichée. */
   skills: SkillsController;
+  /** Projets du Chat (instructions + connaissances). */
+  projects: ProjectsController;
   /** Serveurs distants (gérés par le cœur local) et machine affichée. */
   remote: RemoteController;
   /** Client du cœur LOCAL (identique à `client` quand l'interface affiche ce PC). */
@@ -114,6 +117,7 @@ export function createRuntime(): Runtime {
     browser: new BrowserController(client, store),
     remote,
     skills: new SkillsController(client),
+    projects: new ProjectsController(client, store, getEngine),
     engine: getEngine,
   };
 }
@@ -136,6 +140,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
     });
     const stopPanel = runtime.panel.start();
     const stopBrowser = runtime.browser.start();
+    const stopProjects = runtime.projects.start();
 
     // Une session de code non affichée qui attend ta réponse : pastille dans la liste + notification système.
     const stopWatch = runtime.store.subscribe((state, prev) => {
@@ -161,6 +166,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
       stopWatch();
       stopPanel();
       stopBrowser();
+      stopProjects();
       clearInterval(clock);
       stopRemote();
       stopRemoteRefresh();

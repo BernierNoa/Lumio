@@ -5,6 +5,7 @@ import {
   IconChat,
   IconCode,
   IconFlow,
+  IconFolder,
   IconGlobe,
   IconPlug,
   IconServer,
@@ -14,6 +15,7 @@ import {
 
 const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> = [
   { id: 'chat', label: 'Chat', icon: <IconChat /> },
+  { id: 'projects', label: 'Projets', icon: <IconFolder /> },
   { id: 'code', label: 'Code', icon: <IconCode /> },
   { id: 'browser', label: 'Navigateur', icon: <IconGlobe /> },
   { id: 'mcp', label: 'MCP', icon: <IconPlug /> },

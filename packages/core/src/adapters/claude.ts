@@ -109,6 +109,16 @@ class ClaudeSession implements AdapterSession {
       canUseTool,
       // Chat : aucun outil intégré (le dossier de travail est de toute façon isolé).
       ...(start.restrictTools ? { tools: [] } : {}),
+      // Projet du Chat : instructions et connaissances ajoutées au prompt système par défaut.
+      ...(start.systemPromptAppend
+        ? {
+            systemPrompt: {
+              type: 'preset' as const,
+              preset: 'claude_code' as const,
+              append: start.systemPromptAppend,
+            },
+          }
+        : {}),
       // Skills : plugin local de Lumio, et filtre (économie de tokens) si demandé.
       ...(start.plugins?.length
         ? { plugins: start.plugins.map((path) => ({ type: 'local' as const, path })) }

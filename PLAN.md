@@ -202,6 +202,10 @@ Mesures de consommation (`docs/skills-et-tokens.md`) → filtre des skills (opti
 
 Le Chat reçoit les serveurs MCP de portée globale et le navigateur intégré (réglage `chatTools`, activé par défaut ; chaque outil reste soumis à autorisation) et affiche leurs appels (`ToolCard`). Les blocs `html`/`svg`/`markdown` d'un message ont un aperçu (onglets Aperçu | Code, copie, enregistrement) : les pages sont déposées au cœur (`artifact.put`) et servies sous une adresse aléatoire (`/artifact/<id>`, CSP sans réseau, `sandbox`) dans un iframe isolé. Barre d'**effort** (faible → élevé) : paramètre `effort` du SDK pour Claude (changement à chaud), `model_reasoning_effort` pour Codex, variantes de modèle pour Gemini (regroupées en une famille) ; colonne `sessions.effort`, commande `session.setEffort`. Refonte visuelle du Chat (accueil à suggestions, messages, cartes d'outils) ; chat Gemini en mode `auto`.
 
+### Phase 13 — Projets du Chat (comme claude.ai) — ✅ fait (tests unitaires, e2e Electron le 2026-11-30)
+
+Onglet « Projets » : liste (recherche, tri, favoris, archives), page projet (instructions, base de connaissances texte avec jauge de capacité, conversations du projet, composer). Conversations rangées/déplacées depuis la liste du Chat. Migration `0007_chat_projects.sql`, commandes `chatProject.*` et `session.setChatProject`, service `packages/core/src/chat-projects.ts`. Limites : `docs/known-limits.md`.
+
 ## 8. Définition du MVP terminé
 
 - [~] L'installateur Windows s'installe et l'app démarre sans terminal ouvert (construit + smoke Linux ; à valider sous Windows).

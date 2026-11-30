@@ -37,6 +37,8 @@ describe('SQLite + migrations', () => {
       )
       .all() as { name: string }[];
     expect(names.map((n) => n.name).sort()).toEqual([
+      'chat_project_docs',
+      'chat_projects',
       'events',
       'mcp_bindings',
       'mcp_servers',
@@ -54,7 +56,7 @@ describe('SQLite + migrations', () => {
       const n = again.raw.prepare('select count(*) c from __drizzle_migrations').get() as {
         c: number;
       };
-      expect(n.c).toBe(7);
+      expect(n.c).toBe(8);
       again.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -42,6 +42,7 @@ import { Repo } from './storage/repo';
 import type { RemoteManager } from './remote/manager';
 import { listDirs } from './fs-list';
 import { SkillsService } from './skills';
+import { ChatProjectService } from './chat-projects';
 
 export interface CoreOptions {
   /** Défaut : 127.0.0.1. Tout autre hôte exige `allowNonLoopback` (future version VPS derrière Tailscale). */
@@ -123,6 +124,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   // Le registre MCP a besoin des projets, et le gestionnaire de sessions du registre : on les relie ensuite.
   const settings = new SettingsService(repo);
   const skills = new SkillsService(options.dataDir, options.homeDir ?? homedir());
+  const chatProjects = new ChatProjectService(storage.db);
   const ref: { mcp?: McpRegistry } = {};
   const manager = new SessionManager(
     repo,
@@ -140,8 +142,15 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         launch: () => skills.launch(settings.get().skillFilter),
         discover: (names) => skills.discover(names),
       },
+      chatProjects: {
+        exists: (id) => chatProjects.exists(id),
+        contextOf: (id) => chatProjects.contextOf(id),
+      },
     },
   );
+  /** Le contexte d'un projet du Chat a changé : ses conversations au repos repartent avec le nouveau. */
+  const refreshChatProject = (id: string) =>
+    Promise.all(chatProjects.sessionIdsOf(id).map((sid) => manager.refreshContext(sid)));
 
   // Adresse du MCP navigateur, connue une fois le port ouvert.
   const bound: { url?: string } = {};
@@ -234,6 +243,15 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       );
     }
   });
+  const unsubscribeChatProjects = chatProjects.subscribe((change) => {
+    for (const ws of wss.clients)
+      send(
+        ws,
+        change.type === 'updated'
+          ? { type: 'chatProject.updated', project: change.project }
+          : { type: 'chatProject.removed', chatProjectId: change.chatProjectId },
+      );
+  });
   const unsubscribeSettings = settings.subscribe((next) => {
     for (const ws of wss.clients) send(ws, { type: 'settings.updated', settings: next });
     projects.refreshAll(); // les valeurs effectives des projets changent avec les défauts globaux
@@ -318,12 +336,59 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           cwd: m.cwd,
           title: m.title,
           projectId: m.projectId,
+          chatProjectId: m.chatProjectId,
           model: m.model,
           effort: m.effort,
           permissionMode: m.permissionMode,
         });
         return { type: 'reply', id: m.id, command: m.type, data: { session } };
       }
+      case 'chatProject.list':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { projects: chatProjects.list() },
+        };
+      case 'chatProject.get':
+        return { type: 'reply', id: m.id, command: m.type, data: chatProjects.get(m.chatProjectId) };
+      case 'chatProject.create':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { project: chatProjects.create(m.name, m.description) },
+        };
+      case 'chatProject.update': {
+        const project = chatProjects.update(m.chatProjectId, m.patch);
+        if (m.patch.instructions !== undefined || m.patch.name !== undefined)
+          await refreshChatProject(m.chatProjectId);
+        return { type: 'reply', id: m.id, command: m.type, data: { project } };
+      }
+      case 'chatProject.remove':
+        chatProjects.get(m.chatProjectId);
+        for (const sid of chatProjects.sessionIdsOf(m.chatProjectId)) await manager.delete(sid);
+        chatProjects.remove(m.chatProjectId);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'chatProject.addDoc': {
+        const data = chatProjects.addDoc(m.chatProjectId, m.name, m.content);
+        await refreshChatProject(m.chatProjectId);
+        return { type: 'reply', id: m.id, command: m.type, data };
+      }
+      case 'chatProject.getDoc':
+        return { type: 'reply', id: m.id, command: m.type, data: chatProjects.getDoc(m.docId) };
+      case 'chatProject.removeDoc': {
+        const project = chatProjects.removeDoc(m.docId);
+        await refreshChatProject(project.id);
+        return { type: 'reply', id: m.id, command: m.type, data: { project } };
+      }
+      case 'session.setChatProject':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { session: await manager.setChatProject(m.sessionId, m.chatProjectId) },
+        };
       case 'session.list':
         return { type: 'reply', id: m.id, command: m.type, data: { sessions: manager.list() } };
       case 'session.get':
@@ -724,6 +789,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       unsubscribeProjects();
       unsubscribeMcp();
       unsubscribeSettings();
+      unsubscribeChatProjects();
       for (const ws of wss.clients) ws.terminate();
       wss.close();
       await new Promise<void>((resolve) => http.close(() => resolve()));

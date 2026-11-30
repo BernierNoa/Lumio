@@ -100,6 +100,8 @@ export const SessionInfo = z.object({
   id: Id,
   kind: SessionKind,
   projectId: Id.nullable(),
+  /** Chat rangé dans un projet du Chat (instructions + connaissances), sinon null. */
+  chatProjectId: Id.nullable().default(null),
   title: z.string(),
   provider: Provider,
   engine: Engine,

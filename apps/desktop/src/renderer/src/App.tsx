@@ -13,6 +13,7 @@ import { ClaudeWatcher, WelcomeGate } from './app/WelcomeGate';
 import { ServersView } from './remote/ServersView';
 import { SkillsView } from './skills/SkillsView';
 import { RemoteFolderPicker } from './remote/RemoteFolderPicker';
+import { ProjectsView } from './projects/ProjectsView';
 
 // Page /design : chargée uniquement en développement (code mort éliminé du build).
 const DesignPage = import.meta.env.DEV ? lazy(() => import('./pages/Design')) : null;
@@ -20,6 +21,7 @@ const DesignPage = import.meta.env.DEV ? lazy(() => import('./pages/Design')) : 
 /** Accent par onglet : Chat violet ; Code et MCP bleu ; Réglages violet. */
 const ACCENT: Record<Route, 'chat' | 'code'> = {
   chat: 'chat',
+  projects: 'chat',
   code: 'code',
   browser: 'code',
   mcp: 'code',
@@ -70,6 +72,7 @@ export function App() {
               <BrowserSurface />
             </main>
           )}
+          {route === 'projects' && <ProjectsView />}
           {route === 'mcp' && <McpView />}
           {route === 'skills' && <SkillsView />}
           {route === 'servers' && <ServersView />}

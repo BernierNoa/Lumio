@@ -20,10 +20,40 @@ export const settings = sqliteTable('settings', {
   value: text('value').notNull(),
 });
 
+/** Projets du Chat (instructions + base de connaissances), distincts des projets de code (dossiers). */
+export const chatProjects = sqliteTable('chat_projects', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  instructions: text('instructions').notNull().default(''),
+  starred: integer('starred', { mode: 'boolean' }).notNull().default(false),
+  archivedAt: integer('archived_at'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+/** Base de connaissances d'un projet du Chat : documents texte envoyés par l'interface. */
+export const chatProjectDocs = sqliteTable(
+  'chat_project_docs',
+  {
+    id: text('id').primaryKey(),
+    chatProjectId: text('chat_project_id')
+      .notNull()
+      .references(() => chatProjects.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    content: text('content').notNull(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('chat_project_docs_project_idx').on(t.chatProjectId)],
+);
+
 export const sessions = sqliteTable('sessions', {
   id: text('id').primaryKey(),
   kind: text('kind', { enum: ['chat', 'code'] }).notNull(),
   projectId: text('project_id').references(() => projects.id, { onDelete: 'set null' }),
+  chatProjectId: text('chat_project_id').references(() => chatProjects.id, {
+    onDelete: 'set null',
+  }),
   title: text('title').notNull(),
   provider: text('provider', { enum: ['claude', 'codex', 'agy'] }).notNull().default('claude'),
   engine: text('engine', { enum: ['claude', 'codex', 'agy', 'fake'] }).notNull(),

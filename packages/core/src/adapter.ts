@@ -19,6 +19,8 @@ export interface AdapterStartOptions {
   resume?: string | null;
   /** Conversation sans outil : aucun outil intégré (pas de fichiers, pas de terminal). */
   restrictTools?: boolean;
+  /** Ajouté au prompt système (projet du Chat : instructions + connaissances). Claude seulement. */
+  systemPromptAppend?: string;
   /** Charger les réglages Claude Code de l'utilisateur (CLAUDE.md, skills, hooks). Défaut : non. */
   useClaudeSettings?: boolean;
   /** Connecteurs du compte Claude inclus ? Faux (défaut) = `strictMcpConfig` : seuls les serveurs injectés se chargent. */

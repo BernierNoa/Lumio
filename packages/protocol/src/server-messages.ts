@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { type AgentEvent, AgentEventSchema } from './events';
 import { BrowserState } from './browser';
 import { SkillDraft, SkillImportItem, SkillInfo } from './skills';
+import { ChatProjectDocInfo, ChatProjectInfo } from './chat-projects';
 import { SearchHit, UsageSummary } from './usage';
 import { DirListing, RemoteConnectResult, RemoteHostInfo, RemoteStatus } from './remote';
 import {
@@ -39,6 +40,8 @@ export const ErrorCode = z.enum([
   'host_key_changed',
   'remote_error',
   'unknown_skill',
+  'unknown_chat_project',
+  'capacity_exceeded',
   'unsupported_capability',
   'adapter_error',
   'invalid_path',
@@ -152,6 +155,18 @@ export const ReplySchema = z.discriminatedUnion('command', [
     }),
   ),
   reply('mcp.import', z.object({ servers: z.array(McpServerInfo) })),
+  reply('chatProject.list', z.object({ projects: z.array(ChatProjectInfo) })),
+  reply(
+    'chatProject.get',
+    z.object({ project: ChatProjectInfo, docs: z.array(ChatProjectDocInfo) }),
+  ),
+  reply('chatProject.create', z.object({ project: ChatProjectInfo })),
+  reply('chatProject.update', z.object({ project: ChatProjectInfo })),
+  reply('chatProject.remove', Ok),
+  reply('chatProject.addDoc', z.object({ project: ChatProjectInfo, doc: ChatProjectDocInfo })),
+  reply('chatProject.getDoc', z.object({ doc: ChatProjectDocInfo, content: z.string() })),
+  reply('chatProject.removeDoc', z.object({ project: ChatProjectInfo })),
+  reply('session.setChatProject', z.object({ session: SessionInfo })),
   reply(
     'mcp.active',
     z.object({ servers: z.array(z.object({ name: z.string(), transport: McpTransport })) }),
@@ -176,6 +191,8 @@ export const ServerMessageSchema = z.union([
   z.object({ type: z.literal('terminal.exit'), terminalId: Id, code: z.number().int().nullable() }),
   z.object({ type: z.literal('browser.state'), state: BrowserState }),
   z.object({ type: z.literal('remote.status'), status: RemoteStatus }),
+  z.object({ type: z.literal('chatProject.updated'), project: ChatProjectInfo }),
+  z.object({ type: z.literal('chatProject.removed'), chatProjectId: Id }),
 ]);
 export type ServerMessage =
   | { type: 'event'; event: AgentEvent }
@@ -192,4 +209,6 @@ export type ServerMessage =
   | { type: 'terminal.data'; terminalId: string; data: string }
   | { type: 'terminal.exit'; terminalId: string; code: number | null }
   | { type: 'browser.state'; state: BrowserState }
-  | { type: 'remote.status'; status: RemoteStatus };
+  | { type: 'remote.status'; status: RemoteStatus }
+  | { type: 'chatProject.updated'; project: ChatProjectInfo }
+  | { type: 'chatProject.removed'; chatProjectId: string };

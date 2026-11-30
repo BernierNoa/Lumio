@@ -5,6 +5,7 @@ import { IconPencil, IconPlus, IconSearch, IconTrash } from '../shell/icons';
 import { formatWhen, groupConversations } from './groups';
 import { VirtualList } from '../shell/VirtualList';
 import { useChat, useRuntime } from './runtime';
+import { MoveToProject, ProjectChip } from '../projects/MoveToProject';
 
 function ConfirmDelete({
   session,
@@ -110,8 +111,11 @@ function Row({ session, selected }: { session: SessionInfo; selected: boolean })
               </span>
             )}
           </span>
-          <span className="truncate text-xs text-fg-2">
-            {session.preview ?? 'Conversation vide'}
+          <span className="flex items-center gap-1.5">
+            <ProjectChip session={session} />
+            <span className="truncate text-xs text-fg-2">
+              {session.preview ?? 'Conversation vide'}
+            </span>
           </span>
         </button>
       )}
@@ -128,6 +132,7 @@ function Row({ session, selected }: { session: SessionInfo; selected: boolean })
           >
             <IconPencil />
           </button>
+          <MoveToProject session={session} />
           <button
             type="button"
             aria-label={`Supprimer « ${session.title} »`}

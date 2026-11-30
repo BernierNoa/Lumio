@@ -192,6 +192,7 @@ describe('registre', () => {
       id: 'sX',
       kind: 'code',
       projectId: p1.id,
+      chatProjectId: null,
       title: 't',
       provider: 'claude',
       engine: 'fake',

@@ -12,6 +12,7 @@ import { xtermHost } from '../code/terminal-registry';
 import { BrowserController } from '../browser/browser-controller';
 import { activeMachine } from '../remote/machine';
 import { SkillsController } from '../skills/skills-controller';
+import { ProjectsController } from '../projects/projects-controller';
 import { UsageController } from '../usage/usage-controller';
 import { LIMIT_WARN, limitAlertKey, windowLabel } from '../usage/usage-logic';
 import { CONNECT_TIMEOUT_MS, RemoteController } from '../remote/remote-controller';
@@ -30,6 +31,8 @@ export interface Runtime {
   browser: BrowserController;
   /** Skills de la machine affichée. */
   skills: SkillsController;
+  /** Projets du Chat (instructions + connaissances). */
+  projects: ProjectsController;
   /** Quotas et recherche globale de la machine affichée. */
   usage: UsageController;
   /** Serveurs distants (gérés par le cœur local) et machine affichée. */
@@ -118,6 +121,7 @@ export function createRuntime(): Runtime {
     browser: new BrowserController(client, store),
     remote,
     skills: new SkillsController(client),
+    projects: new ProjectsController(client, store, getEngine),
     usage: new UsageController(client),
     engine: getEngine,
   };
@@ -141,6 +145,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
     });
     const stopPanel = runtime.panel.start();
     const stopBrowser = runtime.browser.start();
+    const stopProjects = runtime.projects.start();
 
     // Une session de code non affichée qui attend ta réponse : pastille dans la liste + notification système.
     const stopWatch = runtime.store.subscribe((state, prev) => {
@@ -192,6 +197,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
       stopUsage();
       stopPanel();
       stopBrowser();
+      stopProjects();
       clearInterval(clock);
       stopRemote();
       stopRemoteRefresh();

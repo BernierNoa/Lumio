@@ -16,6 +16,13 @@ import {
 import { BrowserUrl } from './browser';
 import { RemoteHostInput, RemoteHostPatch } from './remote';
 import { SkillDraft, SkillName } from './skills';
+import {
+  ChatProjectDescription,
+  ChatProjectDocContent,
+  ChatProjectDocName,
+  ChatProjectName,
+  ChatProjectPatch,
+} from './chat-projects';
 
 /** Une commande = `{ id, type, ...params }` ; `id` sert à corréler la réponse. */
 function cmd<T extends string, S extends z.ZodRawShape>(type: T, shape: S) {
@@ -114,6 +121,8 @@ export const clientCommands = [
     cwd: z.string().min(1).optional(),
     title: z.string().optional(),
     projectId: Id.optional(),
+    /** Chat seulement : projet du Chat (instructions + connaissances) auquel rattacher la conversation. */
+    chatProjectId: Id.optional(),
     model: z.string().optional(),
     effort: Effort.optional(),
     permissionMode: PermissionMode.default('default'),
@@ -253,6 +262,26 @@ export const clientCommands = [
   }),
   /** Serveurs MCP effectivement injectés dans les sessions d'un projet (noms seulement). */
   cmd('mcp.active', { projectId: Id }),
+  /** Projets du Chat (instructions + base de connaissances, comme sur claude.ai). */
+  cmd('chatProject.list', {}),
+  cmd('chatProject.get', { chatProjectId: Id }),
+  cmd('chatProject.create', {
+    name: ChatProjectName,
+    description: ChatProjectDescription.default(''),
+  }),
+  cmd('chatProject.update', { chatProjectId: Id, patch: ChatProjectPatch }),
+  /** Supprime le projet ET ses conversations. */
+  cmd('chatProject.remove', { chatProjectId: Id }),
+  /** Ajoute un document texte (lu par l'interface : le cœur ne lit aucun fichier de l'utilisateur). */
+  cmd('chatProject.addDoc', {
+    chatProjectId: Id,
+    name: ChatProjectDocName,
+    content: ChatProjectDocContent,
+  }),
+  cmd('chatProject.getDoc', { docId: Id }),
+  cmd('chatProject.removeDoc', { docId: Id }),
+  /** Range une conversation dans un projet (null : la sort du projet). */
+  cmd('session.setChatProject', { sessionId: Id, chatProjectId: Id.nullable() }),
   /** Dépose une page HTML à afficher en aperçu isolé (servie par le cœur, adresse non devinable). */
   cmd('artifact.put', { html: z.string().min(1).max(2_000_000) }),
   /** Consommation agrégée sur `days` jours ; `utcOffsetMinutes` (getTimezoneOffset) découpe les jours en heure locale. */

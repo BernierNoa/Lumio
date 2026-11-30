@@ -27,6 +27,7 @@ const session = (id: string, over: Partial<SessionInfo> = {}): SessionInfo => ({
   id,
   kind: 'code',
   projectId: 'p1',
+  chatProjectId: null,
   title: id,
   provider: 'claude', engine: 'fake',
   model: null,

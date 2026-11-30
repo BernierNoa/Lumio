@@ -1,10 +1,20 @@
 import { useEffect, useState } from 'react';
 
 export type Route =
-  'chat' | 'code' | 'browser' | 'mcp' | 'skills' | 'usage' | 'servers' | 'settings' | 'design';
+  | 'chat'
+  | 'projects'
+  | 'code'
+  | 'browser'
+  | 'mcp'
+  | 'skills'
+  | 'usage'
+  | 'servers'
+  | 'settings'
+  | 'design';
 
 const ROUTES: Route[] = [
   'chat',
+  'projects',
   'code',
   'browser',
   'mcp',

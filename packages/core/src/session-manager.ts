@@ -30,6 +30,8 @@ export interface CreateSessionParams {
   cwd?: string | undefined;
   title?: string | undefined;
   projectId?: string | undefined;
+  /** Chat seulement : projet du Chat (instructions + connaissances). */
+  chatProjectId?: string | undefined;
   model?: string | undefined;
   effort?: Effort | undefined;
   permissionMode: PermissionMode;
@@ -39,6 +41,8 @@ interface Live {
   adapterSession: AdapterSession;
   /** requestId → outil demandé. */
   pendingPermissions: Map<string, string>;
+  /** Contexte du projet du Chat à placer devant le prochain message (moteurs sans prompt système). */
+  contextPrefix?: string;
 }
 
 export type EventListener = (event: AgentEvent) => void;
@@ -79,6 +83,11 @@ export class SessionManager {
       skills?: {
         launch: (session: SessionInfo) => { plugins?: string[]; skills?: string[] };
         discover: (names: string[]) => void;
+      };
+      /** Projets du Chat : existence, et contexte (instructions + connaissances) d'une conversation. */
+      chatProjects?: {
+        exists: (id: string) => boolean;
+        contextOf: (id: string | null) => string | undefined;
       };
     } = {},
   ) {}
@@ -146,6 +155,7 @@ export class SessionManager {
       cwd = join(this.options.chatsDir ?? join(tmpdir(), 'lumio-chats'), id);
       mkdirSync(cwd, { recursive: true });
     }
+    if (params.chatProjectId) this.requireChatProject(params.kind, params.chatProjectId);
     let branch: string | null = null;
     if (params.kind === 'code' && params.projectId) {
       // Le cwd d'une session de code est le dossier du projet, revalidé par le core (jamais fourni par le renderer).
@@ -164,6 +174,7 @@ export class SessionManager {
       id,
       kind: params.kind,
       projectId: params.projectId ?? null,
+      chatProjectId: params.chatProjectId ?? null,
       title: params.title ?? (params.kind === 'chat' ? DEFAULT_CHAT_TITLE : DEFAULT_CODE_TITLE),
       provider,
       engine,
@@ -201,6 +212,13 @@ export class SessionManager {
     // Avertissements visibles (serveur ignoré, secret manquant) AVANT le démarrage du moteur.
     if (mcp?.statuses.length)
       this.emit(sessionId, { type: 'mcp.status', servers: mcp.statuses }, live);
+    // Projet du Chat : prompt système pour Claude ; sinon devant le prochain message (relu à chaque démarrage).
+    const context =
+      session.kind === 'chat'
+        ? this.options.chatProjects?.contextOf(session.chatProjectId)
+        : undefined;
+    const systemPromptAppend = context && session.provider === 'claude' ? context : undefined;
+    if (context && !systemPromptAppend) live.contextPrefix = context;
     try {
       live.adapterSession = adapter.start(
         {
@@ -210,6 +228,7 @@ export class SessionManager {
           permissionMode: session.permissionMode,
           resume: session.engineSessionId,
           restrictTools: session.kind === 'chat',
+          ...(systemPromptAppend ? { systemPromptAppend } : {}),
           useClaudeSettings: this.effectiveClaude(session).useClaudeSettings,
           includeConnectors: this.effectiveClaude(session).includeConnectors,
           ...(mcp && Object.keys(mcp.servers).length
@@ -273,8 +292,10 @@ export class SessionManager {
     }
     this.emit(sessionId, { type: 'message.user', text }, live);
     this.setStatus(sessionId, 'working', live);
+    const prefix = live.contextPrefix;
+    delete live.contextPrefix;
     try {
-      live.adapterSession.send(text);
+      live.adapterSession.send(prefix ? `${prefix}\n\n---\n\n${text}` : text);
     } catch (e) {
       this.crash(sessionId, live, e);
     }
@@ -400,6 +421,33 @@ export class SessionManager {
         includeConnectors: false,
       }
     );
+  }
+
+  private requireChatProject(kind: SessionKind, chatProjectId: string): void {
+    if (kind !== 'chat')
+      throw new ProtocolError('invalid_message', 'Seul un chat peut appartenir à un projet du Chat');
+    if (!this.options.chatProjects?.exists(chatProjectId))
+      throw new ProtocolError('unknown_chat_project', `Projet inconnu : ${chatProjectId}`);
+  }
+
+  /** Range un chat dans un projet du Chat (ou l'en sort) ; le nouveau contexte vaut dès le prochain message. */
+  async setChatProject(sessionId: string, chatProjectId: string | null): Promise<SessionInfo> {
+    const s = this.require(sessionId);
+    if (chatProjectId) this.requireChatProject(s.kind, chatProjectId);
+    this.patch(sessionId, { chatProjectId });
+    await this.refreshContext(sessionId);
+    return this.require(sessionId);
+  }
+
+  /**
+   * Le contexte d'un projet a changé : une session vivante au repos est fermée pour repartir (reprise) avec le
+   * nouveau contexte au prochain message. Une session en plein tour garde l'ancien jusqu'à son redémarrage.
+   */
+  async refreshContext(sessionId: string): Promise<void> {
+    const s = this.repo.getSession(sessionId);
+    if (!s || !this.live.has(sessionId)) return;
+    if (s.status === 'working' || s.status === 'waiting') return;
+    await this.close(sessionId);
   }
 
   rename(sessionId: string, title: string): void {

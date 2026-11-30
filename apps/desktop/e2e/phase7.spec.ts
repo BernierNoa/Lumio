@@ -46,7 +46,7 @@ test('palette Ctrl+K, aide Ctrl+/, raccourcis de navigation', async () => {
   await expect(page.getByTestId('new-chat')).toBeVisible();
   await page.getByRole('button', { name: 'Chat', exact: true }).focus();
   await page.keyboard.press('ArrowDown');
-  await expect(page.getByRole('button', { name: 'Code', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Projets', exact: true })).toBeFocused();
   await app.close();
 });
 

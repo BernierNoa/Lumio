@@ -55,9 +55,10 @@ function useSettled<T>(value: T, ms: number): T {
  * Adresse de la page servie par le cœur (les scripts de la page fonctionnent malgré le CSP strict de l'app, et
  * rien n'est partagé avec elle). Sans cœur joignable : `null`, l'iframe retombe sur un aperçu statique (srcdoc).
  */
-function useArtifactSrc(html: string | null): string | null {
+function useArtifactSrc(html: string | null): { src: string | null; failed: boolean } {
   const { client } = useRuntime();
   const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     if (html === null) return;
     let off = false;
@@ -66,12 +67,17 @@ function useArtifactSrc(html: string | null): string | null {
       client
         .request({ type: 'artifact.put', html })
         .then((r) => {
-          if (!off && r.command === 'artifact.put' && client.httpBase)
+          if (off) return;
+          if (r.command === 'artifact.put' && client.httpBase) {
             setSrc(`${client.httpBase}${r.data.path}`);
+            setFailed(false);
+          } else setFailed(true);
         })
         .catch(() => {
           // Lien avec le cœur coupé un instant (démarrage, reconnexion) : on réessaie quelques fois.
-          if (!off && n < 5) timer = setTimeout(() => attempt(n + 1), 1000);
+          if (off) return;
+          if (n < 5) timer = setTimeout(() => attempt(n + 1), 1000);
+          else setFailed(true);
         });
     };
     attempt(0);
@@ -80,7 +86,7 @@ function useArtifactSrc(html: string | null): string | null {
       clearTimeout(timer);
     };
   }, [html, client]);
-  return src;
+  return { src, failed };
 }
 
 function download(name: string, mime: string, text: string): void {
@@ -112,7 +118,7 @@ export const ArtifactBlock = memo(function ArtifactBlock({
   const [tall, setTall] = useState(false);
   const settled = useSettled(code, 350);
   const doc = htmlDocument(settled, language);
-  const src = useArtifactSrc(kind === 'html' && tab === 'preview' ? doc : null);
+  const { src, failed } = useArtifactSrc(kind === 'html' && tab === 'preview' ? doc : null);
   const label =
     kind === 'html'
       ? language?.toLowerCase() === 'svg'
@@ -210,7 +216,9 @@ export const ArtifactBlock = memo(function ArtifactBlock({
           data-testid="artifact-frame"
           sandbox="allow-scripts"
           referrerPolicy="no-referrer"
-          {...(src ? { src } : { srcDoc: doc })}
+          // Repli statique seulement si le cœur ne répond pas : avant sa réponse, un `srcDoc` hériterait du CSP
+          // de l'app et ses scripts seraient bloqués (erreur en console).
+          {...(src ? { src } : failed ? { srcDoc: doc } : {})}
           className={`block w-full resize-y bg-white ${tall ? 'h-[40rem]' : 'h-80'}`}
         />
       ) : (

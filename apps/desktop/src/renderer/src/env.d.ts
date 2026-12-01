@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { CoreConnection, CoreStatus } from '@lumio/protocol';
+import type { CoreConnection, CoreStatus, UpdateState } from '@lumio/protocol';
 
 export interface AppInfo {
   version: string;
@@ -22,6 +22,12 @@ declare global {
       };
       appInfo(): Promise<AppInfo>;
       openDataDir(): Promise<string | null>;
+      update: {
+        state(): Promise<UpdateState>;
+        check(): Promise<void>;
+        install(): Promise<void>;
+        onState(cb: (state: UpdateState) => void): () => void;
+      };
       notify(title: string, body: string, sessionId: string): void;
       onNotificationClick(cb: (sessionId: string) => void): () => void;
       core: {

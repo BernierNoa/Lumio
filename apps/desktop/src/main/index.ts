@@ -33,7 +33,7 @@ import {
 } from './secret-store';
 import { sanitizeEnv } from './env';
 import { runSelfTest } from './self-test';
-import { startAutoUpdate } from './updater';
+import { checkForUpdateNow, installUpdateNow, startAutoUpdate, updateState } from './updater';
 import { RotatingLog } from './log-file';
 import { windowOptions } from './window-options';
 
@@ -302,6 +302,19 @@ void app.whenReady().then(async () => {
       dataDir: app.getPath('userData'),
       packaged: app.isPackaged,
     };
+  });
+  // Mise à jour : état courant, recherche manuelle, installation (aucun paramètre venant du renderer).
+  ipcMain.handle('lumio:update-state', (e) => {
+    if (!trusted(e.senderFrame?.url)) throw new Error('appelant non autorisé');
+    return updateState();
+  });
+  ipcMain.handle('lumio:update-check', (e) => {
+    if (!trusted(e.senderFrame?.url)) throw new Error('appelant non autorisé');
+    checkForUpdateNow();
+  });
+  ipcMain.handle('lumio:update-install', (e) => {
+    if (!trusted(e.senderFrame?.url)) throw new Error('appelant non autorisé');
+    installUpdateNow();
   });
   ipcMain.handle('lumio:open-data-dir', async (e) => {
     if (!trusted(e.senderFrame?.url)) throw new Error('appelant non autorisé');

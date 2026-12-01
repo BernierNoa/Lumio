@@ -1,14 +1,33 @@
-import { app, BrowserWindow, dialog } from 'electron';
+import type { UpdateState } from '@lumio/protocol';
+import { app, BrowserWindow } from 'electron';
 import { autoUpdater } from 'electron-updater';
+import { reduceUpdate, retryDelayMs, type UpdateEvent } from './update-machine';
 
-const FIRST_CHECK_MS = 30_000;
-const CHECK_EVERY_MS = 6 * 60 * 60 * 1000;
+const FIRST_CHECK_MS = 10_000;
+const CHECK_EVERY_MS = 2 * 60 * 60 * 1000;
+/** Au retour sur la fenêtre, on revérifie si la dernière recherche date de plus d'une heure. */
+const FOCUS_RECHECK_MS = 60 * 60 * 1000;
+
+let state: UpdateState = { state: 'unsupported' };
+let checkNow: () => void = () => undefined;
+
+export const updateState = (): UpdateState => state;
+export const checkForUpdateNow = (): void => checkNow();
+export function installUpdateNow(): void {
+  if (state.state === 'ready') autoUpdater.quitAndInstall();
+}
+
+function push(next: UpdateState): void {
+  state = next;
+  for (const w of BrowserWindow.getAllWindows()) w.webContents.send('lumio:update-state', state);
+}
 
 /**
  * Mise à jour automatique (Windows, application installée) : l'URL du flux (`latest.yml`) est fixée à la
- * construction par `publish` dans electron-builder.yml. La nouvelle version est téléchargée en arrière-plan,
- * vérifiée (SHA-512 de `latest.yml`), puis une boîte de dialogue native propose de redémarrer. Sinon elle
- * s'installe à la fermeture de Lumio. Aucune donnée utilisateur n'est envoyée au serveur de mises à jour.
+ * construction par `publish` dans electron-builder.yml. Vérification peu après le démarrage, toutes les 2 h et
+ * au retour sur la fenêtre ; téléchargement en arrière-plan (SHA-512 vérifié) ; l'interface affiche l'état et
+ * propose « Redémarrer maintenant » (sinon installation à la fermeture). En cas d'échec, nouvelle tentative
+ * espacée. Aucune donnée utilisateur n'est envoyée au serveur de mises à jour.
  */
 export function startAutoUpdate(log: (line: string) => void): void {
   if (!app.isPackaged || process.platform !== 'win32') return;
@@ -18,30 +37,61 @@ export function startAutoUpdate(log: (line: string) => void): void {
   autoUpdater.allowPrerelease = false;
   autoUpdater.logger = null;
 
-  autoUpdater.on('update-available', (info) => log(`mise à jour ${info.version} disponible`));
-  autoUpdater.on('error', (e) => log(`mise à jour : ${e instanceof Error ? e.message : String(e)}`));
+  let failures = 0;
+  let timer: NodeJS.Timeout | undefined;
+  let lastCheck = 0;
+  const apply = (ev: UpdateEvent) => push(reduceUpdate(state, ev));
+  const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+  const schedule = (ms: number) => {
+    clearTimeout(timer);
+    timer = setTimeout(check, ms);
+    timer.unref();
+  };
+  function check(): void {
+    if (state.state === 'ready' || state.state === 'downloading' || state.state === 'checking')
+      return;
+    lastCheck = Date.now();
+    apply({ type: 'checking' });
+    autoUpdater.checkForUpdates().catch((e: unknown) => {
+      failures += 1;
+      log(`recherche de mise à jour impossible : ${message(e)}`);
+      apply({ type: 'error', message: message(e), at: Date.now() });
+      schedule(retryDelayMs(failures));
+    });
+  }
+  checkNow = check;
+
+  autoUpdater.on('update-available', (info) => {
+    log(`mise à jour ${info.version} disponible`);
+    apply({ type: 'available', version: info.version });
+  });
+  autoUpdater.on('update-not-available', () => {
+    failures = 0;
+    apply({ type: 'none', at: Date.now() });
+    schedule(CHECK_EVERY_MS);
+  });
+  autoUpdater.on('download-progress', (p) => apply({ type: 'progress', percent: p.percent }));
   autoUpdater.on('update-downloaded', (info) => {
     log(`mise à jour ${info.version} téléchargée`);
-    const win = BrowserWindow.getAllWindows()[0];
-    const options = {
-      type: 'info' as const,
-      title: 'Mise à jour de Lumio',
-      message: `Lumio ${info.version} est prête à être installée.`,
-      detail: 'Redémarrer maintenant, ou elle sera installée à la fermeture de Lumio.',
-      buttons: ['Redémarrer maintenant', 'Plus tard'],
-      defaultId: 0,
-      cancelId: 1,
-    };
-    void (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)).then((r) => {
-      if (r.response === 0) autoUpdater.quitAndInstall();
-    });
+    failures = 0;
+    apply({ type: 'downloaded', version: info.version });
+  });
+  autoUpdater.on('error', (e) => {
+    // Une erreur pendant le téléchargement : on repart de zéro à la prochaine tentative.
+    failures += 1;
+    log(`mise à jour : ${message(e)}`);
+    if (state.state !== 'ready') {
+      state = { state: 'idle' };
+      apply({ type: 'error', message: message(e), at: Date.now() });
+      schedule(retryDelayMs(failures));
+    }
   });
 
-  const check = () => {
-    autoUpdater.checkForUpdates().catch((e: unknown) => {
-      log(`recherche de mise à jour impossible : ${e instanceof Error ? e.message : String(e)}`);
-    });
-  };
-  setTimeout(check, FIRST_CHECK_MS).unref();
-  setInterval(check, CHECK_EVERY_MS).unref();
+  app.on('browser-window-focus', () => {
+    if (Date.now() - lastCheck > FOCUS_RECHECK_MS) check();
+  });
+
+  state = { state: 'idle' };
+  schedule(FIRST_CHECK_MS);
 }

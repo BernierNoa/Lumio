@@ -371,3 +371,12 @@ export type CoreInfo = z.infer<typeof CoreInfo>;
 
 /** Terminal « accueil » : dossier personnel choisi par le core (jamais par le client). */
 export const HOME_TERMINAL_ID = '__home__';
+
+/** État de la mise à jour automatique, diffusé par le processus principal à l'interface (jamais via le core). */
+export type UpdateState =
+  | { state: 'unsupported' }
+  | { state: 'idle'; checkedAt?: number }
+  | { state: 'checking' }
+  | { state: 'downloading'; version: string; percent: number }
+  | { state: 'ready'; version: string }
+  | { state: 'error'; message: string; checkedAt?: number };

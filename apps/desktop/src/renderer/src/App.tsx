@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { navigate, useRoute, type Route } from './router';
 import { Sidebar } from './shell/Sidebar';
+import { UpdateBanner } from './app/update';
 import { TitleBar } from './shell/TitleBar';
 import { ChatRuntimeProvider, useRuntime } from './chat/runtime';
 import { ChatView } from './chat/ChatView';
@@ -61,6 +62,7 @@ export function App() {
     <ChatRuntimeProvider>
       <div className="flex h-full flex-col">
         <TitleBar />
+        <UpdateBanner />
         <div className="flex min-h-0 flex-1">
           <Sidebar route={route} />
           <TabSync route={route} />

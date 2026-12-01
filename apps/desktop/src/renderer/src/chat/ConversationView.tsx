@@ -328,7 +328,7 @@ export function ConversationView() {
           ]}
           onChange={(v) => {
             const mode = v as PermissionMode;
-            controller.draftMode = mode;
+            controller.setDraftMode(mode);
             setDraftMode(mode);
             if (selectedId) void controller.setMode(selectedId, mode);
           }}

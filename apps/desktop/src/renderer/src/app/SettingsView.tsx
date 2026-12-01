@@ -1,5 +1,6 @@
 import type { Provider } from '@lumio/protocol';
 import { Button } from '@lumio/ui';
+import { updateLabel, useUpdateState } from './update';
 import { PROVIDER_INFO, PROVIDERS, modelsForProvider } from './providers-ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { MODELS } from '../chat/controller';
@@ -75,6 +76,7 @@ export function SettingsView() {
   const providers = useChat((s) => s.providers);
   const core = useChat((s) => s.coreInfo);
   const coreStatus = useChat((s) => s.core);
+  const update = useUpdateState();
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [copied, setCopied] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
@@ -131,6 +133,25 @@ export function SettingsView() {
                   <span className="font-mono text-sm" data-testid="version-app">
                     v{info?.version ?? '…'}
                   </span>
+                </Row>
+                <Row title="Mises à jour" hint={updateLabel(update)}>
+                  <Button
+                    variant="ghost"
+                    className="h-8 px-3 text-xs"
+                    data-testid="update-check"
+                    disabled={
+                      update.state === 'unsupported' ||
+                      update.state === 'checking' ||
+                      update.state === 'downloading'
+                    }
+                    onClick={() =>
+                      void (update.state === 'ready'
+                        ? window.lumio.update.install()
+                        : window.lumio.update.check())
+                    }
+                  >
+                    {update.state === 'ready' ? 'Redémarrer' : 'Rechercher'}
+                  </Button>
                 </Row>
                 <Row
                   title="Cœur"

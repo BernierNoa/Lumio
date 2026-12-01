@@ -66,6 +66,10 @@ export class ChatController {
   /** Mode de permission du prochain chat (avant que la conversation n'existe) : « default » ou « auto ». */
   draftMode: PermissionMode = 'default';
 
+  setDraftMode(mode: PermissionMode): void {
+    this.draftMode = mode;
+  }
+
   private async createSession(
     model: string,
     provider?: Provider,

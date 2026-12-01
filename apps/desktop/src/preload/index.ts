@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import type { CoreConnection, CoreStatus } from '@lumio/protocol';
+import type { CoreConnection, CoreStatus, UpdateState } from '@lumio/protocol';
 
 // Preload minimal : seulement l'amorçage (adresse + jeton du core, état du core).
 // Le renderer parle ensuite au core par WebSocket ; aucune API métier ici.
@@ -13,6 +13,19 @@ contextBridge.exposeInMainWorld('lumio', {
     ipcRenderer.invoke('lumio:app-info'),
   /** Ouvre le dossier de données dans l'explorateur (le chemin est connu du processus principal seul). */
   openDataDir: (): Promise<string | null> => ipcRenderer.invoke('lumio:open-data-dir'),
+  /** Mise à jour automatique : état, recherche manuelle, redémarrage pour installer. */
+  update: {
+    state: (): Promise<UpdateState> => ipcRenderer.invoke('lumio:update-state'),
+    check: (): Promise<void> => ipcRenderer.invoke('lumio:update-check'),
+    install: (): Promise<void> => ipcRenderer.invoke('lumio:update-install'),
+    onState: (cb: (state: UpdateState) => void): (() => void) => {
+      const handler = (_e: unknown, state: UpdateState) => cb(state);
+      ipcRenderer.on('lumio:update-state', handler);
+      return () => {
+        ipcRenderer.removeListener('lumio:update-state', handler);
+      };
+    },
+  },
   notify: (title: string, body: string, sessionId: string): void =>
     ipcRenderer.send('lumio:notify', { title, body, sessionId }),
   onNotificationClick: (cb: (sessionId: string) => void): (() => void) => {

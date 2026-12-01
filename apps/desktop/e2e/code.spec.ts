@@ -91,6 +91,8 @@ test('projet, session, outils, permissions, plan, modes, Échap, redémarrage', 
   await expect(page.getByTestId('mode-select')).toHaveAttribute('data-value', 'acceptEdits');
   await expect(page.getByTestId('mode-select')).toHaveAttribute('data-value', 'acceptEdits');
   await box.press('Shift+Tab');
+  await expect(page.getByTestId('mode-select')).toHaveAttribute('data-value', 'auto');
+  await box.press('Shift+Tab');
   await expect(page.getByTestId('mode-select')).toHaveAttribute('data-value', 'plan');
 
   // Plan : affiché en entier, Approuver → on sort du mode plan

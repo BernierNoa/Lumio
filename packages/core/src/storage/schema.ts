@@ -70,6 +70,32 @@ export const sessions = sqliteTable('sessions', {
   updatedAt: integer('updated_at').notNull(),
 });
 
+/** Agents : IA nommées avec leur conversation (`session_id`), leur contexte et leur planification cron. */
+export const agents = sqliteTable(
+  'agents',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    role: text('role').notNull().default(''),
+    instructions: text('instructions').notNull().default(''),
+    mission: text('mission').notNull().default(''),
+    context: text('context').notNull().default(''),
+    provider: text('provider', { enum: ['claude', 'codex', 'agy'] }).notNull().default('claude'),
+    model: text('model'),
+    effort: text('effort', { enum: ['low', 'medium', 'high', 'xhigh', 'max'] }),
+    mcp: integer('mcp', { mode: 'boolean' }).notNull().default(true),
+    talk: integer('talk', { mode: 'boolean' }).notNull().default(true),
+    schedule: text('schedule'),
+    scheduleEnabled: integer('schedule_enabled', { mode: 'boolean' }).notNull().default(false),
+    sessionId: text('session_id').references(() => sessions.id, { onDelete: 'set null' }),
+    lastRunAt: integer('last_run_at'),
+    lastRunTrigger: text('last_run_trigger', { enum: ['manual', 'schedule', 'agent'] }),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [uniqueIndex('agents_name_idx').on(t.name)],
+);
+
 /** Journal append-only : source de vérité pour réafficher une session. */
 export const events = sqliteTable(
   'events',

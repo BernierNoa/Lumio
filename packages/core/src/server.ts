@@ -45,6 +45,14 @@ import type { RemoteManager } from './remote/manager';
 import { listDirs } from './fs-list';
 import { SkillsService } from './skills';
 import { ChatProjectService } from './chat-projects';
+import { AgentService } from './agents';
+import {
+  AGENTS_MCP_NAME,
+  AGENTS_MCP_PATH,
+  AGENTS_SESSION_HEADER,
+  agentToken,
+  createAgentsMcpHandler,
+} from './agents-mcp';
 
 export interface CoreOptions {
   /** Défaut : 127.0.0.1. Tout autre hôte exige `allowNonLoopback` (future version VPS derrière Tailscale). */
@@ -74,6 +82,8 @@ export interface CoreOptions {
   providersCheck?: () => Promise<ProviderStatus[]>;
   /** Navigateur intégré (processus principal d'Electron) ; absent : core seul, pas de navigateur. */
   browser?: BrowserBackend;
+  /** Ne pas lancer le planificateur des agents (tests). */
+  disableAgentScheduler?: boolean;
   /** Serveurs distants (cœur LOCAL de l'app seulement) ; absent : commandes `remote.*` refusées. */
   remote?: RemoteManager;
 }
@@ -114,8 +124,11 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
 
   // Jeton du MCP navigateur : distinct de celui de l'interface, jamais journalisé ni affiché.
   const browserToken = randomBytes(32).toString('hex');
+  // Secret des jetons du MCP des agents (un jeton par conversation d'agent, dérivé par HMAC).
+  const agentsSecret = randomBytes(32).toString('hex');
   const browser = options.browser ?? new NoBrowser();
-  const logger = options.logger ?? createLogger({ secrets: [options.token, browserToken] });
+  const logger =
+    options.logger ?? createLogger({ secrets: [options.token, browserToken, agentsSecret] });
   const secretStore = options.secretStore ?? new MemorySecretStore();
   const storage = openStorage(options.dataDir);
   const repo = new Repo(storage.db);
@@ -129,7 +142,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const settings = new SettingsService(repo);
   const skills = new SkillsService(options.dataDir, options.homeDir ?? homedir());
   const chatProjects = new ChatProjectService(storage.db);
-  const ref: { mcp?: McpRegistry } = {};
+  const ref: { mcp?: McpRegistry; agents?: AgentService } = {};
   const manager = new SessionManager(
     repo,
     options.adapters ?? {
@@ -150,6 +163,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         exists: (id) => chatProjects.exists(id),
         contextOf: (id) => chatProjects.contextOf(id),
       },
+      agents: { contextOf: (sessionId) => ref.agents?.contextOf(sessionId) },
     },
   );
   /** Le contexte d'un projet du Chat a changé : ses conversations au repos repartent avec le nouveau. */
@@ -157,7 +171,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     Promise.all(chatProjects.sessionIdsOf(id).map((sid) => manager.refreshContext(sid)));
 
   // Adresse du MCP navigateur, connue une fois le port ouvert.
-  const bound: { url?: string } = {};
+  const bound: { url?: string; agentsUrl?: string } = {};
   /**
    * Ajoute le navigateur intégré (MCP `lumio_browser`, HTTP local + jeton) aux serveurs d'une session de code, si
    * le navigateur existe (Electron) et que le réglage « Navigateur pour l'agent » est actif. Un serveur du registre
@@ -165,8 +179,27 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
    */
   async function withBrowser(session: SessionInfo, base: Promise<McpLaunch>): Promise<McpLaunch> {
     const launch = await base;
-    // Chat : MCP et navigateur seulement si le réglage « Outils dans le Chat » est actif.
-    if (session.kind === 'chat' && !settings.get().chatTools)
+    const agent = ref.agents?.mcpOf(session.id);
+    if (agent) {
+      // Agent : MCP globaux selon son réglage (indépendant de « Outils dans le Chat »), et le MCP des agents.
+      if (!agent.mcp) {
+        launch.servers = {};
+        launch.statuses = [];
+        launch.secretValues = [];
+      }
+      if (agent.talk && bound.agentsUrl) {
+        const token = agentToken(agentsSecret, session.id);
+        launch.servers[AGENTS_MCP_NAME] = {
+          type: 'http',
+          url: bound.agentsUrl,
+          headers: { Authorization: `Bearer ${token}`, [AGENTS_SESSION_HEADER]: session.id },
+        };
+        launch.statuses.push({ name: AGENTS_MCP_NAME, status: 'pending' });
+        launch.secretValues.push(token);
+      }
+      if (!agent.mcp) return launch;
+    } else if (session.kind === 'chat' && !settings.get().chatTools)
+      // Chat : MCP et navigateur seulement si le réglage « Outils dans le Chat » est actif.
       return { servers: {}, statuses: [], secretValues: [] };
     if (!browser.available || !bound.url || !settings.get().browserForAgent) return launch;
     if (launch.servers[BROWSER_MCP_NAME]) return launch;
@@ -192,12 +225,18 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     agy: new AgyAdapter(),
   };
   const gitOf = (projectId: string) => new ProjectGit(projects.pathOf(projectId));
+  const agents = new AgentService(storage.db, manager, {
+    engineFor: (provider) => (adapters[provider] ? provider : 'fake'),
+    logger,
+  });
+  ref.agents = agents;
+  const agentsMcp = createAgentsMcpHandler({ agents, secret: agentsSecret, logger });
 
   const browserMcp = createBrowserMcpHandler({ backend: browser, token: browserToken, logger });
   const artifacts = new ArtifactStore();
   const artifactPage = createArtifactHandler(artifacts);
   const http = createServer((req, res) => {
-    if (browserMcp(req, res) || artifactPage(req, res)) return;
+    if (browserMcp(req, res) || agentsMcp(req, res) || artifactPage(req, res)) return;
     res.writeHead(426, { 'content-type': 'text/plain' });
     res.end('WebSocket requis');
   });
@@ -246,6 +285,15 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           : { type: 'project.removed', projectId: change.projectId },
       );
     }
+  });
+  const unsubscribeAgents = agents.subscribe((change) => {
+    for (const ws of wss.clients)
+      send(
+        ws,
+        change.type === 'updated'
+          ? { type: 'agent.updated', agent: change.agent }
+          : { type: 'agent.removed', agentId: change.agentId },
+      );
   });
   const unsubscribeChatProjects = chatProjects.subscribe((change) => {
     for (const ws of wss.clients)
@@ -347,6 +395,34 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         });
         return { type: 'reply', id: m.id, command: m.type, data: { session } };
       }
+      case 'agent.list':
+        return { type: 'reply', id: m.id, command: m.type, data: { agents: agents.list() } };
+      case 'agent.create':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { agent: agents.create(m.draft) },
+        };
+      case 'agent.update':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { agent: await agents.update(m.agentId, m.patch) },
+        };
+      case 'agent.remove':
+        await agents.remove(m.agentId);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'agent.session':
+        return { type: 'reply', id: m.id, command: m.type, data: agents.ensureSession(m.agentId) };
+      case 'agent.run':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: await agents.run(m.agentId, 'manual', m.note),
+        };
       case 'chatProject.list':
         return {
           type: 'reply',
@@ -355,7 +431,12 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           data: { projects: chatProjects.list() },
         };
       case 'chatProject.get':
-        return { type: 'reply', id: m.id, command: m.type, data: chatProjects.get(m.chatProjectId) };
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: chatProjects.get(m.chatProjectId),
+        };
       case 'chatProject.create':
         return {
           type: 'reply',
@@ -790,6 +871,9 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const port = (http.address() as AddressInfo).port;
   const shownHost = host === '::1' ? '[::1]' : host;
   bound.url = `http://${shownHost}:${port}${BROWSER_MCP_PATH}`;
+  bound.agentsUrl = `http://${shownHost}:${port}${AGENTS_MCP_PATH}`;
+  // Exécutions planifiées des agents (cron, heure locale) ; désactivable pour les tests.
+  if (!options.disableAgentScheduler) agents.startScheduler();
   logger.info('core démarré', { host, port });
 
   return {
@@ -808,6 +892,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       unsubscribeMcp();
       unsubscribeSettings();
       unsubscribeChatProjects();
+      unsubscribeAgents();
+      agents.stopScheduler();
       for (const ws of wss.clients) ws.terminate();
       wss.close();
       await new Promise<void>((resolve) => http.close(() => resolve()));

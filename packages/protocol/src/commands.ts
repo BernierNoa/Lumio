@@ -16,6 +16,7 @@ import {
 import { BrowserUrl } from './browser';
 import { RemoteHostInput, RemoteHostPatch } from './remote';
 import { SkillDraft, SkillName } from './skills';
+import { AgentDraft, AgentPatch } from './agents';
 import {
   ChatProjectDescription,
   ChatProjectDocContent,
@@ -283,6 +284,16 @@ export const clientCommands = [
   /** Range une conversation dans un projet (null : la sort du projet). */
   cmd('session.setChatProject', { sessionId: Id, chatProjectId: Id.nullable() }),
   /** Dépose une page HTML à afficher en aperçu isolé (servie par le cœur, adresse non devinable). */
+  /** Agents : IA nommées (rôle, instructions, mission, contexte), MCP, échanges entre agents, planification cron. */
+  cmd('agent.list', {}),
+  cmd('agent.create', { draft: AgentDraft }),
+  cmd('agent.update', { agentId: Id, patch: AgentPatch }),
+  /** Supprime l'agent ET sa conversation. */
+  cmd('agent.remove', { agentId: Id }),
+  /** Ouvre (crée au besoin) la conversation de l'agent, sans rien lui envoyer. */
+  cmd('agent.session', { agentId: Id }),
+  /** Exécute la mission maintenant (comme une échéance planifiée) ; consigne facultative en plus. */
+  cmd('agent.run', { agentId: Id, note: z.string().max(10_000).optional() }),
   cmd('artifact.put', { html: z.string().min(1).max(2_000_000) }),
   /** Consommation agrégée sur `days` jours ; `utcOffsetMinutes` (getTimezoneOffset) découpe les jours en heure locale. */
   cmd('usage.summary', {

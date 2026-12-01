@@ -6,6 +6,7 @@ import { formatWhen, groupConversations } from './groups';
 import { VirtualList } from '../shell/VirtualList';
 import { useChat, useRuntime } from './runtime';
 import { MoveToProject, ProjectChip } from '../projects/MoveToProject';
+import { useAgentSessionIds } from '../agents/hooks';
 
 function ConfirmDelete({
   session,
@@ -186,11 +187,14 @@ export function ConversationList() {
   const search = useChat((s) => s.search);
   const listLoaded = useChat((s) => s.listLoaded);
   const now = useChat((s) => s.now);
-  const groups = useMemo(
-    () => groupConversations(Object.values(sessions), now, search),
-    [sessions, search, now],
+  // Les conversations d'agents vivent dans la page Agents.
+  const agentSessions = useAgentSessionIds();
+  const chats = useMemo(
+    () => Object.values(sessions).filter((s) => !agentSessions.has(s.id)),
+    [sessions, agentSessions],
   );
-  const total = Object.values(sessions).filter((s) => s.kind === 'chat').length;
+  const groups = useMemo(() => groupConversations(chats, now, search), [chats, search, now]);
+  const total = chats.filter((s) => s.kind === 'chat').length;
   // Liste à plat (en-têtes de groupe + lignes) pour la virtualisation : hauteurs fixes.
   const entries = useMemo<ListEntry[]>(
     () =>

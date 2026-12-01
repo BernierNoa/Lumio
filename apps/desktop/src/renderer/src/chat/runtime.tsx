@@ -13,6 +13,7 @@ import { BrowserController } from '../browser/browser-controller';
 import { activeMachine } from '../remote/machine';
 import { SkillsController } from '../skills/skills-controller';
 import { ProjectsController } from '../projects/projects-controller';
+import { AgentsController } from '../agents/agents-controller';
 import { UsageController } from '../usage/usage-controller';
 import { LIMIT_WARN, limitAlertKey, windowLabel } from '../usage/usage-logic';
 import { CONNECT_TIMEOUT_MS, RemoteController } from '../remote/remote-controller';
@@ -33,6 +34,7 @@ export interface Runtime {
   skills: SkillsController;
   /** Projets du Chat (instructions + connaissances). */
   projects: ProjectsController;
+  agents: AgentsController;
   /** Quotas et recherche globale de la machine affichée. */
   usage: UsageController;
   /** Serveurs distants (gérés par le cœur local) et machine affichée. */
@@ -107,14 +109,15 @@ export function createRuntime(): Runtime {
   });
   const getEngine = () => engine;
   const remote = new RemoteController(localClient ?? client, client, machine);
+  const controller = new ChatController(client, store, getEngine, () =>
+    machine ? remote.pickFolder() : window.lumio.pickFolder(),
+  );
   return {
     store,
     client,
     localClient: localClient ?? client,
     localStore,
-    controller: new ChatController(client, store, getEngine, () =>
-      machine ? remote.pickFolder() : window.lumio.pickFolder(),
-    ),
+    controller,
     panel: new PanelController(client, store, xtermHost),
     mcp: new McpController(client, store),
     app: new AppController(client, store),
@@ -122,6 +125,7 @@ export function createRuntime(): Runtime {
     remote,
     skills: new SkillsController(client),
     projects: new ProjectsController(client, store, getEngine),
+    agents: new AgentsController(client, store, (id) => controller.select(id)),
     usage: new UsageController(client),
     engine: getEngine,
   };
@@ -146,6 +150,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
     const stopPanel = runtime.panel.start();
     const stopBrowser = runtime.browser.start();
     const stopProjects = runtime.projects.start();
+    const stopAgents = runtime.agents.start();
 
     // Une session de code non affichée qui attend ta réponse : pastille dans la liste + notification système.
     const stopWatch = runtime.store.subscribe((state, prev) => {
@@ -172,6 +177,17 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
       const e = m.event;
       if (e.type === 'turn.completed' && runtime.store.getState().tab === 'usage')
         void runtime.usage.refresh();
+      // Un agent a fini un tour hors de ta vue (exécution planifiée, message d'un autre agent) : notification.
+      if (e.type === 'turn.completed') {
+        const ui = runtime.agents.store.getState();
+        const agent = Object.values(ui.agents).find((x) => x.sessionId === e.sessionId);
+        const visible =
+          runtime.store.getState().tab === 'agents' &&
+          ui.openId === agent?.id &&
+          document.hasFocus();
+        if (agent && !visible)
+          window.lumio.notify(`Lumio — ${agent.name}`, 'L’agent a terminé son tour.', e.sessionId);
+      }
       if (e.type !== 'rate.limit') return;
       for (const w of e.windows) {
         const high =
@@ -198,6 +214,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
       stopPanel();
       stopBrowser();
       stopProjects();
+      stopAgents();
       clearInterval(clock);
       stopRemote();
       stopRemoteRefresh();

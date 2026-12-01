@@ -3,6 +3,7 @@ import { type AgentEvent, AgentEventSchema } from './events';
 import { BrowserState } from './browser';
 import { SkillDraft, SkillImportItem, SkillInfo } from './skills';
 import { ChatProjectDocInfo, ChatProjectInfo } from './chat-projects';
+import { AgentInfo } from './agents';
 import { SearchHit, UsageSummary } from './usage';
 import { DirListing, RemoteConnectResult, RemoteHostInfo, RemoteStatus } from './remote';
 import {
@@ -41,6 +42,7 @@ export const ErrorCode = z.enum([
   'remote_error',
   'unknown_skill',
   'unknown_chat_project',
+  'unknown_agent',
   'capacity_exceeded',
   'unsupported_capability',
   'adapter_error',
@@ -80,6 +82,12 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('session.setMode', Ok),
   reply('session.setModel', Ok),
   reply('session.setEffort', Ok),
+  reply('agent.list', z.object({ agents: z.array(AgentInfo) })),
+  reply('agent.create', z.object({ agent: AgentInfo })),
+  reply('agent.update', z.object({ agent: AgentInfo })),
+  reply('agent.remove', z.object({})),
+  reply('agent.session', z.object({ agent: AgentInfo, session: SessionInfo })),
+  reply('agent.run', z.object({ agent: AgentInfo, session: SessionInfo })),
   reply('artifact.put', z.object({ path: z.string() })),
   reply('usage.summary', z.object({ summary: UsageSummary })),
   reply('search.query', z.object({ hits: z.array(SearchHit) })),
@@ -193,6 +201,8 @@ export const ServerMessageSchema = z.union([
   z.object({ type: z.literal('remote.status'), status: RemoteStatus }),
   z.object({ type: z.literal('chatProject.updated'), project: ChatProjectInfo }),
   z.object({ type: z.literal('chatProject.removed'), chatProjectId: Id }),
+  z.object({ type: z.literal('agent.updated'), agent: AgentInfo }),
+  z.object({ type: z.literal('agent.removed'), agentId: Id }),
 ]);
 export type ServerMessage =
   | { type: 'event'; event: AgentEvent }
@@ -211,4 +221,6 @@ export type ServerMessage =
   | { type: 'browser.state'; state: BrowserState }
   | { type: 'remote.status'; status: RemoteStatus }
   | { type: 'chatProject.updated'; project: ChatProjectInfo }
-  | { type: 'chatProject.removed'; chatProjectId: string };
+  | { type: 'chatProject.removed'; chatProjectId: string }
+  | { type: 'agent.updated'; agent: AgentInfo }
+  | { type: 'agent.removed'; agentId: string };

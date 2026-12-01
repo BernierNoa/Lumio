@@ -33,17 +33,22 @@ export function useRailExpanded(): boolean {
   );
 }
 
-/** Pastille d'activité d'une page : sessions qui attendent une réponse (prioritaire) ou qui travaillent. */
+/**
+ * Pastille d'activité d'une page : sessions qui attendent une réponse (prioritaire) ou qui travaillent. Les
+ * conversations d'agents (`agentSessions`) comptent pour la page Agents, pas pour le Chat.
+ */
 export function activityOf(
-  sessions: ReadonlyArray<{ kind: string; status: string }>,
+  sessions: ReadonlyArray<{ id?: string; kind: string; status: string }>,
   route: string,
+  agentSessions: ReadonlySet<string> = new Set(),
 ): { waiting: number; working: number } {
-  const kind = route === 'chat' ? 'chat' : route === 'code' ? 'code' : null;
+  const kind = route === 'chat' || route === 'agents' ? 'chat' : route === 'code' ? 'code' : null;
   if (!kind) return { waiting: 0, working: 0 };
   let waiting = 0;
   let working = 0;
   for (const s of sessions) {
     if (s.kind !== kind) continue;
+    if (kind === 'chat' && agentSessions.has(s.id ?? '') !== (route === 'agents')) continue;
     if (s.status === 'waiting') waiting += 1;
     else if (s.status === 'working') working += 1;
   }

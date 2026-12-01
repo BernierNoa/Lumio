@@ -1,5 +1,7 @@
 import { ConversationList } from './ConversationList';
 import { ConversationView } from './ConversationView';
+import { useEffect } from 'react';
+import { useAgentSessionIds } from '../agents/hooks';
 import { useChat, useRuntime } from './runtime';
 
 /** Bandeaux d'état : cœur arrêté / redémarré, reconnexion, messages invalides. */
@@ -64,6 +66,14 @@ export function StatusBanners() {
 }
 
 export function ChatView() {
+  const { controller } = useRuntime();
+  const selectedId = useChat((s) => s.selectedId);
+  const agentSessions = useAgentSessionIds();
+  // Une conversation d'agent reste dans la page Agents : le Chat repart sur un nouveau chat.
+  const agentSelected = !!selectedId && agentSessions.has(selectedId);
+  useEffect(() => {
+    if (agentSelected) controller.newChat();
+  }, [agentSelected, controller]);
   return (
     <>
       <ConversationList />

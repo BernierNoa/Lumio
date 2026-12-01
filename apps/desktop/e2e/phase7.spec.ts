@@ -40,7 +40,7 @@ test('palette Ctrl+K, aide Ctrl+/, raccourcis de navigation', async () => {
   await expect(page.getByTestId('shortcuts-help')).toContainText('Palette de commandes');
   await snap(page, 'shortcuts-help');
   await page.keyboard.press('Escape');
-  await page.keyboard.press('Control+5');
+  await page.keyboard.press('Control+6');
   await expect(page.getByTestId('mcp-add')).toBeVisible();
   await page.keyboard.press('Control+1');
   await expect(page.getByTestId('new-chat')).toBeVisible();

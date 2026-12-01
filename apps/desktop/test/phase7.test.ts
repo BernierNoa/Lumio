@@ -100,8 +100,9 @@ describe('raccourcis et palette', () => {
     expect(findShortcut(key('k'))?.id).toBe('palette');
     expect(findShortcut(key('K'))?.id).toBe('palette');
     expect(findShortcut(key('/'))?.id).toBe('help');
-    expect(findShortcut(key('5'))?.id).toBe('go-mcp');
-    expect(findShortcut(key('3'))?.id).toBe('go-code');
+    expect(findShortcut(key('6'))?.id).toBe('go-mcp');
+    expect(findShortcut(key('3'))?.id).toBe('go-agents');
+    expect(findShortcut(key('4'))?.id).toBe('go-code');
     expect(findShortcut(key('k', { ctrlKey: false, metaKey: true }))?.id).toBe('palette');
     expect(findShortcut(key('k', { altKey: true }))).toBeUndefined();
     expect(findShortcut(key('k', { shiftKey: true }))).toBeUndefined();
@@ -304,12 +305,19 @@ describe('accessibilité : boutons-icônes nommés', () => {
 describe('navigation ergonomique', () => {
   it('Ctrl+1…9 suivent l’ordre du rail ; chaque page a son raccourci', async () => {
     const { NAV_PAGES, keysOfRoute } = await import('../src/renderer/src/shortcuts');
-    NAV_PAGES.forEach((p, i) => expect(keysOfRoute(p.route)).toBe(`Ctrl+${i + 1}`));
-    expect(NAV_PAGES.map((p) => p.route)[8]).toBe('settings');
+    NAV_PAGES.slice(0, 9).forEach((p, i) => expect(keysOfRoute(p.route)).toBe(`Ctrl+${i + 1}`));
+    // Dixième page : Réglages, joignable par Ctrl+,.
+    expect(NAV_PAGES.map((p) => p.route)[9]).toBe('settings');
+    expect(keysOfRoute('settings')).toBe('Ctrl+,');
   });
   it('la palette propose les sessions récentes, la plus récente d’abord', async () => {
     const { recentSessions } = await import('../src/renderer/src/shortcuts');
-    const mk = (id: string, updatedAt: number) => ({ id, title: `T${id}`, kind: 'chat', updatedAt });
+    const mk = (id: string, updatedAt: number) => ({
+      id,
+      title: `T${id}`,
+      kind: 'chat',
+      updatedAt,
+    });
     const cmds = recentSessions(
       { sessions: { a: mk('a', 1), b: mk('b', 3), c: mk('c', 2) } as never },
       () => {},
@@ -323,8 +331,8 @@ describe('pastilles d’activité du rail', () => {
   it('compte les sessions en attente et en cours, par type de page', async () => {
     const { activityOf } = await import('../src/renderer/src/shell/rail-state');
     const sessions = [
-      { kind: 'chat', status: 'waiting' },
-      { kind: 'chat', status: 'working' },
+      { id: 'c1', kind: 'chat', status: 'waiting' },
+      { id: 'c2', kind: 'chat', status: 'working' },
       { kind: 'code', status: 'working' },
       { kind: 'code', status: 'working' },
       { kind: 'code', status: 'idle' },
@@ -332,5 +340,9 @@ describe('pastilles d’activité du rail', () => {
     expect(activityOf(sessions, 'chat')).toEqual({ waiting: 1, working: 1 });
     expect(activityOf(sessions, 'code')).toEqual({ waiting: 0, working: 2 });
     expect(activityOf(sessions, 'mcp')).toEqual({ waiting: 0, working: 0 });
+    // Conversations d'agents : comptées dans Agents, plus dans Chat.
+    const agentIds = new Set(['c1', 'c2']);
+    expect(activityOf(sessions, 'agents', agentIds)).toEqual({ waiting: 1, working: 1 });
+    expect(activityOf(sessions, 'chat', agentIds)).toEqual({ waiting: 0, working: 0 });
   });
 });

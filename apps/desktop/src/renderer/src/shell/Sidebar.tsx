@@ -1,10 +1,12 @@
 import { SidebarItem, Tooltip } from '@lumio/ui';
 import type { KeyboardEvent } from 'react';
 import { useChat } from '../chat/runtime';
+import { useAgentSessionIds } from '../agents/hooks';
 import { navigate, type Route } from '../router';
 import { activityOf, toggleRail, useRailExpanded } from './rail-state';
 import { displayKeys, keysOfRoute } from '../shortcuts';
 import {
+  IconBot,
   IconChat,
   IconChevron,
   IconCode,
@@ -21,6 +23,7 @@ import {
 const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> = [
   { id: 'chat', label: 'Chat', icon: <IconChat /> },
   { id: 'projects', label: 'Projets', icon: <IconFolder /> },
+  { id: 'agents', label: 'Agents', icon: <IconBot /> },
   { id: 'code', label: 'Code', icon: <IconCode /> },
   { id: 'browser', label: 'Navigateur', icon: <IconGlobe /> },
   { id: 'mcp', label: 'MCP', icon: <IconPlug /> },
@@ -53,10 +56,11 @@ export function Sidebar({ route }: { route: Route }) {
   const expanded = useRailExpanded();
   const sessions = useChat((s) => s.sessions);
   const list = Object.values(sessions);
+  const agentSessions = useAgentSessionIds();
   const item = (it: (typeof ACTIVE)[number]) => {
     const keys = keysOfRoute(it.id);
     const hint = keys ? displayKeys(keys, window.lumio.platform) : '';
-    const { waiting, working } = activityOf(list, it.id);
+    const { waiting, working } = activityOf(list, it.id, agentSessions);
     const badge =
       waiting > 0 ? (
         <span

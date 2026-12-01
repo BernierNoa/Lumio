@@ -16,6 +16,7 @@ import { SkillsView } from './skills/SkillsView';
 import { UsageView } from './usage/UsageView';
 import { RemoteFolderPicker } from './remote/RemoteFolderPicker';
 import { ProjectsView } from './projects/ProjectsView';
+import { AgentsView } from './agents/AgentsView';
 
 // Page /design : chargée uniquement en développement (code mort éliminé du build).
 const DesignPage = import.meta.env.DEV ? lazy(() => import('./pages/Design')) : null;
@@ -24,6 +25,7 @@ const DesignPage = import.meta.env.DEV ? lazy(() => import('./pages/Design')) : 
 const ACCENT: Record<Route, 'chat' | 'code'> = {
   chat: 'chat',
   projects: 'chat',
+  agents: 'chat',
   code: 'code',
   browser: 'code',
   mcp: 'code',
@@ -36,17 +38,25 @@ const ACCENT: Record<Route, 'chat' | 'code'> = {
 
 /** Tient le store au courant de l'onglet affiché et ouvre la session d'une notification cliquée. */
 function TabSync({ route }: { route: Route }) {
-  const { store, controller } = useRuntime();
+  const { store, controller, agents } = useRuntime();
   useEffect(() => {
     store.actions.setTab(route);
   }, [store, route]);
   useEffect(
     () =>
       window.lumio.onNotificationClick((sessionId) => {
+        const agent = Object.values(agents.store.getState().agents).find(
+          (a) => a.sessionId === sessionId,
+        );
+        if (agent) {
+          navigate('agents');
+          void agents.open(agent.id);
+          return;
+        }
         navigate('code');
         void controller.selectCode(sessionId);
       }),
-    [controller],
+    [controller, agents],
   );
   return null;
 }
@@ -77,6 +87,7 @@ export function App() {
             </main>
           )}
           {route === 'projects' && <ProjectsView />}
+          {route === 'agents' && <AgentsView />}
           {route === 'mcp' && <McpView />}
           {route === 'skills' && <SkillsView />}
           {route === 'usage' && <UsageView />}

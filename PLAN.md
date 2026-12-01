@@ -209,6 +209,10 @@ Onglet « Projets » : liste (recherche, tri, favoris, archives), page projet (i
 
 Onglet **Quotas** (`usage.summary`) : tokens (entrée, sortie, cache), tours et équivalent API agrégés depuis les `turn.completed` du journal, par jour (heure locale), fournisseur, projet et session, sur 1/7/30/90 jours. Limites de l'abonnement Claude : `rate_limit_event` du SDK → événement `rate.limit` (fenêtres 5 h / semaine, utilisation, remise à zéro), notice unique au-delà de 80 %. `turn.completed.costUsd` devient le coût du tour (le `total_cost_usd` du SDK est cumulé). **Recherche globale** (`search.query`, Ctrl+K ou Ctrl+Maj+F) : titres et messages complets, index FTS5 `search_fts` tenu par triggers (migration `0008_search.sql`, accents ignorés, préfixes), extraits surlignés, ouverture de la session.
 
+### Phase 15 — Agents (v0.2.1) — ✅ fait (tests unitaires, e2e Electron)
+
+Onglet **Agents** : IA nommées avec rôle, instructions, mission et contexte (prompt système), conversation dédiée (session de chat en mode `auto`, masquée du Chat), accès aux MCP globaux, échanges entre agents par le MCP interne `lumio_agents` (`list_agents`, `ask_agent`, jeton HMAC par session, profondeur 3), planification cron (5 champs, heure locale, vérifiée par le cœur toutes les 20 s). Migration `0009_agents.sql`, commandes `agent.*`, service `packages/core/src/agents.ts`. Limites : `docs/known-limits.md`.
+
 ## 8. Définition du MVP terminé
 
 - [~] L'installateur Windows s'installe et l'app démarre sans terminal ouvert (construit + smoke Linux ; à valider sous Windows).

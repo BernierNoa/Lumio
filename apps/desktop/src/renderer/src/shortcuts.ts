@@ -16,6 +16,7 @@ export interface ShortcutDef {
 export const NAV_PAGES: ReadonlyArray<{ route: Route; label: string; keywords?: string }> = [
   { route: 'chat', label: 'Chat', keywords: 'conversation discussion' },
   { route: 'projects', label: 'Projets', keywords: 'connaissances documents' },
+  { route: 'agents', label: 'Agents', keywords: 'ia autonome planification cron mission équipe' },
   { route: 'code', label: 'Code', keywords: 'session projet agent' },
   { route: 'browser', label: 'Navigateur', keywords: 'web internet' },
   { route: 'mcp', label: 'MCP', keywords: 'serveurs outils' },
@@ -25,7 +26,8 @@ export const NAV_PAGES: ReadonlyArray<{ route: Route; label: string; keywords?: 
   { route: 'settings', label: 'Réglages', keywords: 'préférences options paramètres' },
 ];
 
-const NAV_SHORTCUTS: ShortcutDef[] = NAV_PAGES.map((p, i) => ({
+// Ctrl+1…9 : les neuf premières pages ; Réglages garde Ctrl+,.
+const NAV_SHORTCUTS: ShortcutDef[] = NAV_PAGES.slice(0, 9).map((p, i) => ({
   id: `go-${p.route}`,
   group: 'Navigation',
   label: `Aller à ${p.label}`,
@@ -35,7 +37,7 @@ const NAV_SHORTCUTS: ShortcutDef[] = NAV_PAGES.map((p, i) => ({
 
 /** Raccourci d'une page (pour les infobulles du rail). */
 export const keysOfRoute = (route: Route): string | undefined =>
-  NAV_SHORTCUTS.find((s) => s.id === `go-${route}`)?.keys;
+  route === 'settings' ? 'Ctrl+,' : NAV_SHORTCUTS.find((s) => s.id === `go-${route}`)?.keys;
 
 export const SHORTCUTS: ShortcutDef[] = [
   {

@@ -89,6 +89,8 @@ export class SessionManager {
         exists: (id: string) => boolean;
         contextOf: (id: string | null) => string | undefined;
       };
+      /** Agents : contexte (rôle, instructions, mission, connaissances, équipe) de la conversation d'un agent. */
+      agents?: { contextOf: (sessionId: string) => string | undefined };
     } = {},
   ) {}
 
@@ -215,7 +217,8 @@ export class SessionManager {
     // Projet du Chat : prompt système pour Claude ; sinon devant le prochain message (relu à chaque démarrage).
     const context =
       session.kind === 'chat'
-        ? this.options.chatProjects?.contextOf(session.chatProjectId)
+        ? (this.options.agents?.contextOf(session.id) ??
+          this.options.chatProjects?.contextOf(session.chatProjectId))
         : undefined;
     const systemPromptAppend = context && session.provider === 'claude' ? context : undefined;
     if (context && !systemPromptAppend) live.contextPrefix = context;
@@ -425,7 +428,10 @@ export class SessionManager {
 
   private requireChatProject(kind: SessionKind, chatProjectId: string): void {
     if (kind !== 'chat')
-      throw new ProtocolError('invalid_message', 'Seul un chat peut appartenir à un projet du Chat');
+      throw new ProtocolError(
+        'invalid_message',
+        'Seul un chat peut appartenir à un projet du Chat',
+      );
     if (!this.options.chatProjects?.exists(chatProjectId))
       throw new ProtocolError('unknown_chat_project', `Projet inconnu : ${chatProjectId}`);
   }

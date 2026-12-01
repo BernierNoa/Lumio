@@ -10,5 +10,6 @@ export * from './browser';
 export * from './remote';
 export * from './skills';
 export * from './chat-projects';
+export * from './agents';
 export * from './usage';
 export { z } from 'zod';

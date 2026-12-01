@@ -1,0 +1,632 @@
+import { Button, Input, Select, Tabs } from '@lumio/ui';
+import {
+  CRON_PRESETS,
+  parseCron,
+  type AgentDraftInput,
+  type AgentInfo,
+  type AgentPatch,
+  type Provider,
+} from '@lumio/protocol';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { StatusBanners } from '../chat/ChatView';
+import { ConversationView } from '../chat/ConversationView';
+import { formatWhen } from '../chat/groups';
+import { useChat, useRuntime } from '../chat/runtime';
+import { ConfirmDialog } from '../shell/ConfirmDialog';
+import { IconBot, IconPlus, IconSend, IconTrash } from '../shell/icons';
+import { describeCron } from './agents-controller';
+import { useAgents } from './hooks';
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+const PROVIDERS: Array<{ value: Provider; label: string }> = [
+  { value: 'claude', label: 'Claude' },
+  { value: 'codex', label: 'Codex' },
+  { value: 'agy', label: 'Antigravity' },
+];
+
+/** Modèles d'agents proposés à la création : un point de départ, tout reste modifiable. */
+const TEMPLATES: Array<{ title: string; draft: AgentDraftInput }> = [
+  {
+    title: 'Veille quotidienne',
+    draft: {
+      name: 'Veille',
+      role: 'Surveille un sujet et résume les nouveautés',
+      mission:
+        'Cherche les nouveautés importantes sur les sujets de ton contexte et fais-en un résumé de 5 points maximum, avec les sources.',
+      schedule: '0 8 * * *',
+    },
+  },
+  {
+    title: 'Revue de fin de journée',
+    draft: {
+      name: 'Bilan',
+      role: 'Fait le point sur la journée et prépare le lendemain',
+      mission:
+        'Fais le bilan de la journée à partir de tes outils (agenda, tâches, mails) et propose les 3 priorités de demain.',
+      schedule: '0 19 * * 1-5',
+    },
+  },
+  {
+    title: 'Coordinateur',
+    draft: {
+      name: 'Coordinateur',
+      role: 'Répartit le travail entre les autres agents et assemble leurs réponses',
+      instructions:
+        'Découpe chaque demande en sous-tâches, confie chacune à l’agent le plus compétent avec ask_agent, puis synthétise.',
+    },
+  },
+];
+
+const STATUS: Record<string, { dot: string; label: string }> = {
+  working: { dot: 'bg-accent animate-pulse', label: 'au travail' },
+  waiting: { dot: 'bg-warn', label: 'attend ta réponse' },
+  error: { dot: 'bg-danger', label: 'erreur' },
+  idle: { dot: 'bg-fg-2/40', label: 'au repos' },
+};
+
+function Modal({
+  title,
+  onClose,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-2xl border border-line-strong bg-panel p-5 shadow-[var(--shadow-pop)] lumio-pop"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="mb-4 text-base font-semibold">{title}</h2>
+        <div className="min-h-0 overflow-y-auto">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <label className="block">
+      <span className="text-sm font-medium text-fg">{label}</span>
+      {hint && <span className="ml-2 text-xs text-fg-2">{hint}</span>}
+      <div className="mt-1.5">{children}</div>
+    </label>
+  );
+}
+
+const textareaCls =
+  'w-full resize-y rounded-lg border border-line bg-panel-2 px-3 py-2 text-sm text-fg placeholder:text-fg-2/80 hover:border-line-strong focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/25';
+
+function Toggle({
+  checked,
+  onChange,
+  label,
+  hint,
+  testId,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  hint: string;
+  testId?: string;
+}) {
+  return (
+    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-line px-3 py-2.5 hover:bg-panel-3">
+      <input
+        type="checkbox"
+        className="mt-0.5 accent-[var(--color-accent)]"
+        checked={checked}
+        data-testid={testId}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      <span>
+        <span className="block text-sm text-fg">{label}</span>
+        <span className="block text-xs text-fg-2">{hint}</span>
+      </span>
+    </label>
+  );
+}
+
+function CreateAgent({ onClose }: { onClose: () => void }) {
+  const { agents } = useRuntime();
+  const [name, setName] = useState('');
+  const [role, setRole] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function create(draft: AgentDraftInput) {
+    setBusy(true);
+    setError(null);
+    try {
+      const agent = await agents.create(draft);
+      onClose();
+      await agents.open(agent.id);
+    } catch (e) {
+      setError(errText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal title="Nouvel agent" onClose={onClose}>
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim()) void create({ name, role });
+        }}
+      >
+        <Field label="Nom">
+          <Input
+            autoFocus
+            value={name}
+            maxLength={60}
+            placeholder="ex. Veille, Comptable, Coach…"
+            data-testid="agent-new-name"
+            onChange={(e) => setName(e.target.value)}
+          />
+        </Field>
+        <Field label="Rôle" hint="une phrase, visible des autres agents">
+          <Input value={role} maxLength={300} onChange={(e) => setRole(e.target.value)} />
+        </Field>
+        {error && <p className="text-sm text-danger">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Annuler
+          </Button>
+          <Button type="submit" disabled={!name.trim() || busy} data-testid="agent-new-submit">
+            Créer
+          </Button>
+        </div>
+      </form>
+      <div className="mt-6 border-t border-line pt-4">
+        <p className="mb-2 text-xs font-medium tracking-wide text-fg-2 uppercase">
+          Ou partir d’un modèle
+        </p>
+        <div className="space-y-2">
+          {TEMPLATES.map((t) => (
+            <button
+              key={t.title}
+              type="button"
+              disabled={busy}
+              onClick={() => void create(t.draft)}
+              className="block w-full rounded-lg border border-line px-3 py-2 text-left hover:border-line-strong hover:bg-panel-3"
+            >
+              <span className="block text-sm font-medium text-fg">{t.title}</span>
+              <span className="block text-xs text-fg-2">{t.draft.role}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+/** Formulaire de configuration : enregistrement explicite (les champs longs ne partent pas à chaque frappe). */
+function AgentConfig({ agent }: { agent: AgentInfo }) {
+  const { agents } = useRuntime();
+  const [form, setForm] = useState(agent);
+  const [saved, setSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [custom, setCustom] = useState(
+    () => !!agent.schedule && !CRON_PRESETS.some((p) => p.cron === agent.schedule),
+  );
+  // Formulaire initialisé une fois par agent (AgentPage a `key={agent.id}`) : une diffusion du cœur n'écrase pas
+  // une saisie en cours.
+
+  const set = <K extends keyof AgentInfo>(k: K, v: AgentInfo[K]) => {
+    setForm((f) => ({ ...f, [k]: v }));
+    setSaved(false);
+  };
+  const cronOk = !form.schedule || parseCron(form.schedule) !== null;
+  const patch = useMemo<AgentPatch>(() => {
+    const keys = [
+      'name',
+      'role',
+      'instructions',
+      'mission',
+      'context',
+      'provider',
+      'model',
+      'mcp',
+      'talk',
+      'schedule',
+      'scheduleEnabled',
+    ] as const;
+    const p: Record<string, unknown> = {};
+    for (const k of keys) if (form[k] !== agent[k]) p[k] = form[k];
+    return p as AgentPatch;
+  }, [form, agent]);
+  const dirty = Object.keys(patch).length > 0;
+
+  async function save() {
+    setError(null);
+    try {
+      await agents.update(agent.id, {
+        ...patch,
+        ...(patch.model !== undefined ? { model: patch.model?.trim() || null } : {}),
+      });
+      setSaved(true);
+    } catch (e) {
+      setError(errText(e));
+    }
+  }
+
+  const scheduleOptions = [
+    ...CRON_PRESETS.map((p) => ({ value: p.cron, label: p.label })),
+    { value: 'custom', label: 'Personnalisée (cron)…' },
+  ];
+
+  return (
+    <form
+      className="mx-auto w-full max-w-3xl space-y-6 px-8 py-6"
+      data-testid="agent-config"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (dirty && cronOk) void save();
+      }}
+    >
+      <section className="grid grid-cols-2 gap-4">
+        <Field label="Nom">
+          <Input value={form.name} maxLength={60} onChange={(e) => set('name', e.target.value)} />
+        </Field>
+        <Field label="Rôle">
+          <Input value={form.role} maxLength={300} onChange={(e) => set('role', e.target.value)} />
+        </Field>
+      </section>
+      <Field label="Mission" hint="ce que l’agent accomplit à chaque exécution">
+        <textarea
+          rows={3}
+          className={textareaCls}
+          value={form.mission}
+          data-testid="agent-mission"
+          placeholder="ex. Chaque matin, résume mes mails non lus et signale ce qui est urgent."
+          onChange={(e) => set('mission', e.target.value)}
+        />
+      </Field>
+      <Field label="Instructions" hint="ton, règles, limites">
+        <textarea
+          rows={4}
+          className={textareaCls}
+          value={form.instructions}
+          placeholder="ex. Réponds en français, sois bref, ne supprime jamais rien sans me demander."
+          onChange={(e) => set('instructions', e.target.value)}
+        />
+      </Field>
+      <Field label="Contexte" hint="connaissances, notes, informations utiles">
+        <textarea
+          rows={6}
+          className={`${textareaCls} font-mono text-xs`}
+          value={form.context}
+          placeholder="Colle ici ce que l’agent doit savoir."
+          onChange={(e) => set('context', e.target.value)}
+        />
+      </Field>
+
+      <section className="space-y-3">
+        <h3 className="text-sm font-semibold">Moteur et outils</h3>
+        <div className="grid grid-cols-2 gap-4">
+          <Field label="Fournisseur" hint="changer repart d’une conversation neuve">
+            <Select
+              ariaLabel="Fournisseur"
+              value={form.provider}
+              options={PROVIDERS}
+              onChange={(v) => set('provider', v as Provider)}
+            />
+          </Field>
+          <Field label="Modèle" hint="vide = modèle par défaut">
+            <Input
+              value={form.model ?? ''}
+              placeholder="par défaut"
+              onChange={(e) => set('model', e.target.value || null)}
+            />
+          </Field>
+        </div>
+        <Toggle
+          checked={form.mcp}
+          onChange={(v) => set('mcp', v)}
+          label="Accès aux serveurs MCP"
+          hint="Les serveurs MCP globaux et le navigateur intégré ; leurs outils sont acceptés automatiquement."
+        />
+        <Toggle
+          checked={form.talk}
+          onChange={(v) => set('talk', v)}
+          label="Discussion avec les autres agents"
+          hint="L’agent peut écrire aux autres (outil ask_agent) et recevoir leurs messages."
+        />
+      </section>
+
+      <section className="space-y-3">
+        <h3 className="text-sm font-semibold">Planification</h3>
+        <Toggle
+          checked={form.scheduleEnabled}
+          testId="agent-schedule-enabled"
+          onChange={(v) => {
+            set('scheduleEnabled', v);
+            if (v && !form.schedule) set('schedule', CRON_PRESETS[1]!.cron);
+          }}
+          label="Agir seul selon un horaire"
+          hint="Lumio doit être ouvert (ou le cœur lancé sur un serveur) pour que l’agent se réveille."
+        />
+        {form.scheduleEnabled && (
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="Fréquence">
+              <Select
+                ariaLabel="Fréquence"
+                value={custom ? 'custom' : (form.schedule ?? '')}
+                options={scheduleOptions}
+                onChange={(v) => {
+                  if (v === 'custom') setCustom(true);
+                  else {
+                    setCustom(false);
+                    set('schedule', v);
+                  }
+                }}
+              />
+            </Field>
+            {custom && (
+              <Field label="Expression cron" hint="min heure jour mois jour-semaine">
+                <Input
+                  value={form.schedule ?? ''}
+                  placeholder="*/30 9-18 * * 1-5"
+                  className={cronOk ? '' : 'border-danger'}
+                  data-testid="agent-cron"
+                  onChange={(e) => set('schedule', e.target.value || null)}
+                />
+              </Field>
+            )}
+          </div>
+        )}
+        {form.scheduleEnabled && form.schedule && cronOk && (
+          <p className="text-xs text-fg-2">
+            {describeCron(form.schedule)}
+            {agent.nextRunAt && !dirty
+              ? ` — prochaine exécution ${new Date(agent.nextRunAt).toLocaleString('fr-FR', { dateStyle: 'medium', timeStyle: 'short' })}`
+              : ''}
+          </p>
+        )}
+        {!cronOk && <p className="text-xs text-danger">Expression cron invalide.</p>}
+      </section>
+
+      <div className="sticky bottom-0 flex items-center justify-end gap-3 border-t border-line bg-bg py-3">
+        {error && <p className="mr-auto text-sm text-danger">{error}</p>}
+        {saved && !dirty && <span className="text-xs text-fg-2">Enregistré</span>}
+        <Button
+          type="button"
+          variant="ghost"
+          disabled={!dirty}
+          onClick={() => {
+            setForm(agent);
+            setError(null);
+          }}
+        >
+          Annuler
+        </Button>
+        <Button type="submit" disabled={!dirty || !cronOk} data-testid="agent-save">
+          Enregistrer
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function AgentPage({ agent }: { agent: AgentInfo }) {
+  const { agents } = useRuntime();
+  const session = useChat((s) => (agent.sessionId ? s.sessions[agent.sessionId] : undefined));
+  const [tab, setTab] = useState<'conversation' | 'config'>(() =>
+    agent.mission || agent.instructions ? 'conversation' : 'config',
+  );
+  const [note, setNote] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const busy = session?.status === 'working' || session?.status === 'waiting';
+  const status = STATUS[session?.status ?? 'idle'] ?? STATUS['idle']!;
+
+  async function run() {
+    setError(null);
+    try {
+      await agents.run(agent.id, note);
+      setNote('');
+      setTab('conversation');
+    } catch (e) {
+      setError(errText(e));
+    }
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <header className="flex items-start gap-3 border-b border-line px-6 py-4">
+        <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent/15 text-accent">
+          <IconBot />
+        </div>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-lg font-semibold" data-testid="agent-title">
+            {agent.name}
+          </h1>
+          <p className="flex items-center gap-2 truncate text-xs text-fg-2">
+            <span className={`size-2 shrink-0 rounded-full ${status.dot}`} />
+            {status.label}
+            {agent.role && <span className="truncate">· {agent.role}</span>}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <Input
+            value={note}
+            placeholder="Consigne pour cette fois (facultatif)"
+            aria-label="Consigne pour cette exécution"
+            className="w-64"
+            onChange={(e) => setNote(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !busy) void run();
+            }}
+          />
+          <Button onClick={() => void run()} disabled={busy} data-testid="agent-run">
+            <IconSend />
+            Lancer
+          </Button>
+          <button
+            type="button"
+            aria-label="Supprimer l’agent"
+            onClick={() => setRemoving(true)}
+            className="rounded-md p-2 text-fg-2 hover:text-danger"
+          >
+            <IconTrash />
+          </button>
+        </div>
+      </header>
+      {error && <p className="px-6 pt-2 text-sm text-danger">{error}</p>}
+      <div className="border-b border-line px-6">
+        <Tabs
+          label="Vue de l’agent"
+          value={tab}
+          onChange={(id) => setTab(id as 'conversation' | 'config')}
+          items={[
+            { id: 'conversation', label: 'Conversation' },
+            { id: 'config', label: 'Configuration' },
+          ]}
+        />
+      </div>
+      {tab === 'conversation' ? (
+        <div className="flex min-h-0 flex-1 flex-col" aria-label="Conversation de l’agent">
+          <StatusBanners />
+          <ConversationView />
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <AgentConfig agent={agent} />
+        </div>
+      )}
+      {removing && (
+        <ConfirmDialog
+          title="Supprimer cet agent ?"
+          text={`« ${agent.name} » et toute sa conversation seront supprimés définitivement.`}
+          confirmLabel="Supprimer"
+          onCancel={() => setRemoving(false)}
+          onConfirm={() => {
+            setRemoving(false);
+            void agents.remove(agent.id).catch(() => undefined);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function AgentItem({ agent, active }: { agent: AgentInfo; active: boolean }) {
+  const { agents } = useRuntime();
+  const session = useChat((s) => (agent.sessionId ? s.sessions[agent.sessionId] : undefined));
+  const now = useChat((s) => s.now);
+  const status = STATUS[session?.status ?? 'idle'] ?? STATUS['idle']!;
+  const next =
+    agent.scheduleEnabled && agent.schedule
+      ? describeCron(agent.schedule)
+      : agent.lastRunAt
+        ? `actif ${formatWhen(agent.lastRunAt, now)}`
+        : 'à la demande';
+  return (
+    <li>
+      <button
+        type="button"
+        aria-current={active ? 'true' : undefined}
+        data-testid={`agent-item-${agent.name}`}
+        onClick={() => void agents.open(agent.id)}
+        className={`flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left ${active ? 'bg-panel-3' : 'hover:bg-panel-2'}`}
+      >
+        <span
+          className={`mt-1.5 size-2 shrink-0 rounded-full ${status.dot}`}
+          title={status.label}
+        />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-medium text-fg">{agent.name}</span>
+          <span className="block truncate text-xs text-fg-2">
+            {agent.scheduleEnabled ? '⏱ ' : ''}
+            {next}
+          </span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** Onglet Agents : IA autonomes avec mission, contexte, outils MCP, échanges entre agents et planification. */
+export function AgentsView() {
+  const all = useAgents((s) => s.agents);
+  const openId = useAgents((s) => s.openId);
+  const loaded = useAgents((s) => s.loaded);
+  const { agents } = useRuntime();
+  const [creating, setCreating] = useState(false);
+  const list = useMemo(
+    () => Object.values(all).sort((a, b) => a.name.localeCompare(b.name, 'fr')),
+    [all],
+  );
+  const open = openId ? all[openId] : undefined;
+
+  // Revenir sur l'onglet : la conversation de l'agent ouvert redevient la conversation affichée.
+  useEffect(() => {
+    if (openId) void agents.open(openId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return (
+    <>
+      <nav
+        className="flex w-64 shrink-0 flex-col border-r border-line bg-panel"
+        aria-label="Liste des agents"
+      >
+        <div className="flex items-center justify-between px-3 pt-3 pb-2">
+          <h2 className="text-sm font-semibold">Agents</h2>
+          <Button size="sm" onClick={() => setCreating(true)} data-testid="agent-new">
+            <IconPlus />
+            Nouveau
+          </Button>
+        </div>
+        <ul
+          className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-3"
+          data-testid="agent-list"
+        >
+          {list.map((a) => (
+            <AgentItem key={a.id} agent={a} active={a.id === openId} />
+          ))}
+        </ul>
+      </nav>
+      <main className="flex min-w-0 flex-1 flex-col bg-bg" aria-label="Agent">
+        {open ? (
+          <AgentPage key={open.id} agent={open} />
+        ) : (
+          <div className="m-auto max-w-md px-6 text-center">
+            <div className="mx-auto mb-4 grid size-12 place-items-center rounded-2xl bg-accent/15 text-accent">
+              <IconBot />
+            </div>
+            <h1 className="text-lg font-semibold">
+              {loaded && list.length === 0 ? 'Crée ton premier agent' : 'Choisis un agent'}
+            </h1>
+            <p className="mt-2 text-sm text-fg-2">
+              Un agent a son rôle, ses instructions, une mission et son propre contexte. Il utilise
+              tes serveurs MCP, discute avec les autres agents et peut agir seul selon un horaire.
+            </p>
+            <Button className="mt-5" onClick={() => setCreating(true)}>
+              <IconPlus />
+              Nouvel agent
+            </Button>
+          </div>
+        )}
+      </main>
+      {creating && <CreateAgent onClose={() => setCreating(false)} />}
+    </>
+  );
+}

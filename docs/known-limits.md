@@ -24,3 +24,11 @@
 - Une modification du projet s'applique aux conversations au repos dès leur prochain message ; une conversation en plein tour garde l'ancien contexte jusqu'à son redémarrage.
 - Quotas : calculés depuis le journal local (supprimer une session retire sa consommation ; les autres appareils et claude.ai ne sont pas comptés) ; limites de l'abonnement annoncées par Claude seulement (pas Codex ni Gemini), mises à jour pendant un tour ; le coût est l'équivalent API indiqué par le moteur.
 - Recherche globale : messages utilisateur et réponses complètes seulement (pas les sorties d'outils) ; jours découpés selon le fuseau de l'interface.
+
+## Agents
+
+- Les exécutions planifiées n'ont lieu que si le cœur tourne (app ouverte, ou cœur lancé sur un serveur) ; une échéance manquée n'est pas rattrapée. Une échéance qui tombe pendant un tour de l'agent est ignorée.
+- Les outils MCP d'un agent sont acceptés sans demander (mode Auto) : ne donne l'accès MCP qu'aux agents de confiance. Un agent n'a ni fichiers ni terminal (comme le Chat).
+- `ask_agent` attend la réponse jusqu'à 10 minutes ; un agent occupé refuse le message (« déjà occupé »). Profondeur d'échange limitée à 3.
+- Contexte : texte seulement (≈ 200 000 caractères), injecté en entier dans le prompt système (Claude) ou devant le premier message (Codex, Antigravity).
+- Changer de fournisseur repart d'une conversation neuve ; changer les instructions, la mission ou le contexte s'applique au prochain message.

@@ -138,7 +138,7 @@ export class CoreSupervisor {
     const timer = setTimeout(() => {
       this.o.log?.('délai de démarrage du core dépassé');
       child.kill();
-    }, this.o.readyTimeoutMs ?? 20_000);
+    }, this.o.readyTimeoutMs ?? 90_000);
 
     let buffer = '';
     child.stdout?.on('data', (chunk) => {

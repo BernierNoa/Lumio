@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import type { Duplex } from 'node:stream';
-import { Client, type ConnectConfig } from 'ssh2';
+import type { ConnectConfig } from 'ssh2';
 
 /** Cible SSH résolue (secret déjà lu dans le SecretStore, jamais journalisé). */
 export interface SshTarget {
@@ -87,8 +87,9 @@ function authConfig(t: SshTarget): Partial<ConnectConfig> {
 }
 
 /** Implémentation réelle (ssh2, JavaScript pur : fonctionne sous Windows sans OpenSSH). */
-export const connectSsh: SshConnector = (target, verify) =>
-  new Promise((resolve, reject) => {
+export const connectSsh: SshConnector = async (target, verify) => {
+  const { Client } = await import('ssh2'); // import différé : inutile tant qu'aucun serveur distant n'est utilisé
+  return new Promise((resolve, reject) => {
     const client = new Client();
     let fingerprint = '';
     let rejected: HostKeyError | undefined;
@@ -164,3 +165,4 @@ export const connectSsh: SshConnector = (target, verify) =>
     }
     client.connect(config);
   });
+};

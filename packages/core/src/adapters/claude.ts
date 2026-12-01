@@ -1,11 +1,10 @@
-import {
-  query,
-  type CanUseTool,
-  type Options,
-  type PermissionResult,
-  type PermissionUpdate,
-  type Query,
-  type SDKUserMessage,
+import type {
+  CanUseTool,
+  Options,
+  PermissionResult,
+  PermissionUpdate,
+  Query,
+  SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 import type { Effort, Engine, PermissionDecision, PermissionMode } from '@lumio/protocol';
 import { randomUUID } from 'node:crypto';
@@ -33,7 +32,7 @@ export interface ClaudeAdapterOptions {
   /** Chemin du binaire Claude Code (utile sous Windows : `.exe` natif vs `.cmd` npm). */
   pathToClaudeCodeExecutable?: string;
   /** Surcharge de `query` (tests unitaires uniquement). */
-  queryFn?: typeof query;
+  queryFn?: typeof import('@anthropic-ai/claude-agent-sdk').query;
 }
 
 /**
@@ -57,12 +56,20 @@ interface PendingPermission {
   resolve: (r: PermissionResult) => void;
 }
 
+/** Import différé du SDK ; `preloadClaudeSdk()` le réchauffe en arrière-plan une fois le cœur prêt. */
+let sdk: Promise<typeof import('@anthropic-ai/claude-agent-sdk')> | undefined;
+const loadQuery = async () => (await (sdk ??= import('@anthropic-ai/claude-agent-sdk'))).query;
+export function preloadClaudeSdk(): void {
+  void loadQuery().catch(() => undefined);
+}
+
 class ClaudeSession implements AdapterSession {
   private readonly channel = createInputChannel<SDKUserMessage>();
   private readonly mapper: SdkEventMapper;
   private readonly abort = new AbortController();
   private readonly pending = new Map<string, PendingPermission>();
-  private readonly q: Query;
+  /** Le SDK (lourd à charger) n'est importé qu'au premier message : le cœur démarre sans lui. */
+  private readonly q: Promise<Query>;
   private closed = false;
 
   constructor(
@@ -135,7 +142,9 @@ class ClaudeSession implements AdapterSession {
         : {}),
     };
 
-    this.q = (opts.queryFn ?? query)({ prompt: this.channel.iterable, options });
+    this.q = (opts.queryFn ? Promise.resolve(opts.queryFn) : loadQuery()).then((query) =>
+      query({ prompt: this.channel.iterable, options }),
+    );
     void this.pump();
   }
 
@@ -143,7 +152,7 @@ class ClaudeSession implements AdapterSession {
   private async pump(): Promise<void> {
     let engineIdSent = false;
     try {
-      for await (const raw of this.q) {
+      for await (const raw of await this.q) {
         if (!engineIdSent) {
           const id = engineSessionIdOf(raw);
           if (id) {
@@ -173,7 +182,7 @@ class ClaudeSession implements AdapterSession {
     this.mapper.markInterrupted(); // le résultat `error_during_execution` qui suit devient `interrupted`
     for (const id of [...this.pending.keys()])
       this.settle(id, { behavior: 'deny', message: 'Interrompu', interrupt: true });
-    await this.q.interrupt();
+    await (await this.q).interrupt();
   }
 
   /** Commande intégrée de Claude Code : résume la conversation (événement `compact_boundary`). */
@@ -186,15 +195,15 @@ class ClaudeSession implements AdapterSession {
   }
 
   async setMode(mode: PermissionMode): Promise<void> {
-    await this.q.setPermissionMode(mode);
+    await (await this.q).setPermissionMode(mode);
   }
 
   async setModel(model: string): Promise<void> {
-    await this.q.setModel(model);
+    await (await this.q).setModel(model);
   }
 
   async setEffort(effort: Effort | null): Promise<void> {
-    await this.q.applyFlagSettings({ effortLevel: effort });
+    await (await this.q).applyFlagSettings({ effortLevel: effort });
   }
 
   respondPermission(requestId: string, decision: PermissionDecision, message?: string): void {
@@ -227,7 +236,7 @@ class ClaudeSession implements AdapterSession {
       this.settle(id, { behavior: 'deny', message: 'Session fermée', interrupt: true });
     this.channel.close();
     this.abort.abort();
-    this.q.close();
+    void this.q.then((q) => q.close()).catch(() => undefined);
     await Promise.resolve();
   }
 }

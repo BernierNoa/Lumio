@@ -1,5 +1,4 @@
-import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { BrowserKey, BrowserRef, BrowserUrl, type BrowserReply } from '@lumio/protocol';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -23,7 +22,9 @@ const describe = (r: BrowserReply) =>
   r.state ? `Page : « ${r.state.title || 'sans titre'} » (${r.state.url || 'about:blank'})` : '';
 
 /** Outils du navigateur intégré, exposés à l'agent. Une erreur devient un résultat lisible (`isError`), jamais une exception. */
-export function createBrowserMcpServer(backend: BrowserBackend): McpServer {
+export async function createBrowserMcpServer(backend: BrowserBackend): Promise<McpServer> {
+  // Import différé : le SDK MCP ne sert qu'à la première requête de l'agent.
+  const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
   const server = new McpServer({ name: BROWSER_MCP_NAME, version: '1.0.0' });
   const run = async (
     call: BrowserCall,
@@ -174,7 +175,10 @@ export function createBrowserMcpHandler(opts: {
       return true;
     }
     void (async () => {
-      const server = createBrowserMcpServer(opts.backend);
+      const { StreamableHTTPServerTransport } = await import(
+        '@modelcontextprotocol/sdk/server/streamableHttp.js'
+      );
+      const server = await createBrowserMcpServer(opts.backend);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
       res.on('close', () => {
         void transport.close();

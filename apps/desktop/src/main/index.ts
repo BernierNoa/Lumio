@@ -145,6 +145,9 @@ async function startCore(): Promise<CoreSupervisor> {
   // Serveurs distants : le cœur distant installé est exactement la version de l'app.
   extraEnv['LUMIO_APP_VERSION'] = app.getVersion();
   extraEnv['LUMIO_SERVER_FEED'] = SERVER_FEED_URL;
+  // Cache de compilation V8 du cœur (Node ≥ 22.1) : les démarrages suivants évitent de recompiler le JS
+  // (nombreux petits fichiers + antivirus sous Windows = démarrage lent).
+  extraEnv['NODE_COMPILE_CACHE'] = join(app.getPath('userData'), 'core', 'compile-cache');
   if (existsSync(native)) extraEnv['LUMIO_SQLITE_NATIVE'] = native; // repli si recompilé (rebuild:electron)
 
   const s = new CoreSupervisor({
@@ -219,6 +222,8 @@ if (!selfTest && !app.requestSingleInstanceLock()) {
 void app.whenReady().then(async () => {
   if (selfTest) return void runSelfTest(coreEntry()); // diagnostic de l'app empaquetée : aucune fenêtre
   if (!app.hasSingleInstanceLock()) return;
+  // Le cœur démarre tout de suite, en parallèle de la fenêtre et du reste de l'amorçage (v0.1.8).
+  const coreStarting = startCore();
   startAutoUpdate(log);
   if (sanitized.removed.length)
     log(`variables de test ignorées en production : ${sanitized.removed.join(', ')}`);
@@ -335,7 +340,7 @@ void app.whenReady().then(async () => {
 
   // La fenêtre existe même si le core ne démarre pas : le renderer affiche alors l'erreur.
   try {
-    supervisor = await startCore();
+    supervisor = await coreStarting;
   } catch (e) {
     log(`démarrage impossible : ${e instanceof Error ? e.message : String(e)}`);
     const status = {

@@ -19,7 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { AGY_CAPABILITIES, CLAUDE_CAPABILITIES, CODEX_CAPABILITIES } from './adapter';
 import { AgyAdapter } from './adapters/agy';
-import { ClaudeAdapter } from './adapters/claude';
+import { ClaudeAdapter, preloadClaudeSdk } from './adapters/claude';
 import { CodexAdapter } from './adapters/codex';
 import { FakeAdapter } from './adapters/fake';
 import { DEFAULT_MODELS_BY_PROVIDER } from '@lumio/protocol';
@@ -222,6 +222,9 @@ console.log(
     ...(tokenFile ? { tokenFile } : {}),
   }),
 );
+
+// Réchauffe le SDK Claude (lourd) en arrière-plan : le premier message ne l'attend plus.
+if (!isFake) preloadClaudeSdk();
 
 if (values['state-file'])
   writeFileSync(values['state-file'], JSON.stringify({ pid: process.pid, port: core.port }), {

@@ -61,15 +61,15 @@ const ev = (seq: number, type: AgentEvent['type'], rest: Record<string, unknown>
   ({ type, sessionId: 's', seq, ts: seq, ...rest }) as unknown as AgentEvent;
 
 describe('modes de permission', () => {
-  it('Maj+Tab : default → acceptEdits → plan → default', () => {
+  it('Maj+Tab : default → acceptEdits → auto → plan → default', () => {
     let m: PermissionMode = 'default';
     const seen: PermissionMode[] = [];
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < 5; i++) {
       m = nextMode(m);
       seen.push(m);
     }
-    expect(seen).toEqual(['acceptEdits', 'plan', 'default', 'acceptEdits']);
-    expect(MODES.map((x) => x.id)).toEqual(['default', 'acceptEdits', 'plan']);
+    expect(seen).toEqual(['acceptEdits', 'auto', 'plan', 'default', 'acceptEdits']);
+    expect(MODES.map((x) => x.id)).toEqual(['default', 'acceptEdits', 'auto', 'plan']);
   });
 });
 

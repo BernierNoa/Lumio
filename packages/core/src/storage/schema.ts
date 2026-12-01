@@ -59,7 +59,7 @@ export const sessions = sqliteTable('sessions', {
   engine: text('engine', { enum: ['claude', 'codex', 'agy', 'fake'] }).notNull(),
   model: text('model'),
   effort: text('effort', { enum: ['low', 'medium', 'high', 'xhigh', 'max'] }),
-  permissionMode: text('permission_mode', { enum: ['default', 'acceptEdits', 'plan'] }).notNull(),
+  permissionMode: text('permission_mode', { enum: ['default', 'acceptEdits', 'plan', 'auto'] }).notNull(),
   cwd: text('cwd').notNull(),
   branch: text('branch'),
   engineSessionId: text('engine_session_id'),

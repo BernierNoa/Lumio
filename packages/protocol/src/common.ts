@@ -82,7 +82,7 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<Provider, readonly ProviderModel
   ],
 };
 
-export const PermissionMode = z.enum(['default', 'acceptEdits', 'plan']);
+export const PermissionMode = z.enum(['default', 'acceptEdits', 'plan', 'auto']);
 export type PermissionMode = z.infer<typeof PermissionMode>;
 
 export const SessionStatus = z.enum(['idle', 'working', 'waiting', 'error']);

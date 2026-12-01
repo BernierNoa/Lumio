@@ -63,6 +63,9 @@ export class ChatController {
     this.store.actions.select(null);
   }
 
+  /** Mode de permission du prochain chat (avant que la conversation n'existe) : « default » ou « auto ». */
+  draftMode: PermissionMode = 'default';
+
   private async createSession(
     model: string,
     provider?: Provider,
@@ -74,7 +77,7 @@ export class ChatController {
       kind: 'chat',
       provider: prov,
       engine: this.engine() === 'fake' ? 'fake' : prov,
-      permissionMode: 'default', // explicite (le moteur choisit sinon son propre défaut)
+      permissionMode: this.draftMode, // explicite (le moteur choisit sinon son propre défaut)
       model,
       ...(effort ? { effort } : {}),
     });

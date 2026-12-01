@@ -45,7 +45,7 @@ const { values } = parseArgs({
 
 if (values.help) {
   console.log(
-    'Options : --engine fake|claude  --prompt <texte>  --cwd <dossier>  --mode default|acceptEdits|plan  --model <id>\n' +
+    'Options : --engine fake|claude  --prompt <texte>  --cwd <dossier>  --mode default|acceptEdits|plan|auto  --model <id>\n' +
       '          --approve allow|allowAlways|deny (réponse automatique aux permissions ; sinon question interactive)\n' +
       '          --fixture <jsonl> --delay <ms> (FakeAdapter)  --url <ws://…> --token <t> (cœur externe)  --json',
   );

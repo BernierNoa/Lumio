@@ -20,7 +20,7 @@ const SECTIONS = [
 ] as const;
 type SectionId = (typeof SECTIONS)[number]['id'];
 
-const MODES = ['default', 'acceptEdits', 'plan'] as const;
+const MODES = ['default', 'acceptEdits', 'auto', 'plan'] as const;
 
 function Row({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) {
   return (

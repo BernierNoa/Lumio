@@ -19,6 +19,8 @@ import { SdkEventMapper, engineSessionIdOf } from './claude-mapper';
 import { sanitizeSuggestions } from './permissions';
 import { createInputChannel } from './stream-input';
 
+type QueryFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => Query;
+
 export interface ClaudeAdapterOptions {
   /**
    * Sources de réglages Claude Code. Toujours passées explicitement ; `[]` par défaut : on n'hérite ni
@@ -32,7 +34,7 @@ export interface ClaudeAdapterOptions {
   /** Chemin du binaire Claude Code (utile sous Windows : `.exe` natif vs `.cmd` npm). */
   pathToClaudeCodeExecutable?: string;
   /** Surcharge de `query` (tests unitaires uniquement). */
-  queryFn?: typeof import('@anthropic-ai/claude-agent-sdk').query;
+  queryFn?: QueryFn;
 }
 
 /**
@@ -57,7 +59,7 @@ interface PendingPermission {
 }
 
 /** Import différé du SDK ; `preloadClaudeSdk()` le réchauffe en arrière-plan une fois le cœur prêt. */
-let sdk: Promise<typeof import('@anthropic-ai/claude-agent-sdk')> | undefined;
+let sdk: Promise<{ query: QueryFn }> | undefined;
 const loadQuery = async () => (await (sdk ??= import('@anthropic-ai/claude-agent-sdk'))).query;
 export function preloadClaudeSdk(): void {
   void loadQuery().catch(() => undefined);

@@ -63,6 +63,11 @@ export function preloadClaudeSdk(): void {
   void loadQuery().catch(() => undefined);
 }
 
+/** « auto » n'existe pas côté SDK : c'est le mode par défaut, avec acceptation automatique des outils MCP. */
+const sdkMode = (mode: PermissionMode): Exclude<PermissionMode, 'auto'> =>
+  mode === 'auto' ? 'default' : mode;
+const isMcpTool = (tool: string): boolean => tool.startsWith('mcp__');
+
 class ClaudeSession implements AdapterSession {
   private readonly channel = createInputChannel<SDKUserMessage>();
   private readonly mapper: SdkEventMapper;
@@ -71,6 +76,8 @@ class ClaudeSession implements AdapterSession {
   /** Le SDK (lourd à charger) n'est importé qu'au premier message : le cœur démarre sans lui. */
   private readonly q: Promise<Query>;
   private closed = false;
+  /** Mode « auto » de Lumio : les outils MCP sont acceptés sans demander (le reste suit le mode par défaut). */
+  private autoMcp: boolean;
 
   constructor(
     opts: ClaudeAdapterOptions,
@@ -88,8 +95,10 @@ class ClaudeSession implements AdapterSession {
       delete env['ANTHROPIC_AUTH_TOKEN'];
     }
 
+    this.autoMcp = start.permissionMode === 'auto';
     const canUseTool: CanUseTool = (tool, input, o) =>
       new Promise<PermissionResult>((resolve) => {
+        if (this.autoMcp && isMcpTool(tool)) return resolve({ behavior: 'allow', updatedInput: input });
         const requestId = randomUUID();
         const suggestions = o.suggestions ?? [];
         this.pending.set(requestId, { tool, input, suggestions, resolve });
@@ -105,7 +114,7 @@ class ClaudeSession implements AdapterSession {
       cwd: start.cwd,
       env,
       // Toujours explicites (docs/spikes.md §1-2) : sinon le défaut du CLI peut être `auto`.
-      permissionMode: start.permissionMode,
+      permissionMode: sdkMode(start.permissionMode),
       // Par projet : réglages de l'utilisateur seulement si demandé (démarrage nettement plus lent).
       settingSources:
         opts.settingSources ?? (start.useClaudeSettings ? ['user', 'project', 'local'] : []),
@@ -195,7 +204,8 @@ class ClaudeSession implements AdapterSession {
   }
 
   async setMode(mode: PermissionMode): Promise<void> {
-    await (await this.q).setPermissionMode(mode);
+    this.autoMcp = mode === 'auto';
+    await (await this.q).setPermissionMode(sdkMode(mode));
   }
 
   async setModel(model: string): Promise<void> {

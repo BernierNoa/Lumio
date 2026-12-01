@@ -1,6 +1,6 @@
 import { EffortBar, Select } from '@lumio/ui';
-import type { Effort, Provider } from '@lumio/protocol';
-import { useLayoutEffect, useMemo, useRef } from 'react';
+import type { Effort, PermissionMode, Provider } from '@lumio/protocol';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import {
   PROVIDER_INFO,
@@ -186,6 +186,7 @@ export function ConversationView() {
     pickedModel && availableModels.some((m) => m.id === pickedModel) ? pickedModel : fallbackModel;
   const model = session?.model ?? draftModel;
   const choices = useMemo(() => groupModels(availableModels), [availableModels]);
+  const [draftMode, setDraftMode] = useState<PermissionMode>(controller.draftMode);
   const draftEffort = useChat((s) => s.draftChatEffort);
   const effort = session ? session.effort : draftEffort;
   const effortCtl = effortControl(choices, model, effort);
@@ -316,6 +317,22 @@ export function ConversationView() {
             }}
           />
         )}
+        <Select
+          value={session ? session.permissionMode : draftMode}
+          ariaLabel="Mode de permission"
+          testId="chat-mode"
+          title="Auto : les outils MCP sont acceptés sans demander"
+          options={[
+            { value: 'default', label: 'Demander' },
+            { value: 'auto', label: 'Auto (MCP)' },
+          ]}
+          onChange={(v) => {
+            const mode = v as PermissionMode;
+            controller.draftMode = mode;
+            setDraftMode(mode);
+            if (selectedId) void controller.setMode(selectedId, mode);
+          }}
+        />
         {session && <ContextMeter sessionId={session.id} provider={session.provider} />}
       </header>
       {!caps.chatNoTools && (

@@ -9,6 +9,11 @@ export const MODES: ReadonlyArray<{ id: PermissionMode; label: string; hint: str
     hint: 'Les modifications de fichiers sont acceptées, le reste demande',
   },
   {
+    id: 'auto',
+    label: 'Auto',
+    hint: 'Les outils MCP sont acceptés automatiquement, le reste demande',
+  },
+  {
     id: 'plan',
     label: 'Plan',
     hint: 'Claude propose un plan, rien n’est modifié avant ton accord',
@@ -18,7 +23,7 @@ export const MODES: ReadonlyArray<{ id: PermissionMode; label: string; hint: str
 export const modeLabel = (mode: PermissionMode): string =>
   MODES.find((m) => m.id === mode)?.label ?? mode;
 
-/** Maj+Tab : default → acceptEdits → plan → default. */
+/** Maj+Tab : default → acceptEdits → auto → plan → default. */
 export function nextMode(mode: PermissionMode): PermissionMode {
   const i = MODES.findIndex((m) => m.id === mode);
   return MODES[(i + 1) % MODES.length]!.id;

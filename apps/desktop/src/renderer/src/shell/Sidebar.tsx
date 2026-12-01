@@ -1,6 +1,7 @@
 import { SidebarItem, Tooltip } from '@lumio/ui';
 import type { KeyboardEvent } from 'react';
 import { navigate, type Route } from '../router';
+import { displayKeys, keysOfRoute } from '../shortcuts';
 import {
   IconChat,
   IconCode,
@@ -47,7 +48,11 @@ function onNavKey(e: KeyboardEvent<HTMLElement>): void {
 
 export function Sidebar({ route }: { route: Route }) {
   const item = (it: (typeof ACTIVE)[number]) => (
-    <Tooltip key={it.id} content={it.label} side="right">
+    <Tooltip
+      key={it.id}
+      content={`${it.label}${keysOfRoute(it.id) ? ` · ${displayKeys(keysOfRoute(it.id)!, window.lumio.platform)}` : ''}`}
+      side="right"
+    >
       <SidebarItem
         compact
         icon={it.icon}

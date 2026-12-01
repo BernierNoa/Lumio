@@ -7,7 +7,10 @@ import {
   SHORTCUTS,
   displayKeys,
   filterCommands,
+  NAV_PAGES,
   findShortcut,
+  keysOfRoute,
+  recentSessions,
   type PaletteCommand,
 } from '../shortcuts';
 import { splitMarks } from '../usage/usage-logic';
@@ -57,9 +60,13 @@ function useCommands(): PaletteCommand[] {
         keywords: 'code projet',
         run: newSession,
       },
-      { id: 'go-chat', label: 'Aller au Chat', keys: 'Ctrl+1', run: go('chat') },
-      { id: 'go-code', label: 'Aller à Code', keys: 'Ctrl+2', run: go('code') },
-      { id: 'go-mcp', label: 'Aller à MCP', keywords: 'serveurs', keys: 'Ctrl+3', run: go('mcp') },
+      ...NAV_PAGES.filter((p) => p.route !== 'settings').map((p) => ({
+        id: `go-${p.route}`,
+        label: `Aller à ${p.label}`,
+        ...(p.keywords ? { keywords: p.keywords } : {}),
+        keys: keysOfRoute(p.route)!,
+        run: go(p.route),
+      })),
       {
         id: 'open-terminal',
         label: 'Ouvrir le terminal',
@@ -85,12 +92,15 @@ function useCommands(): PaletteCommand[] {
         keywords: 'login connecté',
         run: () => void app.checkClaude(),
       },
-      {
-        id: 'go-usage',
-        label: 'Voir les quotas',
-        keywords: 'tokens limites consommation usage',
-        run: go('usage'),
-      },
+      ...recentSessions(store.getState(), (s) => {
+        if (s.kind === 'chat') {
+          navigate('chat');
+          store.actions.select(s.id);
+        } else {
+          navigate('code');
+          store.actions.selectCode(s.id);
+        }
+      }),
       {
         id: 'help',
         label: 'Afficher les raccourcis clavier',
@@ -120,16 +130,8 @@ export function GlobalShortcuts({ route }: { route: Route }) {
         case 'help':
           return act.setOverlay(store.getState().overlay === 'help' ? null : 'help');
         case 'settings':
-        case 'go-chat':
-        case 'go-code':
-        case 'go-mcp':
-        case 'go-settings':
           act.setOverlay(null);
-          return navigate(
-            def.id === 'settings' || def.id === 'go-settings'
-              ? 'settings'
-              : (def.id.slice(3) as Route),
-          );
+          return navigate('settings');
         case 'new': {
           act.setOverlay(null);
           if (route === 'chat') controller.newChat();
@@ -142,7 +144,14 @@ export function GlobalShortcuts({ route }: { route: Route }) {
             navigate('chat');
             controller.newChat();
           }
+          return;
         }
+        default:
+          if (def.id.startsWith('go-')) {
+            act.setOverlay(null);
+            return navigate(def.id.slice(3) as Route);
+          }
+          return;
       }
     };
     window.addEventListener('keydown', onKey);

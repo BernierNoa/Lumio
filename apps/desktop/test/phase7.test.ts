@@ -96,11 +96,12 @@ describe('raccourcis et palette', () => {
     shiftKey: false,
     ...extra,
   });
-  it('Ctrl+K, Ctrl+/, Ctrl+1…4 sont reconnus ; Alt et Maj non', () => {
+  it('Ctrl+K, Ctrl+/, Ctrl+1…9 sont reconnus ; Alt et Maj non', () => {
     expect(findShortcut(key('k'))?.id).toBe('palette');
     expect(findShortcut(key('K'))?.id).toBe('palette');
     expect(findShortcut(key('/'))?.id).toBe('help');
-    expect(findShortcut(key('3'))?.id).toBe('go-mcp');
+    expect(findShortcut(key('5'))?.id).toBe('go-mcp');
+    expect(findShortcut(key('3'))?.id).toBe('go-code');
     expect(findShortcut(key('k', { ctrlKey: false, metaKey: true }))?.id).toBe('palette');
     expect(findShortcut(key('k', { altKey: true }))).toBeUndefined();
     expect(findShortcut(key('k', { shiftKey: true }))).toBeUndefined();
@@ -297,5 +298,23 @@ describe('accessibilité : boutons-icônes nommés', () => {
       }
     }
     expect(offenders).toEqual([]);
+  });
+});
+
+describe('navigation ergonomique', () => {
+  it('Ctrl+1…9 suivent l’ordre du rail ; chaque page a son raccourci', async () => {
+    const { NAV_PAGES, keysOfRoute } = await import('../src/renderer/src/shortcuts');
+    NAV_PAGES.forEach((p, i) => expect(keysOfRoute(p.route)).toBe(`Ctrl+${i + 1}`));
+    expect(NAV_PAGES.map((p) => p.route)[8]).toBe('settings');
+  });
+  it('la palette propose les sessions récentes, la plus récente d’abord', async () => {
+    const { recentSessions } = await import('../src/renderer/src/shortcuts');
+    const mk = (id: string, updatedAt: number) => ({ id, title: `T${id}`, kind: 'chat', updatedAt });
+    const cmds = recentSessions(
+      { sessions: { a: mk('a', 1), b: mk('b', 3), c: mk('c', 2) } as never },
+      () => {},
+      2,
+    );
+    expect(cmds.map((c) => c.label)).toEqual(['Ouvrir : Tb', 'Ouvrir : Tc']);
   });
 });

@@ -1,3 +1,4 @@
+import type { SessionInfo } from '@lumio/protocol';
 import type { Route } from './router';
 
 /** Raccourcis de l'app : source UNIQUE pour le gestionnaire global, la palette (Ctrl+K) et l'aide (Ctrl+/). */
@@ -10,6 +11,31 @@ export interface ShortcutDef {
   /** Raccourci géré globalement (sinon : indicatif, géré par le composant concerné). */
   global?: { key: string; shift?: boolean };
 }
+
+/** Pages de la barre latérale, dans l'ordre du rail : Ctrl+1…9 suivent cet ordre. */
+export const NAV_PAGES: ReadonlyArray<{ route: Route; label: string; keywords?: string }> = [
+  { route: 'chat', label: 'Chat', keywords: 'conversation discussion' },
+  { route: 'projects', label: 'Projets', keywords: 'connaissances documents' },
+  { route: 'code', label: 'Code', keywords: 'session projet agent' },
+  { route: 'browser', label: 'Navigateur', keywords: 'web internet' },
+  { route: 'mcp', label: 'MCP', keywords: 'serveurs outils' },
+  { route: 'skills', label: 'Skills', keywords: 'compétences' },
+  { route: 'usage', label: 'Quotas', keywords: 'tokens limites consommation usage' },
+  { route: 'servers', label: 'Serveurs', keywords: 'vps distants ssh' },
+  { route: 'settings', label: 'Réglages', keywords: 'préférences options paramètres' },
+];
+
+const NAV_SHORTCUTS: ShortcutDef[] = NAV_PAGES.map((p, i) => ({
+  id: `go-${p.route}`,
+  group: 'Navigation',
+  label: `Aller à ${p.label}`,
+  keys: `Ctrl+${i + 1}`,
+  global: { key: String(i + 1) },
+}));
+
+/** Raccourci d'une page (pour les infobulles du rail). */
+export const keysOfRoute = (route: Route): string | undefined =>
+  NAV_SHORTCUTS.find((s) => s.id === `go-${route}`)?.keys;
 
 export const SHORTCUTS: ShortcutDef[] = [
   {
@@ -40,28 +66,7 @@ export const SHORTCUTS: ShortcutDef[] = [
     keys: 'Ctrl+,',
     global: { key: ',' },
   },
-  {
-    id: 'go-chat',
-    group: 'Navigation',
-    label: 'Aller au Chat',
-    keys: 'Ctrl+1',
-    global: { key: '1' },
-  },
-  {
-    id: 'go-code',
-    group: 'Navigation',
-    label: 'Aller à Code',
-    keys: 'Ctrl+2',
-    global: { key: '2' },
-  },
-  { id: 'go-mcp', group: 'Navigation', label: 'Aller à MCP', keys: 'Ctrl+3', global: { key: '3' } },
-  {
-    id: 'go-settings',
-    group: 'Navigation',
-    label: 'Aller aux Réglages',
-    keys: 'Ctrl+4',
-    global: { key: '4' },
-  },
+  ...NAV_SHORTCUTS,
   {
     id: 'new',
     group: 'Conversation',
@@ -92,6 +97,23 @@ export function findShortcut(
   e: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>,
 ): ShortcutDef | undefined {
   return SHORTCUTS.find((s) => matchesShortcut(e, s));
+}
+
+/** Conversations et sessions les plus récentes, proposées dans la palette (« Ouvrir : … »). */
+export function recentSessions(
+  state: { sessions: Record<string, SessionInfo> },
+  open: (s: SessionInfo) => void,
+  limit = 8,
+): PaletteCommand[] {
+  return Object.values(state.sessions)
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, limit)
+    .map((s) => ({
+      id: `open-${s.id}`,
+      label: `Ouvrir : ${s.title || 'Sans titre'}`,
+      keywords: `${s.kind === 'chat' ? 'chat conversation' : 'code session'} récent`,
+      run: () => open(s),
+    }));
 }
 
 export const displayKeys = (keys: string, platform: string): string =>
@@ -125,10 +147,3 @@ export function filterCommands(
   });
 }
 
-export const ROUTE_OF_SHORTCUT: Record<string, Route> = {
-  'go-chat': 'chat',
-  'go-code': 'code',
-  'go-mcp': 'mcp',
-  'go-settings': 'settings',
-  settings: 'settings',
-};

@@ -3,6 +3,7 @@ import { Kbd } from '@lumio/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useChat, useRuntime } from '../chat/runtime';
 import { navigate, type Route } from '../router';
+import { toggleRail } from './rail-state';
 import {
   SHORTCUTS,
   displayKeys,
@@ -129,6 +130,8 @@ export function GlobalShortcuts({ route }: { route: Route }) {
           return act.setOverlay(store.getState().overlay === 'palette' ? null : 'palette');
         case 'help':
           return act.setOverlay(store.getState().overlay === 'help' ? null : 'help');
+        case 'rail':
+          return toggleRail();
         case 'settings':
           act.setOverlay(null);
           return navigate('settings');

@@ -318,3 +318,19 @@ describe('navigation ergonomique', () => {
     expect(cmds.map((c) => c.label)).toEqual(['Ouvrir : Tb', 'Ouvrir : Tc']);
   });
 });
+
+describe('pastilles d’activité du rail', () => {
+  it('compte les sessions en attente et en cours, par type de page', async () => {
+    const { activityOf } = await import('../src/renderer/src/shell/rail-state');
+    const sessions = [
+      { kind: 'chat', status: 'waiting' },
+      { kind: 'chat', status: 'working' },
+      { kind: 'code', status: 'working' },
+      { kind: 'code', status: 'working' },
+      { kind: 'code', status: 'idle' },
+    ];
+    expect(activityOf(sessions, 'chat')).toEqual({ waiting: 1, working: 1 });
+    expect(activityOf(sessions, 'code')).toEqual({ waiting: 0, working: 2 });
+    expect(activityOf(sessions, 'mcp')).toEqual({ waiting: 0, working: 0 });
+  });
+});

@@ -74,6 +74,13 @@ export const SHORTCUTS: ShortcutDef[] = [
     keys: 'Ctrl+N',
     global: { key: 'n' },
   },
+  {
+    id: 'rail',
+    group: 'Navigation',
+    label: 'Déplier / réduire le menu latéral',
+    keys: 'Ctrl+B',
+    global: { key: 'b' },
+  },
   { id: 'send', group: 'Conversation', label: 'Envoyer le message', keys: 'Entrée' },
   { id: 'newline', group: 'Conversation', label: 'Saut de ligne', keys: 'Maj+Entrée' },
   { id: 'mode', group: 'Conversation', label: 'Changer de mode de permission', keys: 'Maj+Tab' },
@@ -146,4 +153,3 @@ export function filterCommands(
     return words.every((w) => hay.includes(w));
   });
 }
-

@@ -1,9 +1,12 @@
 import { SidebarItem, Tooltip } from '@lumio/ui';
 import type { KeyboardEvent } from 'react';
+import { useChat } from '../chat/runtime';
 import { navigate, type Route } from '../router';
+import { activityOf, toggleRail, useRailExpanded } from './rail-state';
 import { displayKeys, keysOfRoute } from '../shortcuts';
 import {
   IconChat,
+  IconChevron,
   IconCode,
   IconFlow,
   IconFolder,
@@ -47,26 +50,66 @@ function onNavKey(e: KeyboardEvent<HTMLElement>): void {
 }
 
 export function Sidebar({ route }: { route: Route }) {
-  const item = (it: (typeof ACTIVE)[number]) => (
-    <Tooltip
-      key={it.id}
-      content={`${it.label}${keysOfRoute(it.id) ? ` · ${displayKeys(keysOfRoute(it.id)!, window.lumio.platform)}` : ''}`}
-      side="right"
-    >
-      <SidebarItem
-        compact
-        icon={it.icon}
-        label={it.label}
-        active={route === it.id}
-        onClick={() => navigate(it.id)}
-      />
-    </Tooltip>
-  );
+  const expanded = useRailExpanded();
+  const sessions = useChat((s) => s.sessions);
+  const list = Object.values(sessions);
+  const item = (it: (typeof ACTIVE)[number]) => {
+    const keys = keysOfRoute(it.id);
+    const hint = keys ? displayKeys(keys, window.lumio.platform) : '';
+    const { waiting, working } = activityOf(list, it.id);
+    const badge =
+      waiting > 0 ? (
+        <span
+          data-testid={`rail-waiting-${it.id}`}
+          title={`${waiting} en attente de ta réponse`}
+          className="grid min-w-4 place-items-center rounded-full bg-warn px-1 text-[10px] leading-4 font-semibold text-bg"
+        >
+          {waiting}
+        </span>
+      ) : working > 0 ? (
+        <span
+          data-testid={`rail-working-${it.id}`}
+          title={`${working} en cours`}
+          className="size-2 animate-pulse rounded-full bg-accent"
+        />
+      ) : null;
+    const inner = (
+      <div key={it.id} className="relative w-full">
+        <SidebarItem
+          compact={!expanded}
+          icon={it.icon}
+          label={it.label}
+          active={route === it.id}
+          onClick={() => navigate(it.id)}
+          className={expanded ? 'pr-12' : undefined}
+        />
+        {expanded && hint && (
+          <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[10px] text-fg-2">
+            {hint}
+          </span>
+        )}
+        {badge && (
+          <span
+            className={`pointer-events-none absolute ${expanded ? 'top-1 left-7' : 'top-0.5 right-0.5'}`}
+          >
+            {badge}
+          </span>
+        )}
+      </div>
+    );
+    return expanded ? (
+      inner
+    ) : (
+      <Tooltip key={it.id} content={`${it.label}${hint ? ` · ${hint}` : ''}`} side="right">
+        {inner}
+      </Tooltip>
+    );
+  };
   return (
     <nav
       aria-label="Fonctionnalités"
       onKeyDown={onNavKey}
-      className="flex w-[60px] shrink-0 flex-col items-center gap-1.5 border-r border-line bg-panel-2 px-2 py-3"
+      className={`flex shrink-0 flex-col items-center gap-1.5 border-r border-line bg-panel-2 px-2 py-3 transition-[width] duration-150 ${expanded ? 'w-[196px]' : 'w-[60px]'}`}
     >
       {ACTIVE.filter((it) => it.id !== 'settings').map(item)}
       <div className="mt-auto flex flex-col items-center gap-1.5">
@@ -82,6 +125,23 @@ export function Sidebar({ route }: { route: Route }) {
           </Tooltip>
         )}
         {ACTIVE.filter((it) => it.id === 'settings').map(item)}
+        <Tooltip
+          content={`${expanded ? 'Réduire' : 'Déplier'} le menu · ${displayKeys('Ctrl+B', window.lumio.platform)}`}
+          side="right"
+        >
+          <button
+            type="button"
+            data-testid="rail-toggle"
+            aria-label={expanded ? 'Réduire le menu' : 'Déplier le menu'}
+            aria-pressed={expanded}
+            onClick={toggleRail}
+            className="grid size-8 place-items-center rounded-lg text-fg-2 hover:bg-panel-3/70 hover:text-fg"
+          >
+            <span className={expanded ? 'rotate-180' : ''}>
+              <IconChevron />
+            </span>
+          </button>
+        </Tooltip>
       </div>
     </nav>
   );

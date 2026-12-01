@@ -29,6 +29,8 @@ const remoteFields = {
   name: z.string().trim().min(1).max(60),
   host: HostName,
   port: z.number().int().min(1).max(65535).default(22),
+  /** Ports de repli essayés si le port principal est filtré par le réseau (ex. 443, 2222). */
+  altPorts: z.array(z.number().int().min(1).max(65535)).max(5).default([]),
   username: UserName,
   auth: RemoteAuth,
   /** Chemin LOCAL de la clé privée (auth `key`). `~` accepté. */
@@ -65,6 +67,7 @@ export const RemoteHostPatch = z
     name: remoteFields.name,
     host: remoteFields.host,
     port: z.number().int().min(1).max(65535),
+    altPorts: remoteFields.altPorts,
     username: remoteFields.username,
     auth: remoteFields.auth,
     keyPath: remoteFields.keyPath,

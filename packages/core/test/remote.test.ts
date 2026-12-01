@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { listDirs } from '../src/fs-list';
 import { createLogger } from '../src/logger';
-import { RemoteManager, parseProbe, probeScript, shq } from '../src/remote/manager';
+import { RemoteManager, friendlyError, parseProbe, probeScript, shq } from '../src/remote/manager';
 import { defaultPackageSource } from '../src/remote/server-package';
 import {
   HostKeyError,
@@ -206,7 +206,7 @@ describe('serveurs distants — connexion', () => {
       installed: '0.1.5',
     });
     expect(probeScript('1.2.3')).toContain('.lumio-server/1.2.3/.installed');
-    expect(probeScript('1.2.3')).toContain('1.2".*/');
+    expect(probeScript('1.2.3')).not.toContain('1.2".*/');
     expect(shq("a'b")).toBe(`'a'\\''b'`);
   });
 });
@@ -397,5 +397,16 @@ describe('cœur : fs.listDirs, remote.* et secrets en fichier', () => {
       const { statSync } = await import('node:fs');
       expect(statSync(file).mode & 0o777).toBe(0o600);
     }
+  });
+});
+
+describe('serveurs distants — réseau filtré', () => {
+  it('message actionnable pour un délai de poignée de main, erreurs métier inchangées', () => {
+    const t = new Error('Timed out while waiting for handshake');
+    expect(friendlyError(t, 22, [])).toContain('Port 22 injoignable');
+    expect(friendlyError(t, 22, [443])).toContain('22, 443');
+    expect(friendlyError(new Error('Authentification refusée'), 22, [])).toBe(
+      'Authentification refusée',
+    );
   });
 });

@@ -7,6 +7,7 @@ import {
   type RemoteState,
   type RemoteStatus,
 } from '@lumio/protocol';
+import { connect } from 'node:net';
 import type { Logger } from '../logger';
 import type { SecretStore } from '../secrets';
 import type { PackageSource } from './server-package';
@@ -32,19 +33,33 @@ export function probeScript(version: string): string {
     `  m=$("$n" -p 'process.versions.node.split(".")[0]' 2>/dev/null) || continue`,
     '  if [ "$m" -ge 22 ] 2>/dev/null; then echo "node=$n"; break; fi',
     'done',
-    // Version exacte, sinon une version installée de la même série (x.y.*) : pas de réinstallation pour un correctif.
-    `v=""; if [ -f "$HOME/${SERVER_DIR}/${version}/.installed" ]; then v="${version}"; else`,
-    `  for d in "$HOME/${SERVER_DIR}/${version.split('.').slice(0, 2).join('.')}".*/; do [ -f "$d.installed" ] && v=$(basename "$d"); done; fi`,
+    // Version exacte uniquement : un cœur d'une autre version peut refuser les messages de l'app (protocole).
+    `v=""; [ -f "$HOME/${SERVER_DIR}/${version}/.installed" ] && v="${version}"`,
     '[ -n "$v" ] && echo "installed=$v"',
     'exit 0',
   ].join('\n');
+}
+
+/** Erreur réseau (port filtré, délai, connexion coupée) : un autre port peut réussir. */
+const isNetworkError = (e: unknown): boolean =>
+  /handshake|timed out|ETIMEDOUT|ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH|injoignable/i.test(
+    e instanceof Error ? e.message : String(e),
+  );
+
+/** Message actionnable à la place du « Timed out while waiting for handshake » brut de ssh2. */
+export function friendlyError(e: unknown, port: number, altPorts: number[]): string {
+  const message = e instanceof Error ? e.message : String(e);
+  if (!isNetworkError(e)) return message;
+  return altPorts.length
+    ? `Serveur injoignable sur les ports ${[port, ...altPorts].join(', ')} depuis ce réseau (filtré ?). Essaie un autre réseau ou un autre port.`
+    : `Port ${port} injoignable depuis ce réseau (souvent filtré en université ou en entreprise). Ajoute un port de repli (ex. 443) dans les réglages du serveur, ou change de réseau.`;
 }
 
 export function parseProbe(out: string): {
   os: string;
   arch: string;
   node?: string;
-  /** Version déjà installée et utilisable (exacte ou du même x.y). */
+  /** Version déjà installée et utilisable (exacte). */
   installed?: string;
 } {
   const os = /os=(\S+)/.exec(out)?.[1] ?? '';
@@ -141,6 +156,19 @@ export class RemoteManager {
     return { connection: l.connection, version: l.version };
   }
 
+  private reachable(host: string, port: number): Promise<boolean> {
+    return new Promise((resolve) => {
+      const s = connect({ host, port });
+      const done = (ok: boolean) => {
+        s.destroy();
+        resolve(ok);
+      };
+      s.setTimeout(4000, () => done(false));
+      s.once('connect', () => done(true));
+      s.once('error', () => done(false));
+    });
+  }
+
   private async open(id: string, trust?: string): Promise<Live> {
     const r = this.store.get(id);
     const { version } = this.o;
@@ -149,17 +177,34 @@ export class RemoteManager {
     try {
       const secret = await this.store.secret(id).catch(() => undefined);
       try {
-        session = await this.connector(
-          {
-            host: r.host,
-            port: r.port,
-            username: r.username,
-            auth: r.auth,
-            ...(r.keyPath ? { keyPath: r.keyPath } : {}),
-            ...(secret ? { secret } : {}),
-          },
-          (fp) => fp === r.fingerprint || (!!trust && fp === trust),
-        );
+        const ports = [r.port, ...r.altPorts.filter((p) => p !== r.port)];
+        let last: unknown;
+        for (const port of ports) {
+          // Plusieurs ports : on écarte vite ceux que le réseau ne laisse pas passer.
+          if (ports.length > 1 && !(await this.reachable(r.host, port))) {
+            last = new Error('injoignable');
+            continue;
+          }
+          try {
+            session = await this.connector(
+              {
+                host: r.host,
+                port,
+                username: r.username,
+                auth: r.auth,
+                ...(r.keyPath ? { keyPath: r.keyPath } : {}),
+                ...(secret ? { secret } : {}),
+              },
+              (fp) => fp === r.fingerprint || (!!trust && fp === trust),
+            );
+            if (port !== r.port) this.o.logger?.info('port de repli utilisé', { port });
+            break;
+          } catch (e) {
+            last = e;
+            if (!isNetworkError(e)) throw e;
+          }
+        }
+        if (!session) throw last;
       } catch (e) {
         if (e instanceof HostKeyError) {
           const changed = !!r.fingerprint;
@@ -227,7 +272,7 @@ export class RemoteManager {
       return live;
     } catch (e) {
       session?.close();
-      const message = e instanceof Error ? e.message : String(e);
+      const message = friendlyError(e, r.port, r.altPorts);
       this.status(id, 'error', message);
       if (e instanceof ProtocolError) throw e;
       throw new ProtocolError('remote_error', message);

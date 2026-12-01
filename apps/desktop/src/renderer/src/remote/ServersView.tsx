@@ -41,6 +41,7 @@ interface FormState {
   name: string;
   host: string;
   port: string;
+  altPorts: string;
   username: string;
   auth: RemoteAuth;
   keyPath: string;
@@ -51,6 +52,7 @@ const EMPTY: FormState = {
   name: '',
   host: '',
   port: '22',
+  altPorts: '',
   username: 'root',
   auth: 'key',
   keyPath: '~/.ssh/id_ed25519',
@@ -144,6 +146,14 @@ function RemoteForm({
             inputMode="numeric"
             onChange={(e) => set({ port: e.target.value.replace(/\D/g, '') })}
             data-testid="remote-port"
+          />
+        </Field>
+        <Field label="Ports de repli">
+          <Input
+            value={f.altPorts}
+            onChange={(e) => set({ altPorts: e.target.value.replace(/[^\d, ]/g, '') })}
+            placeholder="ex. 443, 2222"
+            data-testid="remote-alt-ports"
           />
         </Field>
       </div>
@@ -305,6 +315,12 @@ export function ServersView() {
       name: f.name.trim(),
       host: f.host.trim(),
       port: Number(f.port),
+      altPorts: f.altPorts
+        .split(/[ ,]+/)
+        .filter(Boolean)
+        .map(Number)
+        .filter((n) => Number.isInteger(n) && n > 0 && n < 65536)
+        .slice(0, 5),
       username: f.username.trim(),
       auth: f.auth,
       ...(f.auth === 'key' ? { keyPath: f.keyPath.trim() } : {}),
@@ -357,6 +373,7 @@ export function ServersView() {
                       name: form.edit.name,
                       host: form.edit.host,
                       port: String(form.edit.port),
+                      altPorts: form.edit.altPorts.join(', '),
                       username: form.edit.username,
                       auth: form.edit.auth,
                       keyPath: form.edit.keyPath ?? EMPTY.keyPath,

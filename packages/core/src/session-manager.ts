@@ -599,7 +599,9 @@ export class SessionManager {
       this.broadcast(
         this.repo.appendEvent(sessionId, {
           type: 'error',
-          code: classifyError(errMessage(error)) ?? 'adapter_crash',
+          code:
+            classifyError(errMessage(error), this.repo.getSession(sessionId)?.provider) ??
+            'adapter_crash',
           message: errMessage(error),
         }),
       );

@@ -1,12 +1,32 @@
 /**
  * Classe un message d'erreur brut (SDK, processus) en code stable que l'UI sait expliquer.
  * `auth_required` : l'utilisateur doit se (re)connecter avec `claude login`.
- * `claude_not_found` : le binaire Claude Code est introuvable.
+ * `claude_not_found` / `codex_not_found` / `agy_not_found` : le binaire du moteur est introuvable (`spawn agy ENOENT`…).
  * `rate_limit` : limite d'usage atteinte ; `network` : réseau indisponible.
  */
+export type ErrorClass =
+  | 'auth_required'
+  | 'claude_not_found'
+  | 'codex_not_found'
+  | 'agy_not_found'
+  | 'rate_limit'
+  | 'network';
+
 export function classifyError(
   message: string,
-): 'auth_required' | 'claude_not_found' | 'rate_limit' | 'network' | undefined {
+  provider?: 'claude' | 'codex' | 'agy',
+): ErrorClass | undefined {
+  // Binaire absent : on nomme le bon moteur (le message brut porte le nom du binaire lancé).
+  const spawned = /spawn (\S+) ENOENT/i.exec(message)?.[1]?.toLowerCase();
+  if (spawned || /ENOENT|command not found/i.test(message)) {
+    const bin =
+      spawned
+        ?.split(/[\\/]/)
+        .pop()
+        ?.replace(/\.(exe|cmd)$/, '') ?? provider;
+    if (bin === 'agy') return 'agy_not_found';
+    if (bin === 'codex') return 'codex_not_found';
+  }
   // Limite d'usage de l'abonnement : prioritaire (un 429 n'est pas un problème de connexion).
   if (
     /usage limit|rate[ _-]?limit|\b429\b|quota|too many requests|limit reached|overloaded/i.test(

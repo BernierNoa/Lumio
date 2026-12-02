@@ -261,9 +261,15 @@ describe('classification des erreurs', () => {
     ['fetch failed', 'network'],
     ['Invalid API key · Please run /login', 'auth_required'],
     ['spawn claude ENOENT', 'claude_not_found'],
+    ['spawn agy ENOENT', 'agy_not_found'],
+    ['spawn C:\\Tools\\codex.cmd ENOENT', 'codex_not_found'],
     ['autre chose', undefined],
   ] as const)('%s → %s', (msg, code) => {
     expect(classifyError(msg)).toBe(code);
+  });
+  it('binaire absent sans nom : le moteur de la session', () => {
+    expect(classifyError('ENOENT', 'agy')).toBe('agy_not_found');
+    expect(classifyError('ENOENT', 'claude')).toBe('claude_not_found');
   });
 });
 

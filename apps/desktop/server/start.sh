@@ -30,6 +30,12 @@ echo "$VERSION" > "$DATA/server.version"
 cd "$DATA"
 DETACH=""
 command -v setsid >/dev/null 2>&1 && DETACH="setsid"
+# Lancé par `ssh exec` (shell non interactif) : ~/.profile n'est pas lu. On ajoute les dossiers où s'installent
+# les CLI des moteurs (agy, codex, claude) pour l'utilisateur, sinon « spawn agy ENOENT ».
+for d in "$HOME/.local/bin" "$HOME/bin" "$HOME/.npm-global/bin" "$HOME/.bun/bin" "$HOME/.volta/bin"; do
+  case ":$PATH:" in *":$d:"*) ;; *) [ -d "$d" ] && PATH="$d:$PATH" ;; esac
+done
+export PATH
 PATH="$(dirname "$NODE"):$PATH" nohup $DETACH "$NODE" "$DIR/dist/bin.js" --server --data-dir "$DATA" \
   --state-file "$STATE" >> "$DATA/server.log" 2>&1 < /dev/null &
 i=0

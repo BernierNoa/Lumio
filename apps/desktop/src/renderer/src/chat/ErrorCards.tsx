@@ -76,6 +76,23 @@ export function ErrorCard({ item }: { item: Extract<TranscriptItem, { kind: 'err
       </Card>
     );
   }
+  if (item.code === 'agy_not_found' || item.code === 'codex_not_found') {
+    const agy = item.code === 'agy_not_found';
+    return (
+      <Card role="alert" className="border-danger/50" data-testid="error-not-found">
+        <h3 className="text-sm font-semibold text-danger">
+          {agy ? 'Antigravity CLI (agy) est introuvable' : 'Codex CLI est introuvable'}
+        </h3>
+        <p className="mt-1 text-sm text-fg-2">
+          Le moteur doit être installé et connecté pour le compte qui exécute Lumio. Sur un serveur
+          distant, c’est l’utilisateur SSH du serveur (pas forcément le tien) : installe-le sous ce
+          compte, ou connecte le serveur avec le compte où il est déjà installé.
+        </p>
+        <CopyCommand command={agy ? 'agy' : 'npm install -g @openai/codex'} />
+        <p className="mt-2 font-mono text-xs text-fg-2">{item.message}</p>
+      </Card>
+    );
+  }
   return (
     <Card role="alert" className="border-danger/50" data-testid="error-generic">
       <h3 className="text-sm font-semibold text-danger">Une erreur est survenue</h3>

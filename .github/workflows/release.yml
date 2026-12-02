@@ -17,7 +17,9 @@ permissions:
 
 jobs:
   server:
-    runs-on: ubuntu-latest
+    # Image épinglée (glibc 2.35) : ubuntu-latest compile node-pty avec une glibc trop récente pour la plupart
+    # des serveurs (« GLIBC_2.42 not found »).
+    runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

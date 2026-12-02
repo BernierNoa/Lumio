@@ -187,6 +187,7 @@ export function CodeConversation() {
         >
           {PROVIDER_INFO[session.provider].name} applique des permissions statiques uniquement
           (sandbox / mode) : aucune demande d’approbation interactive outil par outil.
+          {session.provider === 'agy' && ' Les commandes shell ne sont autorisées qu’en mode Auto.'}
         </DismissibleNotice>
       )}
 

@@ -110,6 +110,7 @@ export const AGY_PLUGIN = 'lumio';
 export function prepareAgyMcp(
   servers: Record<string, SdkMcpServer>,
   deny: readonly string[] = [],
+  extraAllow: readonly string[] = [],
 ): AgyMcpPrepared {
   const dir = makeSessionTempDir('lumio-agy-mcp-');
   const pluginDir = join(dir, '.agents', 'plugins', AGY_PLUGIN);
@@ -118,7 +119,7 @@ export function prepareAgyMcp(
   const settingsPath = join(dir, 'settings.json');
 
   const mcpServers: Record<string, unknown> = {};
-  const allow: string[] = [];
+  const allow: string[] = [...extraAllow];
 
   for (const [name, srv] of Object.entries(servers)) {
     allow.push(`mcp(${AGY_PLUGIN}_${name}/*)`);

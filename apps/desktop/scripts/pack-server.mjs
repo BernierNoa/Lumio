@@ -27,6 +27,28 @@ for (const f of ['install.sh', 'start.sh'])
   cpSync(join(desktop, 'server', f), join(out, 'server', f));
 if (!existsSync(join(out, 'dist', 'bin.js'))) throw new Error('dist/bin.js absent');
 
+// Modules natifs : refuser une glibc requise trop récente (le paquet doit tourner sur des serveurs courants).
+const MAX_GLIBC = '2.35';
+const newer = (a, b) => {
+  const [x, y] = [a, b].map((v) => v.split('.').map(Number));
+  for (let i = 0; i < Math.max(x.length, y.length); i++)
+    if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+  return false;
+};
+const natives = execFileSync('find', [out, '-name', '*.node', '-type', 'f'], { encoding: 'utf8' })
+  .split('\n')
+  .filter(Boolean);
+for (const f of natives) {
+  const syms = execFileSync('objdump', ['-T', f], { encoding: 'utf8' });
+  const versions = [...syms.matchAll(/GLIBC_([\d.]+)/g)].map((m) => m[1]);
+  const max = versions.reduce((a, v) => (newer(v, a) ? v : a), '0');
+  if (newer(max, MAX_GLIBC))
+    throw new Error(
+      `${f} exige GLIBC_${max} (maximum ${MAX_GLIBC}) : compiler sur une distribution plus ancienne`,
+    );
+}
+console.log(`[pack-server] ${natives.length} module(s) natif(s), glibc ≤ ${MAX_GLIBC}`);
+
 const release = join(desktop, 'release');
 mkdirSync(release, { recursive: true });
 const name = `lumio-server-linux-x64-${version}.tar.gz`;

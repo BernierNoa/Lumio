@@ -41,7 +41,10 @@ export class AgyAdapter implements AgentAdapter {
 
 class AgySession implements AdapterSession {
   private readonly mapper: AgyEventMapper;
-  private readonly mcpPrepared: AgyMcpPrepared | null;
+  private mcpPrepared: AgyMcpPrepared | null = null;
+  /** Le mode a changé : le processus est relancé (même conversation) au prochain message. */
+  private modeDirty = false;
+  private restarting = false;
   private child: ChildProcess | null = null;
   private convId: string | null;
   private mode: PermissionMode;
@@ -62,11 +65,7 @@ class AgySession implements AdapterSession {
     this.convId = start.resume ?? null;
     this.mode = start.permissionMode;
     const servers = start.mcpServers ?? {};
-    // Chat et agents (restrictTools) : pas de terminal. Une règle `deny` rend le refus au modèle,
-    // qui continue (un refus « faute de pouvoir demander » arrêterait au contraire le tour).
-    const deny = start.restrictTools ? ['command(*)'] : [];
-    this.mcpPrepared =
-      Object.keys(servers).length || deny.length ? prepareAgyMcp(servers, deny) : null;
+    this.prepareSettings();
     if (Object.keys(servers).length) {
       this.sink.emit({
         type: 'mcp.status',
@@ -74,6 +73,23 @@ class AgySession implements AdapterSession {
       });
     }
     this.spawnProcess();
+  }
+
+  /**
+   * Règles statiques d'agy (headless : impossible de demander outil par outil) :
+   * - Chat et agents (restrictTools) : pas de terminal ; une règle `deny` rend le refus au modèle, qui continue
+   *   (un refus « faute de pouvoir demander » arrêterait au contraire le tour) ;
+   * - Code en mode Auto : commandes shell autorisées ; dans les autres modes, elles sont refusées.
+   */
+  private prepareSettings(): void {
+    this.mcpPrepared?.cleanup();
+    const servers = this.start.mcpServers ?? {};
+    const deny = this.start.restrictTools ? ['command(*)'] : [];
+    const allow = !this.start.restrictTools && this.mode === 'auto' ? ['command(*)'] : [];
+    this.mcpPrepared =
+      Object.keys(servers).length || deny.length || allow.length
+        ? prepareAgyMcp(servers, deny, allow)
+        : null;
   }
 
   private agyMode(): 'plan' | 'accept-edits' | 'auto' {
@@ -161,6 +177,10 @@ class AgySession implements AdapterSession {
     child.on('exit', (code) => {
       if (this.child === child) this.child = null;
       if (this.closed) return;
+      if (this.restarting) {
+        this.restarting = false;
+        return;
+      }
       if (this.interrupted) {
         this.interrupted = false;
         this.sink.emit({ type: 'turn.completed', reason: 'interrupted', durationMs: 0 });
@@ -231,6 +251,17 @@ class AgySession implements AdapterSession {
 
   send(text: string): void {
     if (this.closed) return;
+    if (this.modeDirty) {
+      // Nouveau mode : nouvelles règles, même conversation (`--conversation`).
+      this.modeDirty = false;
+      this.prepareSettings();
+      if (this.child) {
+        this.restarting = true;
+        this.child.stdin?.end();
+        this.child.kill('SIGTERM');
+        this.child = null;
+      }
+    }
     if (!this.child || this.child.killed || !this.child.stdin?.writable) {
       this.spawnProcess();
     }
@@ -249,6 +280,7 @@ class AgySession implements AdapterSession {
   }
 
   async setMode(mode: PermissionMode): Promise<void> {
+    if (mode !== this.mode) this.modeDirty = true;
     this.mode = mode;
     await Promise.resolve();
   }

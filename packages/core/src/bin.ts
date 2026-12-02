@@ -133,6 +133,9 @@ const parentPort = (process as unknown as { parentPort?: ParentPortLike }).paren
 
 // Tests e2e uniquement : état de connexion simulé (fichier contenant `ok` ou `not_logged_in`).
 const claudeStateFile = process.env['LUMIO_E2E_CLAUDE_STATE_FILE'];
+// e2e : état simulé de Codex et Gemini (connectés par défaut).
+const othersState: 'ok' | 'not_logged_in' =
+  process.env['LUMIO_E2E_OTHERS_STATE'] === 'not_logged_in' ? 'not_logged_in' : 'ok';
 
 const secretStore = values.server
   ? new FileSecretStore(join(dataDir, 'secrets.json'))
@@ -189,7 +192,7 @@ const core = await startCore({
             },
             {
               provider: 'codex' as const,
-              state: 'ok' as const,
+              state: othersState,
               version: '0.171.0-fake',
               loginCommand: 'codex login',
               capabilities: CODEX_CAPABILITIES,
@@ -197,7 +200,7 @@ const core = await startCore({
             },
             {
               provider: 'agy' as const,
-              state: 'ok' as const,
+              state: othersState,
               version: '1.5.15-fake',
               loginCommand: 'agy',
               capabilities: AGY_CAPABILITIES,

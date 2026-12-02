@@ -12,7 +12,10 @@ const snap = async (page: Page, name: string) => {
 
 test('premier lancement non connecté, puis connecté', async () => {
   const state = claudeStateFile('not_logged_in');
-  const { app, page } = await launch(newUserData(), { LUMIO_E2E_CLAUDE_STATE_FILE: state });
+  const { app, page } = await launch(newUserData(), {
+    LUMIO_E2E_CLAUDE_STATE_FILE: state,
+    LUMIO_E2E_OTHERS_STATE: 'not_logged_in',
+  });
   await expect(page.getByTestId('welcome')).toBeVisible();
   await expect(page.getByTestId('welcome-steps')).toContainText('claude login');
   await snap(page, 'welcome');
@@ -22,6 +25,15 @@ test('premier lancement non connecté, puis connecté', async () => {
   await page.getByTestId('welcome-recheck').click();
   await expect(page.getByTestId('welcome')).toHaveCount(0);
   await expect(page.getByTestId('new-chat')).toBeVisible();
+  await app.close();
+});
+
+test('Claude non connecté mais un autre CLI connecté : pas d’accueil, Code utilisable', async () => {
+  const { app, page } = await launch(newUserData(), {
+    LUMIO_E2E_CLAUDE_STATE_FILE: claudeStateFile('not_logged_in'),
+  });
+  await expect(page.getByTestId('new-chat')).toBeVisible();
+  await expect(page.getByTestId('welcome')).toHaveCount(0);
   await app.close();
 });
 

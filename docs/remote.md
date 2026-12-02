@@ -44,7 +44,9 @@ Interface ──WS──▶ cœur local ──SSH (ssh2)──▶ serveur
   et le lance détaché (`setsid nohup`). Il n'écoute que sur 127.0.0.1.
 - Le paquet `lumio-server-linux-x64-<version>.tar.gz` est construit par le job `server` de la release
   (`pnpm --filter @lumio/desktop pack:server`), publié avec l'installateur, listé dans `SHA256SUMS.txt`, copié sur le
-  serveur de mises à jour par `deploy/updates/lumio-sync-updates`. L'app le télécharge, vérifie son SHA-256, le met en
+  serveur de mises à jour par `deploy/updates/lumio-sync-updates`. À la connexion, si la version de l'app n'est pas
+  installée, le **serveur le télécharge lui-même** depuis ce flux (avec son Node, SHA-256 vérifié) : rien ne transite
+  par le PC. Repli si le serveur n'y arrive pas (pas d'accès au flux…) : l'app le télécharge, le vérifie, le met en
   cache puis l'envoie par SFTP. Claude Code n'y est pas : `server/install.sh` l'installe par npm (version épinglée,
   celle du SDK).
 - Développement : `LUMIO_SERVER_PACKAGE=/chemin/lumio-server-linux-x64-<v>.tar.gz pnpm dev`.

@@ -10,7 +10,7 @@ import {
 import { connect } from 'node:net';
 import type { Logger } from '../logger';
 import type { SecretStore } from '../secrets';
-import type { PackageSource } from './server-package';
+import type { PackageSource, RemotePackage, RemotePackageSource } from './server-package';
 import { HostKeyError, connectSsh, type SshConnector, type SshSession } from './ssh';
 import { RemoteStore } from './store';
 import { openTunnel, type Tunnel } from './tunnel';
@@ -23,6 +23,20 @@ export const shq = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 /** Exécute un script POSIX quel que soit le shell de connexion de l'utilisateur (bash, zsh, fish…). */
 const sh = (script: string) => `sh -c ${shq(script)}`;
+
+/** Exécuté par Node sur le serveur : télécharge `url`, vérifie le SHA-256, écrit `dest` (via `.part`). */
+const DOWNLOAD_SCRIPT = [
+  'const [url, hash, dest] = process.argv.slice(1);',
+  "const { createHash } = require('node:crypto');",
+  "const fs = require('node:fs');",
+  'fetch(url, { signal: AbortSignal.timeout(300000) }).then(async (r) => {',
+  "  if (!r.ok) throw new Error('HTTP ' + r.status);",
+  '  const b = Buffer.from(await r.arrayBuffer());',
+  "  if (createHash('sha256').update(b).digest('hex') !== hash) throw new Error('SHA-256 invalide');",
+  "  fs.writeFileSync(dest + '.part', b);",
+  "  fs.renameSync(dest + '.part', dest);",
+  '}).catch((e) => { console.error(e.message); process.exit(1); });',
+].join('\n');
 
 /** Sonde : système, Node ≥ 22 (PATH, nvm, volta, fnm, /usr) et présence de la version installée. */
 export function probeScript(version: string): string {
@@ -82,6 +96,8 @@ export interface RemoteManagerOptions {
   /** Version de l'app : le cœur distant installé est exactement celle-ci. */
   version: string;
   packageSource: PackageSource;
+  /** Paquet que le serveur télécharge lui-même (plus rapide, rien ne transite par l'app) ; repli : envoi SFTP. */
+  remotePackage?: RemotePackageSource;
   connector?: SshConnector;
   logger?: Logger;
 }
@@ -107,6 +123,37 @@ export class RemoteManager {
   subscribe(l: (s: RemoteStatus) => void): () => void {
     this.listeners.add(l);
     return () => this.listeners.delete(l);
+  }
+
+  /**
+   * Le serveur télécharge le paquet depuis le flux public et vérifie son SHA-256 avec son propre Node.
+   * Faux (sans erreur) si ce n'est pas possible : pas de flux, serveur sans accès réseau, etc.
+   */
+  private async downloadOnServer(
+    session: SshSession,
+    id: string,
+    version: string,
+    node: string,
+    archive: string,
+  ): Promise<boolean> {
+    let pkg: RemotePackage | null = null;
+    try {
+      pkg = (await this.o.remotePackage?.(version)) ?? null;
+    } catch (e) {
+      this.o.logger?.warn('flux du paquet serveur indisponible', { error: String(e) });
+    }
+    if (!pkg) return false;
+    this.status(id, 'installing', 'Téléchargement du serveur Lumio sur le serveur…');
+    const r = await session.exec(
+      sh(
+        `${shq(node)} -e ${shq(DOWNLOAD_SCRIPT)} ${shq(pkg.url)} ${shq(pkg.sha256)} "$HOME/${archive}"`,
+      ),
+    );
+    if (r.code === 0) return true;
+    this.o.logger?.warn('téléchargement sur le serveur impossible, envoi par SFTP', {
+      error: lastLine(r.stderr || r.stdout),
+    });
+    return false;
   }
 
   private status(id: string, state: RemoteState, message?: string): void {
@@ -229,11 +276,12 @@ export class RemoteManager {
       const dir = `$HOME/${SERVER_DIR}/${probe.installed ?? version}`;
 
       if (!probe.installed) {
-        this.status(id, 'installing', 'Envoi du serveur Lumio…');
-        const pkg = await this.o.packageSource(version);
         await session.exec(sh(`mkdir -p "$HOME/${SERVER_DIR}"`));
         const archive = `${SERVER_DIR}/${version}.tar.gz`;
-        await session.upload(pkg, archive);
+        if (!(await this.downloadOnServer(session, id, version, probe.node, archive))) {
+          this.status(id, 'installing', 'Envoi du serveur Lumio…');
+          await session.upload(await this.o.packageSource(version), archive);
+        }
         this.status(id, 'installing', 'Installation sur le serveur (Claude Code compris)…');
         const inst = await session.exec(
           sh(

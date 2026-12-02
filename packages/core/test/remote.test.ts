@@ -9,7 +9,14 @@ import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { listDirs } from '../src/fs-list';
 import { createLogger } from '../src/logger';
-import { RemoteManager, friendlyError, parseProbe, probeScript, shq } from '../src/remote/manager';
+import {
+  RemoteManager,
+  friendlyError,
+  parseProbe,
+  probeScript,
+  shq,
+  type RemoteManagerOptions,
+} from '../src/remote/manager';
 import { defaultPackageSource } from '../src/remote/server-package';
 import {
   HostKeyError,
@@ -41,6 +48,7 @@ function fakeSsh(opts: {
   probe?: string;
   remotePort: number;
   token?: string;
+  downloadFails?: boolean;
 }) {
   const calls = { connect: 0, upload: 0, exec: [] as string[] };
   const connector: SshConnector = (_t, verify) => {
@@ -52,6 +60,8 @@ function fakeSsh(opts: {
       const ok = (stdout: string) => Promise.resolve({ code: 0, stdout, stderr: '' });
       if (cmd.includes('uname'))
         return ok(opts.probe ?? 'os=Linux arch=x86_64\nnode=/usr/bin/node\n');
+      if (cmd.includes('createHash') && opts.downloadFails)
+        return Promise.resolve({ code: 1, stdout: '', stderr: 'fetch failed\n' });
       if (cmd.includes('start.sh')) return ok(`{"pid":42,"port":${opts.remotePort}}\n`);
       if (cmd.includes('/data/token')) return ok(`${opts.token ?? 'x'.repeat(64)}\n`);
       return ok('ok\n');
@@ -71,12 +81,17 @@ function fakeSsh(opts: {
   return { connector, calls };
 }
 
-function manager(connector: SshConnector, dataDir = ':memory:') {
+function manager(
+  connector: SshConnector,
+  dataDir = ':memory:',
+  remotePackage?: RemoteManagerOptions['remotePackage'],
+) {
   const m = new RemoteManager({
     dataDir,
     secrets: new MemorySecretStore(),
     version: '9.9.9',
     packageSource: () => Promise.resolve('/chemin/paquet.tar.gz'),
+    ...(remotePackage ? { remotePackage } : {}),
     connector,
   });
   cleanups.push(() => m.dispose());
@@ -160,6 +175,28 @@ describe('serveurs distants — connexion', () => {
     // Idempotent : même connexion, aucune nouvelle session SSH.
     expect((await m.connect(r.id)).connection).toEqual(connection);
     expect(calls.connect).toBe(2);
+  });
+
+  it('le serveur télécharge lui-même le paquet (SHA-256 vérifié) ; repli sur l’envoi SFTP s’il échoue', async () => {
+    const pkg = { url: 'https://flux.test/lumio-server.tar.gz', sha256: 'a'.repeat(64) };
+    const echo = await echoServer();
+    const port = (echo.address() as AddressInfo).port;
+
+    const ok = fakeSsh({ remotePort: port });
+    const a = manager(ok.connector, ':memory:', () => Promise.resolve(pkg));
+    const ra = await a.m.add({ name: 'VPS', host: 'h', username: 'u', auth: 'agent' });
+    await a.m.connect(ra.id, FP);
+    expect(ok.calls.upload).toBe(0);
+    const dl = ok.calls.exec.find((c) => c.includes('createHash'));
+    expect(dl).toContain(pkg.url);
+    expect(dl).toContain(pkg.sha256);
+    expect(ok.calls.exec.some((c) => c.includes('install.sh'))).toBe(true);
+
+    const ko = fakeSsh({ remotePort: port, downloadFails: true });
+    const b = manager(ko.connector, ':memory:', () => Promise.resolve(pkg));
+    const rb = await b.m.add({ name: 'VPS', host: 'h', username: 'u', auth: 'agent' });
+    await b.m.connect(rb.id, FP);
+    expect(ko.calls.upload).toBe(1);
   });
 
   it('clé d’hôte changée : refus explicite avec les deux empreintes', async () => {

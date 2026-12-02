@@ -31,7 +31,7 @@ import {
   type ParentPortLike,
 } from './secrets';
 import { RemoteManager } from './remote/manager';
-import { defaultPackageSource } from './remote/server-package';
+import { defaultPackageSource, defaultRemotePackageSource } from './remote/server-package';
 import { CORE_VERSION } from './version';
 import { RemoteBrowser } from './browser/remote-browser';
 import { startCore } from './server';
@@ -149,6 +149,12 @@ const remote = values.server
       dataDir,
       secrets: secretStore,
       version: process.env['LUMIO_APP_VERSION'] ?? CORE_VERSION,
+      remotePackage: defaultRemotePackageSource({
+        ...(process.env['LUMIO_SERVER_FEED'] ? { feedUrl: process.env['LUMIO_SERVER_FEED'] } : {}),
+        ...(process.env['LUMIO_SERVER_PACKAGE']
+          ? { localPackage: process.env['LUMIO_SERVER_PACKAGE'] }
+          : {}),
+      }),
       packageSource: defaultPackageSource({
         cacheDir: join(dataDir, 'server-packages'),
         ...(process.env['LUMIO_SERVER_FEED'] ? { feedUrl: process.env['LUMIO_SERVER_FEED'] } : {}),

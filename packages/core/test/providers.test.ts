@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { AGY_CAPABILITIES, CLAUDE_CAPABILITIES, CODEX_CAPABILITIES } from '../src/adapter';
 import { AgyAdapter } from '../src/adapters/agy';
 import { AgyEventMapper, agyConversationIdOf } from '../src/adapters/agy-mapper';
+import { SdkEventMapper } from '../src/adapters/claude-mapper';
 import { CodexAdapter } from '../src/adapters/codex';
 import { CodexEventMapper, codexThreadIdOf } from '../src/adapters/codex-mapper';
 import { FakeAdapter, loadFixture } from '../src/adapters/fake';
@@ -81,6 +82,7 @@ describe('mappers multi-fournisseurs (fixtures)', () => {
       type: 'turn.completed',
       reason: 'completed',
       durationMs: 2400,
+      model: 'gemini-3.8-flash-low',
       usage: { inputTokens: 13291, outputTokens: 123, cacheReadTokens: 13726 },
     });
 
@@ -90,6 +92,59 @@ describe('mappers multi-fournisseurs (fixtures)', () => {
     });
     expect(JSON.stringify(errEvents)).not.toContain('SECRET_AGY_XYZ');
     expect(errEvents.some((e) => e.type === 'turn.completed' && e.reason === 'error')).toBe(true);
+  });
+
+  it('mappe les événements rate.limit et le modèle dans Claude, Codex et Antigravity', () => {
+    const claude = new SdkEventMapper();
+    claude.map({
+      type: 'assistant',
+      parent_tool_use_id: null,
+      message: { id: 'm1', model: 'claude-opus-5-5', content: [{ type: 'text', text: 'ok' }] },
+    });
+    const claudeDone = claude
+      .map({ type: 'result', subtype: 'success', is_error: false, duration_ms: 10 })
+      .find((e) => e.type === 'turn.completed');
+    expect(claudeDone).toMatchObject({ type: 'turn.completed', model: 'claude-opus-5-5' });
+
+    const codex = new CodexEventMapper();
+    const codexLimits = codex.map({
+      type: 'event_msg',
+      payload: {
+        type: 'token_count',
+        rate_limits: {
+          primary: { used_percent: 33, window_minutes: 300, resets_at: 1_800_000_000 },
+          secondary: { used_percent: 12, window_minutes: 10080, resets_at: 1_800_500_000 },
+        },
+      },
+    });
+    expect(codexLimits).toEqual([
+      {
+        type: 'rate.limit',
+        status: 'allowed',
+        windows: [
+          { window: 'five_hour', utilization: 0.33, resetsAt: 1_800_000_000_000, status: 'allowed' },
+          { window: 'seven_day', utilization: 0.12, resetsAt: 1_800_500_000_000, status: 'allowed' },
+        ],
+      },
+    ]);
+
+    const agy = new AgyEventMapper();
+    const agyLimits = agy.map({
+      event: 'quota',
+      quota: {
+        five_hour: { remainingFraction: 0.2, resetsAt: 1_800_000_000_000 },
+        seven_day: { used_percent: 45, resetsAt: 1_800_500_000_000 },
+      },
+    });
+    expect(agyLimits).toHaveLength(1);
+    expect(agyLimits[0]).toMatchObject({
+      type: 'rate.limit',
+      status: 'allowed_warning',
+      windows: [
+        expect.objectContaining({ window: 'five_hour', status: 'allowed_warning' }),
+        expect.objectContaining({ window: 'seven_day', utilization: 0.45, status: 'allowed' }),
+      ],
+    });
   });
 });
 
@@ -141,9 +196,11 @@ describe('capacités, persistance SQLite et FakeAdapter multi-fournisseurs', () 
     expect(sAgy.provider).toBe('agy');
 
     // Envoie un tour sur Codex et Agy via FakeAdapter
+    let codexModel: string | undefined;
     const codexDone = new Promise<void>((resolve) => {
       const off = mgr.subscribe((e) => {
         if (e.sessionId === sCodex.id && e.type === 'turn.completed') {
+          codexModel = e.model;
           off();
           resolve();
         }
@@ -151,6 +208,8 @@ describe('capacités, persistance SQLite et FakeAdapter multi-fournisseurs', () 
     });
     mgr.send(sCodex.id, 'test codex');
     await codexDone;
+    // SessionManager complète `turn.completed.model` depuis `session.model` si l'adaptateur ne l'annonce pas.
+    expect(codexModel).toBe('gpt-5.4');
 
     // Codex autorise le changement de modèle entre deux tours
     await expect(mgr.setModel(sCodex.id, 'gpt-5.4-mini')).resolves.toBeUndefined();

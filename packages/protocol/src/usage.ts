@@ -33,23 +33,48 @@ export const UsageTotals = z.object({
 });
 export type UsageTotals = z.infer<typeof UsageTotals>;
 
+export const UsageLimitSource = z.enum(['event', 'codex_rollout', 'cli_probe']);
+export type UsageLimitSource = z.infer<typeof UsageLimitSource>;
+
 export const UsageLimit = RateLimitWindow.extend({
   provider: Provider,
   /** Date de l'annonce par le moteur (ms epoch). */
   updatedAt: z.number().int().nonnegative(),
   /** La fenêtre est déjà remise à zéro : la valeur affichée n'est plus à jour. */
   expired: z.boolean(),
+  /** Origine de la mesure (événement de session, rollout local Codex ou sonde CLI manuelle). */
+  source: UsageLimitSource.optional(),
+  /** Libellé complémentaire (ex. nom de modèle ou de pool annoncé par le CLI). */
+  label: z.string().max(80).optional(),
 });
 export type UsageLimit = z.infer<typeof UsageLimit>;
+
+export const UsageByModel = UsageTotals.extend({
+  provider: Provider,
+  /** Identifiant du modèle, ou null si inconnu (anciennes sessions sans modèle enregistré). */
+  model: z.string().nullable(),
+});
+export type UsageByModel = z.infer<typeof UsageByModel>;
+
+/** Consommation locale mesurée sur les fenêtres glissantes 5 h et 7 jours pour un CLI. */
+export const ProviderRollingUsage = z.object({
+  provider: Provider,
+  fiveHour: UsageTotals,
+  sevenDay: UsageTotals,
+});
+export type ProviderRollingUsage = z.infer<typeof ProviderRollingUsage>;
 
 export const UsageSummary = z.object({
   /** Début de la période (ms epoch, minuit local du premier jour). */
   since: z.number().int().nonnegative(),
   days: z.number().int().positive(),
+  /** Filtre CLI actif (`null` = tous les CLI confondus). */
+  provider: Provider.nullable(),
   totals: UsageTotals,
   /** Un élément par jour de la période, du plus ancien au plus récent (jours vides compris). */
   byDay: z.array(UsageTotals.extend({ day: z.string() })),
   byProvider: z.array(UsageTotals.extend({ provider: Provider })),
+  byModel: z.array(UsageByModel),
   /** `projectId: null` : conversations du Chat (ou sessions dont le projet a été retiré). */
   byProject: z.array(UsageTotals.extend({ projectId: Id.nullable(), name: z.string() })),
   topSessions: z.array(
@@ -58,9 +83,12 @@ export const UsageSummary = z.object({
       title: z.string(),
       kind: SessionKind,
       provider: Provider,
+      model: z.string().nullable(),
       projectId: Id.nullable(),
     }),
   ),
+  /** Tokens mesurés localement sur les 5 dernières heures et les 7 derniers jours par CLI. */
+  rollingByProvider: z.array(ProviderRollingUsage),
   limits: z.array(UsageLimit),
 });
 export type UsageSummary = z.infer<typeof UsageSummary>;

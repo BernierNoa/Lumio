@@ -1,13 +1,17 @@
 import {
+  DEFAULT_MODELS_BY_PROVIDER,
   SEARCH_MARK_END,
   SEARCH_MARK_START,
   type Provider,
+  type ProviderStatus,
   type UsageLimit,
   type UsageTotals,
 } from '@lumio/protocol';
 
 /** Seuil d'alerte : au-delà, la fenêtre est signalée (et une notice est affichée une fois). */
 export const LIMIT_WARN = 0.8;
+
+export const ALL_PROVIDERS: readonly Provider[] = ['claude', 'codex', 'agy'];
 
 export const PROVIDER_LABEL: Record<Provider, string> = {
   claude: 'Claude',
@@ -55,6 +59,76 @@ export function resetIn(resetsAt: number | undefined, now: number): string {
   const h = Math.floor(min / 60);
   if (h < 48) return `dans ${h} h ${String(min % 60).padStart(2, '0')}`;
   return `dans ${Math.round(h / 24)} j`;
+}
+
+/** Âge relatif d'une mesure (« à l’instant », « il y a 4 min », « il y a 2 h »). */
+export function relativeAge(ts: number, now: number): string {
+  const ms = Math.max(0, now - ts);
+  if (ms < 60_000) return 'à l’instant';
+  const min = Math.floor(ms / 60_000);
+  if (min < 60) return `il y a ${min} min`;
+  const h = Math.floor(min / 60);
+  if (h < 48) return `il y a ${h} h`;
+  return `il y a ${Math.floor(h / 24)} j`;
+}
+
+/** Part du contexte servie depuis le cache (en %), ou null si aucun cache lu. */
+export function cacheHitRate(t: UsageTotals): number | null {
+  const denom = t.inputTokens + t.cacheReadTokens + t.cacheCreationTokens;
+  if (denom <= 0 || t.cacheReadTokens <= 0) return null;
+  return Math.round((t.cacheReadTokens / denom) * 100);
+}
+
+/** Libellé lisible d'un modèle (connu du fournisseur ou identifiant brut). */
+export function modelLabel(
+  provider: Provider,
+  model: string | null,
+  providers: readonly ProviderStatus[] = [],
+): string {
+  if (!model) return 'Modèle par défaut';
+  const dyn = providers.find((p) => p.provider === provider)?.models.find((m) => m.id === model);
+  if (dyn) return dyn.label;
+  const def = DEFAULT_MODELS_BY_PROVIDER[provider].find((m) => m.id === model);
+  return def?.label ?? model;
+}
+
+/** Extrait les fenêtres 5 h, hebdomadaire et complémentaires d'un CLI donné. */
+export function providerLimits(
+  limits: readonly UsageLimit[],
+  provider: Provider,
+): { fiveHour: UsageLimit | null; sevenDay: UsageLimit | null; extra: UsageLimit[] } {
+  let fiveHour: UsageLimit | null = null;
+  let sevenDay: UsageLimit | null = null;
+  const extra: UsageLimit[] = [];
+  for (const l of limits) {
+    if (l.provider !== provider) continue;
+    if (l.window === 'five_hour') fiveHour = l;
+    else if (l.window === 'seven_day') sevenDay = l;
+    else extra.push(l);
+  }
+  return { fiveHour, sevenDay, extra };
+}
+
+/**
+ * Liste ordonnée des CLI à afficher dans la section des cartes 5 h / hebdomadaire :
+ * tous les CLI connectés (`state === 'ok'`), plus ceux ayant déjà une limite connue.
+ * Repli sur les CLI actifs ou `['claude']` tant que l'état des fournisseurs n'est pas encore chargé.
+ */
+export function connectedProviders(
+  providers: readonly ProviderStatus[],
+  limits: readonly UsageLimit[],
+  byProvider: readonly { provider: Provider }[],
+): Provider[] {
+  const set = new Set<Provider>();
+  for (const p of providers) {
+    if (p.state === 'ok') set.add(p.provider);
+  }
+  for (const l of limits) set.add(l.provider);
+  if (set.size === 0) {
+    for (const r of byProvider) set.add(r.provider);
+  }
+  if (set.size === 0) set.add('claude');
+  return ALL_PROVIDERS.filter((p) => set.has(p));
 }
 
 /** Niveau d'une fenêtre : `danger` si refusée ou pleine, `warn` au-delà du seuil. */

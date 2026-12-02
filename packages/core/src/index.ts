@@ -18,3 +18,11 @@ export { SessionManager, type CreateSessionParams } from './session-manager';
 export { startCore, type CoreHandle, type CoreOptions } from './server';
 export { openStorage, type Storage } from './storage/db';
 export { Repo } from './storage/repo';
+export {
+  parseAgyQuotaOutput,
+  parseAgyQuotaWindows,
+  parseCodexRateLimits,
+  probeAgyQuotas,
+  readCodexRolloutLimits,
+} from './quotas';
+export { UsageService, dayKey, totalTokens, type UsageServiceOptions } from './usage';

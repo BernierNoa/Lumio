@@ -1,5 +1,6 @@
 import type { AgentEventDraft } from '@lumio/protocol';
 import { redactSecrets } from '../mcp/redact';
+import { deriveLimitStatus, parseCodexRateLimits } from '../quotas';
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj | null => (v && typeof v === 'object' ? (v as Obj) : null);
@@ -22,6 +23,7 @@ export class CodexEventMapper {
   private interrupted = false;
   private startedAt = Date.now();
   private msgSeq = 0;
+  private currentModel: string | undefined;
 
   constructor(private readonly secrets: readonly string[] = []) {}
 
@@ -38,14 +40,39 @@ export class CodexEventMapper {
     return redactSecrets(text, this.secrets);
   }
 
+  private mapRateLimits(raw: unknown): AgentEventDraft[] {
+    const windows = parseCodexRateLimits(raw);
+    if (windows.length === 0) return [];
+    const worst = windows.reduce<number | undefined>(
+      (acc, w) => (w.utilization === undefined ? acc : Math.max(acc ?? 0, w.utilization)),
+      undefined,
+    );
+    const rejected = windows.some((w) => w.status === 'rejected');
+    return [{ type: 'rate.limit', status: deriveLimitStatus(worst, rejected), windows }];
+  }
+
   map(raw: unknown): AgentEventDraft[] {
     const m = obj(raw);
     if (!m) return [];
     const type = str(m['type']);
 
-    if (type === 'turn.started') {
-      this.startedAt = Date.now();
+    if (type === 'thread.started' || type === 'turn.started') {
+      const model = str(m['model']);
+      if (model) this.currentModel = model.slice(0, 120);
+      if (type === 'turn.started') this.startedAt = Date.now();
       return [];
+    }
+
+    if (type === 'event_msg') {
+      const payload = obj(m['payload']);
+      if (payload && payload['type'] === 'token_count') {
+        return this.mapRateLimits(payload['rate_limits'] ?? payload['rateLimits']);
+      }
+      return [];
+    }
+
+    if (type === 'account/rateLimits/updated' || type === 'rate_limits') {
+      return this.mapRateLimits(m['rate_limits'] ?? m['rateLimits'] ?? m);
     }
 
     if (type === 'item.started') {
@@ -160,14 +187,16 @@ export class CodexEventMapper {
         : undefined;
       const reason = this.interrupted ? 'interrupted' : 'completed';
       this.interrupted = false;
-      return [
-        {
-          type: 'turn.completed',
-          reason,
-          durationMs: Math.max(0, Date.now() - this.startedAt),
-          ...(usage ? { usage } : {}),
-        },
-      ];
+      const model = (str(m['model']) || this.currentModel)?.slice(0, 120);
+      const out: AgentEventDraft[] = this.mapRateLimits(m['rate_limits'] ?? m['rateLimits']);
+      out.push({
+        type: 'turn.completed',
+        reason,
+        durationMs: Math.max(0, Date.now() - this.startedAt),
+        ...(model ? { model } : {}),
+        ...(usage ? { usage } : {}),
+      });
+      return out;
     }
 
     if (type === 'turn.failed' || type === 'error') {

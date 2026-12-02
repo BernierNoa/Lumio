@@ -52,6 +52,8 @@ export class SdkEventMapper {
   private interruptRequested = false;
   /** Taille du contexte au dernier appel du modèle (hors sous-agents) pendant le tour en cours. */
   private lastContext: number | undefined;
+  /** Modèle utilisé au dernier message assistant (hors sous-agents) du tour en cours. */
+  private lastModel: string | undefined;
   /** `total_cost_usd` est cumulé sur le processus (constaté le 2026-11-30) : on émet l'écart par tour. */
   private lastTotalCost = 0;
 
@@ -150,6 +152,10 @@ export class SdkEventMapper {
     const out: AgentEventDraft[] = [];
     // Contexte réellement envoyé au modèle à cet appel (le `usage` du résultat, lui, cumule tous les appels).
     const usage = isObj(message['usage']) ? message['usage'] : undefined;
+    if (m['parent_tool_use_id'] == null) {
+      const model = str(message['model']);
+      if (model) this.lastModel = model;
+    }
     if (usage && m['parent_tool_use_id'] == null) {
       const ctx =
         (num(usage['input_tokens']) ?? 0) +
@@ -256,8 +262,14 @@ export class SdkEventMapper {
     }
     const contextTokens = this.lastContext;
     this.lastContext = undefined;
-    const windows = isObj(m['modelUsage'])
-      ? Object.values(m['modelUsage'])
+    const modelUsage = isObj(m['modelUsage']) ? m['modelUsage'] : undefined;
+    const model = (this.lastModel ?? (modelUsage ? Object.keys(modelUsage)[0] : undefined))?.slice(
+      0,
+      120,
+    );
+    this.lastModel = undefined;
+    const windows = modelUsage
+      ? Object.values(modelUsage)
           .filter(isObj)
           .map((x) => num(x['contextWindow']) ?? 0)
       : [];
@@ -266,6 +278,7 @@ export class SdkEventMapper {
       type: 'turn.completed',
       reason: interrupted ? 'interrupted' : isError ? 'error' : 'completed',
       durationMs: Math.max(0, Math.round(num(m['duration_ms']) ?? 0)),
+      ...(model ? { model } : {}),
       ...(u
         ? {
             usage: {

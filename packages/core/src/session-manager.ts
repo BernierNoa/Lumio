@@ -503,21 +503,27 @@ export class SessionManager {
 
   /** Persiste puis diffuse. Met à jour le statut en fonction de l'événement. */
   private emit(sessionId: string, draft: AgentEventDraft, live: Live): void {
-    const event = this.repo.appendEvent(sessionId, draft);
+    // Enrichit `turn.completed` avec le modèle actif de la session s'il n'est pas déjà annoncé par l'adaptateur.
+    let toPersist = draft;
+    if (draft.type === 'turn.completed' && !draft.model) {
+      const model = this.repo.getSession(sessionId)?.model;
+      if (model) toPersist = { ...draft, model: model.slice(0, 120) };
+    }
+    const event = this.repo.appendEvent(sessionId, toPersist);
     this.broadcast(event);
-    switch (draft.type) {
+    switch (toPersist.type) {
       case 'message.user':
       case 'message.completed':
-        this.patch(sessionId, { preview: snippet(draft.text, 140) });
+        this.patch(sessionId, { preview: snippet(toPersist.text, 140) });
         break;
       case 'permission.request':
-        live.pendingPermissions.set(draft.requestId, draft.tool);
+        live.pendingPermissions.set(toPersist.requestId, toPersist.tool);
         this.setStatus(sessionId, 'waiting', live);
         break;
       case 'turn.completed':
-        this.applyAutoTitle(sessionId, draft.reason);
+        this.applyAutoTitle(sessionId, toPersist.reason);
         live.pendingPermissions.clear();
-        this.setStatus(sessionId, draft.reason === 'error' ? 'error' : 'idle', live);
+        this.setStatus(sessionId, toPersist.reason === 'error' ? 'error' : 'idle', live);
         break;
       default:
         break;

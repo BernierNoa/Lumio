@@ -1,11 +1,21 @@
 import type { AgentEventDraft, SessionInfo } from '@lumio/protocol';
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import {
+  parseAgyQuotaOutput,
+  parseCodexRateLimits,
+  probeAgyQuotas,
+  readCodexRolloutLimits,
+} from '../src/quotas';
 import { searchTerms } from '../src/search';
 import { SearchService } from '../src/search';
 import { openStorage, type Storage } from '../src/storage/db';
 import { Repo } from '../src/storage/repo';
-import { UsageService, dayKey } from '../src/usage';
+import { UsageService, dayKey, type UsageServiceOptions } from '../src/usage';
 
+const HOUR = 3_600_000;
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 10, 30, 12);
 
@@ -31,21 +41,31 @@ const session = (id: string, over: Partial<SessionInfo> = {}): SessionInfo => ({
   ...over,
 });
 
-const turn = (input: number, output: number, costUsd = 0): AgentEventDraft => ({
+const turn = (input: number, output: number, costUsd = 0, model?: string): AgentEventDraft => ({
   type: 'turn.completed',
   reason: 'completed',
   durationMs: 1,
   usage: { inputTokens: input, outputTokens: output, cacheReadTokens: 10 },
   costUsd,
+  ...(model ? { model } : {}),
 });
 
 let storage: Storage | undefined;
-afterEach(() => storage?.close());
+const tempDirs: string[] = [];
+afterEach(() => {
+  storage?.close();
+  storage = undefined;
+  while (tempDirs.length) rmSync(tempDirs.pop()!, { recursive: true, force: true });
+});
 
-function setup() {
+function setup(usageOpts?: UsageServiceOptions) {
   storage = openStorage(':memory:');
   const repo = new Repo(storage.db);
-  return { repo, usage: new UsageService(storage.raw), search: new SearchService(storage.raw) };
+  return {
+    repo,
+    usage: new UsageService(storage.raw, usageOpts),
+    search: new SearchService(storage.raw),
+  };
 }
 
 describe('UsageService', () => {
@@ -127,6 +147,253 @@ describe('UsageService', () => {
       },
       expect.objectContaining({ window: 'seven_day', utilization: 0.3, expired: true }),
     ]);
+  });
+
+  it('ventile les tokens par modèle (y compris changement en cours de session) et par fenêtre 5 h / 7 j', () => {
+    const { repo, usage } = setup();
+    repo.insertSession(session('s-claude', { provider: 'claude', model: 'claude-sonnet-5-5' }));
+    repo.insertSession(session('s-codex', { provider: 'codex', model: 'gpt-5.4' }));
+    repo.insertSession(session('s-agy', { provider: 'agy', model: 'gemini-4-neon-high' }));
+
+    // Claude : 1 tour avec le modèle de session (hérité), 1 tour avec modèle explicite sur l'événement.
+    repo.appendEvent('s-claude', turn(200, 50, 0.2), NOW - 2 * HOUR);
+    repo.appendEvent('s-claude', turn(500, 100, 0.8, 'claude-opus-5-5'), NOW - 6 * HOUR);
+    // Codex : 1 tour dans les 5 h, 1 tour à 8 j (hors fenêtre glissante 7 j, dans 30 j).
+    repo.appendEvent('s-codex', turn(300, 40, 0.1, 'gpt-5.4'), NOW - HOUR);
+    repo.appendEvent('s-codex', turn(900, 90, 0.3, 'gpt-5.4-mini'), NOW - 8 * DAY);
+    // Antigravity : 1 tour à 3 j (dans 7 j, hors 5 h).
+    repo.appendEvent('s-agy', turn(400, 60, 0, 'gemini-4-neon-high'), NOW - 3 * DAY);
+
+    const all30 = usage.summary({ days: 30, utcOffsetMinutes: 0 }, NOW);
+    expect(all30.provider).toBeNull();
+    expect(all30.byModel.map((m) => [m.provider, m.model, m.inputTokens])).toEqual([
+      ['codex', 'gpt-5.4-mini', 900],
+      ['claude', 'claude-opus-5-5', 500],
+      ['agy', 'gemini-4-neon-high', 400],
+      ['codex', 'gpt-5.4', 300],
+      ['claude', 'claude-sonnet-5-5', 200],
+    ]);
+
+    // Fenêtres glissantes 5 h et 7 j pour les 3 CLI.
+    const byP = new Map(all30.rollingByProvider.map((r) => [r.provider, r]));
+    expect(byP.get('claude')?.fiveHour).toMatchObject({ turns: 1, inputTokens: 200 });
+    expect(byP.get('claude')?.sevenDay).toMatchObject({ turns: 2, inputTokens: 700 });
+    expect(byP.get('codex')?.fiveHour).toMatchObject({ turns: 1, inputTokens: 300 });
+    expect(byP.get('codex')?.sevenDay).toMatchObject({ turns: 1, inputTokens: 300 });
+    expect(byP.get('agy')?.fiveHour).toMatchObject({ turns: 0, inputTokens: 0 });
+    expect(byP.get('agy')?.sevenDay).toMatchObject({ turns: 1, inputTokens: 400 });
+
+    // Filtre sur un seul CLI : totaux et modèles filtrés, mais byProvider et rollingByProvider restent complets.
+    const onlyCodex = usage.summary({ days: 30, utcOffsetMinutes: 0, provider: 'codex' }, NOW);
+    expect(onlyCodex.provider).toBe('codex');
+    expect(onlyCodex.totals).toMatchObject({ turns: 2, inputTokens: 1200, outputTokens: 130 });
+    expect(onlyCodex.byModel.map((m) => m.provider)).toEqual(['codex', 'codex']);
+    expect(onlyCodex.byProvider.map((p) => p.provider).sort()).toEqual(['agy', 'claude', 'codex']);
+    expect(onlyCodex.rollingByProvider).toHaveLength(3);
+  });
+
+  it('fusionne les limites SQLite (Claude), rollouts locaux (Codex) et sonde manuelle (Antigravity)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lumio-codex-'));
+    tempDirs.push(dir);
+    const dayDir = join(dir, '2026', '11', '30');
+    mkdirSync(dayDir, { recursive: true });
+    writeFileSync(
+      join(dayDir, 'rollout-1.jsonl'),
+      [
+        JSON.stringify({ type: 'session_meta', payload: { id: 'x' } }),
+        JSON.stringify({
+          type: 'event_msg',
+          timestamp: NOW - 1000,
+          payload: {
+            type: 'token_count',
+            rate_limits: {
+              plan_type: 'plus',
+              primary: { used_percent: 25, window_minutes: 300, resets_at: Math.floor((NOW + HOUR) / 1000) },
+              secondary: { used_percent: 60, window_minutes: 10080, resets_at: Math.floor((NOW + 2 * DAY) / 1000) },
+            },
+          },
+        }),
+      ].join('\n'),
+      'utf8',
+    );
+
+    const { repo, usage } = setup({
+      codexSessionsDir: dir,
+      probeAgy: async () => [
+        {
+          provider: 'agy',
+          window: 'five_hour',
+          utilization: 0.4,
+          resetsAt: NOW + 2 * HOUR,
+          status: 'allowed',
+          updatedAt: NOW,
+          expired: false,
+          source: 'cli_probe',
+        },
+        {
+          provider: 'agy',
+          window: 'seven_day',
+          utilization: 0.15,
+          resetsAt: NOW + 5 * DAY,
+          status: 'allowed',
+          updatedAt: NOW,
+          expired: false,
+          source: 'cli_probe',
+        },
+      ],
+    });
+
+    repo.insertSession(session('s-c', { provider: 'claude' }));
+    repo.appendEvent(
+      's-c',
+      {
+        type: 'rate.limit',
+        status: 'allowed',
+        windows: [{ window: 'five_hour', utilization: 0.5, resetsAt: NOW + HOUR }],
+      },
+      NOW - 500,
+    );
+
+    // Avant sonde manuelle : Claude + Codex sont présents, Antigravity n'est pas encore sondé.
+    const before = usage.limits(NOW);
+    expect(before.map((l) => `${l.provider}:${l.window}`).sort()).toEqual([
+      'claude:five_hour',
+      'codex:five_hour',
+      'codex:seven_day',
+    ]);
+
+    // Après sonde manuelle : les 3 CLI apparaissent avec leurs fenêtres 5 h / 7 j.
+    const after = await usage.probeLimits(NOW);
+    expect(after.map((l) => `${l.provider}:${l.window}`).sort()).toEqual([
+      'agy:five_hour',
+      'agy:seven_day',
+      'claude:five_hour',
+      'codex:five_hour',
+      'codex:seven_day',
+    ]);
+    expect(after.find((l) => l.provider === 'codex' && l.window === 'five_hour')).toMatchObject({
+      utilization: 0.25,
+      source: 'codex_rollout',
+      expired: false,
+    });
+  });
+});
+
+describe('parseurs de quotas Codex & Antigravity (quotas.ts)', () => {
+  it('parseCodexRateLimits convertit primary/secondary et détecte les seuils', () => {
+    expect(parseCodexRateLimits(null)).toEqual([]);
+    const res = parseCodexRateLimits({
+      primary: { used_percent: 82.5, window_minutes: 300, resets_at: 1_800_000_000 },
+      secondary: { used_percent: 100, window_minutes: 10080, resets_at: 1_800_500_000 },
+    });
+    expect(res).toEqual([
+      {
+        window: 'five_hour',
+        utilization: 0.825,
+        resetsAt: 1_800_000_000_000,
+        status: 'allowed_warning',
+      },
+      {
+        window: 'seven_day',
+        utilization: 1,
+        resetsAt: 1_800_500_000_000,
+        status: 'rejected',
+      },
+    ]);
+  });
+
+  it('readCodexRolloutLimits choisit le snapshot le plus récent et ignore les lignes corrompues', () => {
+    expect(readCodexRolloutLimits('/chemin/inexistant/codex', NOW)).toEqual([]);
+    const dir = mkdtempSync(join(tmpdir(), 'lumio-rollout-'));
+    tempDirs.push(dir);
+    const oldFile = join(dir, 'old.jsonl');
+    const newFile = join(dir, 'new.jsonl');
+    writeFileSync(
+      oldFile,
+      JSON.stringify({
+        type: 'event_msg',
+        timestamp: NOW - 5000,
+        payload: { type: 'token_count', rate_limits: { primary: { used_percent: 10, window_minutes: 300 } } },
+      }),
+      'utf8',
+    );
+    writeFileSync(
+      newFile,
+      [
+        '{ligne-cassee',
+        JSON.stringify({
+          type: 'event_msg',
+          timestamp: NOW - 100,
+          payload: {
+            type: 'token_count',
+            rate_limits: {
+              primary: { used_percent: 45, window_minutes: 300, resets_at: Math.floor((NOW + HOUR) / 1000) },
+              secondary: { used_percent: 12, window_minutes: 10080 },
+            },
+          },
+        }),
+      ].join('\n'),
+      'utf8',
+    );
+    utimesSync(oldFile, new Date(NOW - 5000), new Date(NOW - 5000));
+    utimesSync(newFile, new Date(NOW - 100), new Date(NOW - 100));
+
+    const limits = readCodexRolloutLimits(dir, NOW);
+    expect(limits).toHaveLength(2);
+    expect(limits[0]).toMatchObject({ provider: 'codex', window: 'five_hour', utilization: 0.45 });
+    expect(limits[1]).toMatchObject({ provider: 'codex', window: 'seven_day', utilization: 0.12 });
+  });
+
+  it('parseAgyQuotaOutput gère JSON structuré, remainingFraction et repli texte /usage', async () => {
+    const fromJson = parseAgyQuotaOutput(
+      JSON.stringify({
+        quota: {
+          five_hour: { remainingFraction: 0.65, resetsAt: NOW + 2 * HOUR },
+          weekly: { used_percent: 30, resetsAt: NOW + 4 * DAY },
+        },
+      }),
+      NOW,
+    );
+    expect(fromJson).toHaveLength(2);
+    expect(fromJson[0]?.window).toBe('five_hour');
+    expect(fromJson[0]?.utilization).toBeCloseTo(0.35);
+    expect(fromJson[1]).toMatchObject({ window: 'seven_day', utilization: 0.3 });
+
+    const fromText = parseAgyQuotaOutput(
+      JSON.stringify({
+        response: '5-hour window: 40% used (resets in 3h 15m)\nWeekly pool: 75% remaining (resets in 4d)',
+      }),
+      NOW,
+    );
+    expect(fromText).toHaveLength(2);
+    expect(fromText[0]).toMatchObject({
+      provider: 'agy',
+      window: 'five_hour',
+      utilization: 0.4,
+      resetsAt: NOW + (3 * 60 + 15) * 60_000,
+    });
+    expect(fromText[1]).toMatchObject({
+      provider: 'agy',
+      window: 'seven_day',
+      utilization: 0.25,
+      resetsAt: NOW + 4 * DAY,
+    });
+
+    const probed = await probeAgyQuotas({
+      now: NOW,
+      runner: async () => ({
+        code: 0,
+        stdout: JSON.stringify({ five_hour: { used_percent: 55 }, seven_day: { used_percent: 20 } }),
+      }),
+    });
+    expect(probed).toHaveLength(2);
+    expect(probed[0]).toMatchObject({ provider: 'agy', window: 'five_hour', utilization: 0.55 });
+
+    const failed = await probeAgyQuotas({
+      now: NOW,
+      runner: async () => ({ code: null, stdout: '', error: 'ENOENT' }),
+    });
+    expect(failed).toEqual([]);
   });
 });
 

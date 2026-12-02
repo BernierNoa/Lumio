@@ -40,6 +40,7 @@ import { SessionManager } from './session-manager';
 import { openStorage } from './storage/db';
 import { Repo } from './storage/repo';
 import { SearchService } from './search';
+import { probeAgyQuotas } from './quotas';
 import { UsageService } from './usage';
 import type { RemoteManager } from './remote/manager';
 import { listDirs } from './fs-list';
@@ -133,7 +134,17 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const storage = openStorage(options.dataDir);
   const repo = new Repo(storage.db);
   repo.resetStaleStatuses();
-  const usage = new UsageService(storage.raw);
+  const isFakeOnly = Boolean(options.adapters?.fake && !options.adapters?.claude);
+  const codexHome = process.env['CODEX_HOME'] || join(options.homeDir ?? homedir(), '.codex');
+  const usage = new UsageService(
+    storage.raw,
+    options.dataDir === ':memory:' || isFakeOnly
+      ? undefined
+      : {
+          codexSessionsDir: join(codexHome, 'sessions'),
+          probeAgy: () => probeAgyQuotas(),
+        },
+  );
   const search = new SearchService(storage.raw);
   const chatsDir =
     options.chatsDir ??
@@ -847,13 +858,21 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           command: m.type,
           data: { servers: mcp.active(m.projectId) },
         };
-      case 'usage.summary':
+      case 'usage.summary': {
+        if (m.probe) await usage.probeLimits();
         return {
           type: 'reply',
           id: m.id,
           command: m.type,
-          data: { summary: usage.summary({ days: m.days, utcOffsetMinutes: m.utcOffsetMinutes }) },
+          data: {
+            summary: usage.summary({
+              days: m.days,
+              utcOffsetMinutes: m.utcOffsetMinutes,
+              ...(m.provider ? { provider: m.provider } : {}),
+            }),
+          },
         };
+      }
       case 'search.query':
         return {
           type: 'reply',

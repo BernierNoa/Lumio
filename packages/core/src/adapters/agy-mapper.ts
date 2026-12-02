@@ -1,5 +1,6 @@
 import type { AgentEventDraft } from '@lumio/protocol';
 import { redactSecrets } from '../mcp/redact';
+import { deriveLimitStatus, parseAgyQuotaWindows } from '../quotas';
 
 type Obj = Record<string, unknown>;
 const obj = (v: unknown): Obj | null => (v && typeof v === 'object' ? (v as Obj) : null);
@@ -30,6 +31,7 @@ export class AgyEventMapper {
   private completedSteps = new Set<number>();
   private startedTools = new Set<number>();
   private turnCounter = 0;
+  private currentModel: string | undefined;
 
   constructor(private readonly secrets: readonly string[] = []) {}
 
@@ -41,10 +43,32 @@ export class AgyEventMapper {
     return redactSecrets(text, this.secrets);
   }
 
+  private mapQuota(raw: unknown): AgentEventDraft[] {
+    const windows = parseAgyQuotaWindows(raw);
+    if (windows.length === 0) return [];
+    const worst = windows.reduce<number | undefined>(
+      (acc, w) => (w.utilization === undefined ? acc : Math.max(acc ?? 0, w.utilization)),
+      undefined,
+    );
+    const rejected = windows.some((w) => w.status === 'rejected');
+    return [{ type: 'rate.limit', status: deriveLimitStatus(worst, rejected), windows }];
+  }
+
   map(raw: unknown): AgentEventDraft[] {
     const m = obj(raw);
     if (!m) return [];
     const ev = str(m['event']);
+
+    if (ev === 'init') {
+      const initObj = obj(m['init']);
+      const model = str(initObj?.['model']) || str(m['model']);
+      if (model) this.currentModel = model.slice(0, 120);
+      return [];
+    }
+
+    if (ev === 'rate_limit' || ev === 'quota' || ev === 'usage_limit') {
+      return this.mapQuota(m['quota'] ?? m['rate_limit'] ?? m['rate_limits'] ?? m);
+    }
 
     if (ev === 'step_update') {
       const su = obj(m['step_update']);
@@ -112,7 +136,9 @@ export class AgyEventMapper {
           }
         : undefined;
 
-      const out: AgentEventDraft[] = [];
+      const out: AgentEventDraft[] = this.mapQuota(
+        res['quota'] ?? res['rate_limits'] ?? res['rate_limit'],
+      );
       let reason: 'completed' | 'interrupted' | 'error' = 'completed';
       if (this.interrupted) {
         reason = 'interrupted';
@@ -121,10 +147,12 @@ export class AgyEventMapper {
         const errMsg = this.clean(str(res['error']) || 'Erreur Antigravity CLI');
         out.push({ type: 'error', code: 'agy_error', message: errMsg });
       }
+      const model = (str(res['model']) || this.currentModel)?.slice(0, 120);
       out.push({
         type: 'turn.completed',
         reason,
         durationMs,
+        ...(model ? { model } : {}),
         ...(usage ? { usage } : {}),
       });
 

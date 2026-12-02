@@ -1,24 +1,44 @@
 import {
   AgentEventSchema,
   type Provider,
+  type ProviderRollingUsage,
   type SessionKind,
+  type UsageByModel,
   type UsageLimit,
   type UsageSummary,
   type UsageTotals,
 } from '@lumio/protocol';
 import type Database from 'better-sqlite3';
+import { readCodexRolloutLimits } from './quotas';
 
 const DAY_MS = 86_400_000;
+const FIVE_HOUR_MS = 5 * 3_600_000;
+const SEVEN_DAY_MS = 7 * DAY_MS;
+const ALL_PROVIDERS: readonly Provider[] = ['claude', 'codex', 'agy'];
+
+export interface UsageServiceOptions {
+  /** Dossier `~/.codex/sessions` (lecture seule des snapshots locaux Codex). Absent en tests isolés. */
+  codexSessionsDir?: string;
+  /** Sonde manuelle des quotas Antigravity (`agy -p "/usage"`), déclenchée uniquement sur action explicite. */
+  probeAgy?: () => Promise<UsageLimit[]>;
+}
 
 interface TurnRow {
   created_at: number;
   payload: string;
   session_id: string;
   provider: Provider;
+  session_model: string | null;
   kind: SessionKind;
   title: string;
   project_id: string | null;
   project_name: string | null;
+}
+
+interface RollingRow {
+  created_at: number;
+  payload: string;
+  provider: Provider;
 }
 
 const empty = (): UsageTotals => ({
@@ -68,19 +88,28 @@ function localMidnight(ts: number, utcOffsetMinutes: number): number {
 }
 
 /**
- * Consommation agrégée depuis le journal (`turn.completed`) et dernières limites annoncées (`rate.limit`).
- * Lecture seule ; les sessions supprimées emportent leur historique (docs/known-limits.md).
+ * Consommation agrégée depuis le journal (`turn.completed`) et dernières limites annoncées (`rate.limit`,
+ * rollouts locaux Codex, sondes manuelles CLI). Lecture seule sur la base ; les sessions supprimées
+ * emportent leur historique (docs/known-limits.md).
  */
 export class UsageService {
-  constructor(private readonly raw: Database.Database) {}
+  private readonly probedLimits = new Map<string, UsageLimit>();
 
-  summary(opts: { days: number; utcOffsetMinutes: number }, now = Date.now()): UsageSummary {
-    const { days, utcOffsetMinutes: off } = opts;
+  constructor(
+    private readonly raw: Database.Database,
+    private readonly options: UsageServiceOptions = {},
+  ) {}
+
+  summary(
+    opts: { days: number; utcOffsetMinutes: number; provider?: Provider | undefined },
+    now = Date.now(),
+  ): UsageSummary {
+    const { days, utcOffsetMinutes: off, provider: filterProvider } = opts;
     const since = localMidnight(now, off) - (days - 1) * DAY_MS;
     const rows = this.raw
       .prepare(
-        `SELECT e.created_at, e.payload, s.id AS session_id, s.provider, s.kind, s.title,
-                s.project_id, p.name AS project_name
+        `SELECT e.created_at, e.payload, s.id AS session_id, s.provider, s.model AS session_model,
+                s.kind, s.title, s.project_id, p.name AS project_name
            FROM events e
            JOIN sessions s ON s.id = e.session_id
            LEFT JOIN projects p ON p.id = s.project_id
@@ -92,6 +121,7 @@ export class UsageService {
     const byDay = new Map<string, UsageTotals>();
     for (let i = 0; i < days; i++) byDay.set(dayKey(since + i * DAY_MS + DAY_MS / 2, off), empty());
     const byProvider = new Map<Provider, UsageTotals>();
+    const byModel = new Map<string, UsageByModel>();
     const byProject = new Map<string, UsageTotals & { projectId: string | null; name: string }>();
     const bySession = new Map<
       string,
@@ -100,32 +130,51 @@ export class UsageService {
         title: string;
         kind: SessionKind;
         provider: Provider;
+        model: string | null;
         projectId: string | null;
       }
     >();
 
     for (const r of rows) {
       const p = parseObject(r.payload);
-      add(totals, p);
-      const day = byDay.get(dayKey(r.created_at, off));
-      if (day) add(day, p);
+      // Ventilation par fournisseur toujours complète sur la période pour permettre de basculer de CLI.
       const prov = byProvider.get(r.provider) ?? empty();
       add(prov, p);
       byProvider.set(r.provider, prov);
+
+      if (filterProvider && r.provider !== filterProvider) continue;
+
+      add(totals, p);
+      const day = byDay.get(dayKey(r.created_at, off));
+      if (day) add(day, p);
+
+      const rawModel = p['model'];
+      const model =
+        typeof rawModel === 'string' && rawModel.trim().length > 0
+          ? rawModel.trim()
+          : r.session_model;
+      const modelKey = `${r.provider}\0${model ?? ''}`;
+      const mod = byModel.get(modelKey) ?? { ...empty(), provider: r.provider, model };
+      add(mod, p);
+      byModel.set(modelKey, mod);
+
       // Projet retiré (`project_id` mis à null) ou conversation du Chat : regroupés sous « Chat ».
       const projectId = r.project_name === null ? null : r.project_id;
       const key = projectId ?? '';
       const proj = byProject.get(key) ?? { ...empty(), projectId, name: r.project_name ?? 'Chat' };
       add(proj, p);
       byProject.set(key, proj);
+
       const sess = bySession.get(r.session_id) ?? {
         ...empty(),
         sessionId: r.session_id,
         title: r.title,
         kind: r.kind,
         provider: r.provider,
+        model,
         projectId,
       };
+      if (model) sess.model = model;
       add(sess, p);
       bySession.set(r.session_id, sess);
     }
@@ -135,23 +184,72 @@ export class UsageService {
     return {
       since,
       days,
+      provider: filterProvider ?? null,
       totals,
       byDay: [...byDay].map(([day, t]) => ({ day, ...t })),
       byProvider: ranked([...byProvider].map(([provider, t]) => ({ provider, ...t }))),
+      byModel: ranked(byModel.values()),
       byProject: ranked(byProject.values()),
       topSessions: ranked(bySession.values()).slice(0, 10),
+      rollingByProvider: this.rollingByProvider(now),
       limits: this.limits(now),
     };
   }
 
-  /** Dernière valeur connue de chaque fenêtre de limite (toutes sessions confondues). */
+  /** Tokens consommés localement sur les 5 dernières heures et les 7 derniers jours pour chaque CLI. */
+  rollingByProvider(now = Date.now()): ProviderRollingUsage[] {
+    const since7d = Math.max(0, now - SEVEN_DAY_MS);
+    const since5h = Math.max(0, now - FIVE_HOUR_MS);
+    const rows = this.raw
+      .prepare(
+        `SELECT e.created_at, e.payload, s.provider
+           FROM events e
+           JOIN sessions s ON s.id = e.session_id
+          WHERE e.type = 'turn.completed' AND e.created_at >= ?`,
+      )
+      .all(since7d) as RollingRow[];
+
+    const map = new Map<Provider, ProviderRollingUsage>(
+      ALL_PROVIDERS.map((provider) => [
+        provider,
+        { provider, fiveHour: empty(), sevenDay: empty() },
+      ]),
+    );
+
+    for (const r of rows) {
+      if (r.created_at > now) continue;
+      const entry = map.get(r.provider);
+      if (!entry) continue;
+      const p = parseObject(r.payload);
+      add(entry.sevenDay, p);
+      if (r.created_at >= since5h) add(entry.fiveHour, p);
+    }
+
+    return ALL_PROVIDERS.map((p) => map.get(p)!);
+  }
+
+  /**
+   * Interroge manuellement les sources externes (ex. `agy -p "/usage"`). Jamais appelé en arrière-plan :
+   * uniquement sur clic explicite de l'utilisateur dans l'onglet Quotas.
+   */
+  async probeLimits(now = Date.now()): Promise<UsageLimit[]> {
+    if (this.options.probeAgy) {
+      const agy = await this.options.probeAgy().catch(() => [] as UsageLimit[]);
+      for (const lim of agy) {
+        this.probedLimits.set(`${lim.provider}:${lim.window}`, lim);
+      }
+    }
+    return this.limits(now);
+  }
+
+  /** Dernière valeur connue de chaque fenêtre de limite (journal SQLite + rollouts Codex + sondes manuelles). */
   limits(now = Date.now()): UsageLimit[] {
     const rows = this.raw
       .prepare(
         `SELECT e.created_at, e.payload, e.session_id, e.seq, s.provider
            FROM events e JOIN sessions s ON s.id = e.session_id
           WHERE e.type = 'rate.limit'
-          ORDER BY e.created_at DESC, e.id DESC LIMIT 50`,
+          ORDER BY e.created_at DESC, e.id DESC LIMIT 200`,
       )
       .all() as Array<{
       created_at: number;
@@ -181,6 +279,27 @@ export class UsageService {
         });
       }
     }
+
+    const merge = (list: readonly UsageLimit[]) => {
+      for (const lim of list) {
+        const key = `${lim.provider}:${lim.window}`;
+        const prev = seen.get(key);
+        if (!prev || lim.updatedAt > prev.updatedAt) {
+          seen.set(key, {
+            ...lim,
+            expired: lim.resetsAt !== undefined && lim.resetsAt <= now,
+          });
+        }
+      }
+    };
+
+    if (this.options.codexSessionsDir) {
+      merge(readCodexRolloutLimits(this.options.codexSessionsDir, now));
+    }
+    if (this.probedLimits.size > 0) {
+      merge([...this.probedLimits.values()]);
+    }
+
     return [...seen.values()];
   }
 }

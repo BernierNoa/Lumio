@@ -1,11 +1,13 @@
-import type { SearchHit, UsageSummary } from '@lumio/protocol';
+import type { Provider, SearchHit, UsageSummary } from '@lumio/protocol';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { CoreError, type CoreClient } from '../core/client';
 
 export interface UsageUiState {
   days: number;
+  provider: Provider | null;
   summary: UsageSummary | null;
   loading: boolean;
+  probing: boolean;
   error: string | null;
 }
 
@@ -13,26 +15,41 @@ export interface UsageUiState {
 export class UsageController {
   readonly store: StoreApi<UsageUiState> = createStore<UsageUiState>(() => ({
     days: 7,
+    provider: null,
     summary: null,
     loading: false,
+    probing: false,
     error: null,
   }));
 
   constructor(private readonly client: CoreClient) {}
 
-  async refresh(days = this.store.getState().days): Promise<void> {
-    this.store.setState({ days, loading: true });
+  async refresh(
+    days = this.store.getState().days,
+    provider: Provider | null = this.store.getState().provider,
+    opts?: { probe?: boolean },
+  ): Promise<void> {
+    const probing = opts?.probe === true;
+    this.store.setState({ days, provider, loading: true, ...(probing ? { probing: true } : {}) });
     try {
       const r = await this.client.request({
         type: 'usage.summary',
         days,
         utcOffsetMinutes: new Date().getTimezoneOffset(),
+        ...(provider ? { provider } : {}),
+        ...(probing ? { probe: true } : {}),
       });
       if (r.command === 'usage.summary')
-        this.store.setState({ summary: r.data.summary, loading: false, error: null });
+        this.store.setState({
+          summary: r.data.summary,
+          loading: false,
+          probing: false,
+          error: null,
+        });
     } catch (e) {
       this.store.setState({
         loading: false,
+        probing: false,
         error:
           e instanceof CoreError && e.code === 'unavailable'
             ? null

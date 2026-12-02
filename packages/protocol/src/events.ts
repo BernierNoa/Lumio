@@ -56,6 +56,8 @@ export const eventPayloads = {
     usage: Usage.optional(),
     durationMs: z.number().int().nonnegative(),
     costUsd: z.number().nonnegative().optional(),
+    /** Modèle effectif utilisé pour ce tour (permet la ventilation par modèle même en cas de changement en cours de session). */
+    model: z.string().min(1).max(120).optional(),
     /** Taille du contexte au dernier appel du modèle de ce tour (entrée + cache), en tokens. */
     contextTokens: z.number().int().nonnegative().optional(),
     /** Fenêtre de contexte du modèle (tokens), si connue. */

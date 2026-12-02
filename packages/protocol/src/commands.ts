@@ -299,6 +299,10 @@ export const clientCommands = [
   cmd('usage.summary', {
     days: z.number().int().min(1).max(365).default(30),
     utcOffsetMinutes: z.number().int().min(-1000).max(1000).default(0),
+    /** Filtre optionnel sur un seul CLI (`undefined` = tous les CLI). */
+    provider: Provider.optional(),
+    /** Sonde manuelle des CLI (ex. `agy -p "/usage"`) : uniquement sur action explicite de l'utilisateur. */
+    probe: z.boolean().optional(),
   }),
   /** Recherche plein texte dans les titres et les messages de toutes les sessions. */
   cmd('search.query', {

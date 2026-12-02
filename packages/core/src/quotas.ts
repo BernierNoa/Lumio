@@ -1,0 +1,443 @@
+import type { RateLimitStatus, RateLimitWindow, UsageLimit } from '@lumio/protocol';
+import { execFile } from 'node:child_process';
+import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Runner } from './claude-check';
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+const num = (v: unknown): number | undefined =>
+  typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+
+const MAX_ROLLOUT_FILES = 15;
+const MAX_TAIL_BYTES = 256 * 1024;
+
+function clampUtilization(v: number): number {
+  return Math.min(10, Math.max(0, v));
+}
+
+function parseTimestampMs(v: unknown): number | undefined {
+  const n = num(v);
+  if (n !== undefined && n >= 0) {
+    return Math.round(n < 1e12 ? n * 1000 : n);
+  }
+  const s = str(v);
+  if (s) {
+    const ms = Date.parse(s);
+    if (Number.isFinite(ms) && ms >= 0) return Math.round(ms);
+  }
+  return undefined;
+}
+
+export function deriveLimitStatus(utilization: number | undefined, reached = false): RateLimitStatus {
+  if (reached || (utilization !== undefined && utilization >= 1)) return 'rejected';
+  if (utilization !== undefined && utilization >= 0.8) return 'allowed_warning';
+  return 'allowed';
+}
+
+function codexWindowId(slot: 'primary' | 'secondary', windowMinutes: number | undefined): string {
+  if (windowMinutes !== undefined && windowMinutes > 0) {
+    if (windowMinutes >= 240 && windowMinutes <= 360) return 'five_hour';
+    if (windowMinutes >= 1440 * 5 && windowMinutes <= 1440 * 10) return 'seven_day';
+    return `window_${Math.round(windowMinutes)}m`;
+  }
+  return slot === 'primary' ? 'five_hour' : 'seven_day';
+}
+
+function parseCodexBucket(
+  slot: 'primary' | 'secondary',
+  raw: unknown,
+  reached: boolean,
+): RateLimitWindow | null {
+  if (!isObj(raw)) return null;
+  const usedPct = num(raw['used_percent']) ?? num(raw['usedPercent']);
+  const directUtil = num(raw['utilization']);
+  const utilization =
+    usedPct !== undefined
+      ? clampUtilization(usedPct / 100)
+      : directUtil !== undefined
+        ? clampUtilization(directUtil)
+        : undefined;
+  const windowMinutes = num(raw['window_minutes']) ?? num(raw['windowMinutes']);
+  const resetsAt = parseTimestampMs(raw['resets_at'] ?? raw['resetsAt']);
+  if (utilization === undefined && resetsAt === undefined) return null;
+  return {
+    window: codexWindowId(slot, windowMinutes),
+    ...(utilization === undefined ? {} : { utilization }),
+    ...(resetsAt === undefined ? {} : { resetsAt }),
+    status: deriveLimitStatus(utilization, reached),
+  };
+}
+
+/**
+ * Parse un bloc `rate_limits` produit par Codex CLI (flux JSONL ou fichiers `~/.codex/sessions/`).
+ * Convertit `primary` (300 min) → `five_hour` et `secondary` (10 080 min) → `seven_day`.
+ */
+export function parseCodexRateLimits(raw: unknown): RateLimitWindow[] {
+  if (!isObj(raw)) return [];
+  const reached =
+    typeof raw['rate_limit_reached_type'] === 'string' && raw['rate_limit_reached_type'].length > 0;
+  const out: RateLimitWindow[] = [];
+  const p = parseCodexBucket('primary', raw['primary'], reached);
+  if (p) out.push(p);
+  const s = parseCodexBucket('secondary', raw['secondary'], reached);
+  if (s) out.push(s);
+  return out;
+}
+
+function collectJsonlFiles(
+  dir: string,
+  depth: number,
+  out: Array<{ path: string; mtimeMs: number }>,
+): void {
+  if (depth > 4) return;
+  const entries = (() => {
+    try {
+      return readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return null;
+    }
+  })();
+  if (!entries) return;
+  for (const entry of entries) {
+    if (entry.isSymbolicLink()) continue;
+    const full = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      collectJsonlFiles(full, depth + 1, out);
+    } else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
+      try {
+        const st = statSync(full);
+        out.push({ path: full, mtimeMs: st.mtimeMs });
+      } catch {
+        /* fichier disparu en cours de parcours */
+      }
+    }
+  }
+}
+
+function readTail(filePath: string, maxBytes: number): string {
+  const fd = openSync(filePath, 'r');
+  try {
+    const st = statSync(filePath);
+    const size = st.size;
+    if (size === 0) return '';
+    const start = Math.max(0, size - maxBytes);
+    const length = size - start;
+    const buf = Buffer.allocUnsafe(length);
+    const read = readSync(fd, buf, 0, length, start);
+    const text = buf.toString('utf8', 0, read);
+    // Si on a coupé au milieu d'une ligne, on jette la première ligne incomplète.
+    if (start > 0) {
+      const nl = text.indexOf('\n');
+      return nl >= 0 ? text.slice(nl + 1) : '';
+    }
+    return text;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function extractCodexLimitsFromEntry(entry: Obj): {
+  windows: RateLimitWindow[];
+  timestamp?: number;
+} | null {
+  const payload = isObj(entry['payload']) ? entry['payload'] : undefined;
+  const candidate =
+    (payload && (payload['rate_limits'] ?? payload['rateLimits'])) ??
+    entry['rate_limits'] ??
+    entry['rateLimits'];
+  const windows = parseCodexRateLimits(candidate);
+  if (windows.length === 0) return null;
+  const ts = parseTimestampMs(entry['timestamp'] ?? payload?.['timestamp']);
+  return { windows, ...(ts === undefined ? {} : { timestamp: ts }) };
+}
+
+/**
+ * Lit les fichiers de session locaux de Codex CLI (`~/.codex/sessions/…/*.jsonl`) pour récupérer
+ * le dernier snapshot des limites 5 h et hebdomadaire. Lecture seule, bornée ; ne touche jamais `auth.json`.
+ */
+export function readCodexRolloutLimits(sessionsDir: string, now = Date.now()): UsageLimit[] {
+  if (!existsSync(sessionsDir)) return [];
+  const files: Array<{ path: string; mtimeMs: number }> = [];
+  collectJsonlFiles(sessionsDir, 0, files);
+  if (files.length === 0) return [];
+  files.sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+  let bestTs = -1;
+  let bestWindows: RateLimitWindow[] = [];
+
+  for (const f of files.slice(0, MAX_ROLLOUT_FILES)) {
+    let text: string;
+    try {
+      text = readTail(f.path, MAX_TAIL_BYTES);
+    } catch {
+      continue;
+    }
+    const lines = text.split('\n');
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const line = lines[i]?.trim();
+      if (!line || (!line.includes('rate_limits') && !line.includes('rateLimits'))) continue;
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(line);
+      } catch {
+        continue;
+      }
+      if (!isObj(parsed)) continue;
+      const found = extractCodexLimitsFromEntry(parsed);
+      if (!found) continue;
+      const ts = found.timestamp ?? Math.round(f.mtimeMs);
+      if (ts > bestTs) {
+        bestTs = ts;
+        bestWindows = found.windows;
+      }
+      break;
+    }
+    if (bestWindows.length > 0 && bestTs >= f.mtimeMs) break;
+  }
+
+  if (bestWindows.length === 0) return [];
+  const updatedAt = bestTs > 0 ? bestTs : now;
+  return bestWindows.map((w) => ({
+    ...w,
+    provider: 'codex',
+    updatedAt,
+    expired: w.resetsAt !== undefined && w.resetsAt <= now,
+    source: 'codex_rollout',
+  }));
+}
+
+// ───────────────────────── Antigravity (agy) quotas ─────────────────────────
+
+function normalizeAgyWindowId(rawKey: string): string {
+  const k = rawKey.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  if (
+    k === 'five_hour' ||
+    k === 'fivehour' ||
+    k === '5h' ||
+    k === '5_hour' ||
+    k === '5_hours' ||
+    k === 'primary' ||
+    k === 'short_term'
+  ) {
+    return 'five_hour';
+  }
+  if (
+    k === 'seven_day' ||
+    k === 'sevenday' ||
+    k === '7d' ||
+    k === '7_day' ||
+    k === '7_days' ||
+    k === 'weekly' ||
+    k === 'week' ||
+    k === 'secondary'
+  ) {
+    return 'seven_day';
+  }
+  return k.slice(0, 64) || 'five_hour';
+}
+
+function extractUtilization(w: Obj): number | undefined {
+  const direct = num(w['utilization']) ?? num(w['usedFraction']) ?? num(w['used_fraction']);
+  if (direct !== undefined) return clampUtilization(direct);
+  const usedPct = num(w['used_percent']) ?? num(w['usedPercent']) ?? num(w['percent_used']);
+  if (usedPct !== undefined) return clampUtilization(usedPct / 100);
+  const remFrac = num(w['remainingFraction']) ?? num(w['remaining_fraction']);
+  if (remFrac !== undefined) return clampUtilization(1 - remFrac);
+  const remPct = num(w['remaining_percent']) ?? num(w['remainingPercent']);
+  if (remPct !== undefined) return clampUtilization(1 - remPct / 100);
+  return undefined;
+}
+
+function parseAgyWindowObj(windowKey: string, w: Obj): RateLimitWindow | null {
+  const utilization = extractUtilization(w);
+  const resetsAt = parseTimestampMs(
+    w['resetsAt'] ?? w['resets_at'] ?? w['resetTime'] ?? w['reset_time'] ?? w['resetAt'],
+  );
+  if (utilization === undefined && resetsAt === undefined) return null;
+  const rawStatus = str(w['status']);
+  const status: RateLimitStatus =
+    rawStatus === 'allowed' || rawStatus === 'allowed_warning' || rawStatus === 'rejected'
+      ? rawStatus
+      : deriveLimitStatus(utilization);
+  return {
+    window: normalizeAgyWindowId(windowKey),
+    ...(utilization === undefined ? {} : { utilization }),
+    ...(resetsAt === undefined ? {} : { resetsAt }),
+    status,
+  };
+}
+
+/**
+ * Extrait les fenêtres de quota Antigravity (`agy`) depuis un objet JSON (événement stream-json ou
+ * sortie structurée de `agy -p "/usage" --output-format json`).
+ */
+export function parseAgyQuotaWindows(raw: unknown): RateLimitWindow[] {
+  if (!isObj(raw)) return [];
+  const byWindow = new Map<string, RateLimitWindow>();
+  const put = (w: RateLimitWindow | null) => {
+    if (w && !byWindow.has(w.window)) byWindow.set(w.window, w);
+  };
+
+  // Format tableau : `windows: [{ window, utilization, resetsAt }]` ou `buckets: [...]`
+  const list = Array.isArray(raw['windows'])
+    ? raw['windows']
+    : Array.isArray(raw['buckets'])
+      ? raw['buckets']
+      : Array.isArray(raw['quotas'])
+        ? raw['quotas']
+        : null;
+  if (list) {
+    for (const item of list) {
+      if (!isObj(item)) continue;
+      const key =
+        str(item['window']) ??
+        str(item['id']) ??
+        str(item['name']) ??
+        str(item['period']) ??
+        str(item['model']);
+      if (key) put(parseAgyWindowObj(key, item));
+    }
+  }
+
+  // Format dictionnaire : `{ five_hour: {...}, seven_day: {...} }` ou `unifiedWindows` / `rate_limits` / `quota`
+  const dict =
+    (isObj(raw['unifiedWindows']) ? raw['unifiedWindows'] : undefined) ??
+    (isObj(raw['rate_limits']) ? raw['rate_limits'] : undefined) ??
+    (isObj(raw['rateLimits']) ? raw['rateLimits'] : undefined) ??
+    (isObj(raw['quota']) ? raw['quota'] : undefined) ??
+    (isObj(raw['quotas']) ? raw['quotas'] : undefined) ??
+    raw;
+
+  for (const [k, v] of Object.entries(dict)) {
+    if (!isObj(v)) continue;
+    if (
+      /five|5h|5_h|seven|7d|7_d|week|primary|secondary/i.test(k) ||
+      v['utilization'] !== undefined ||
+      v['used_percent'] !== undefined ||
+      v['usedPercent'] !== undefined ||
+      v['remainingFraction'] !== undefined ||
+      v['remaining_fraction'] !== undefined
+    ) {
+      put(parseAgyWindowObj(k, v));
+    }
+  }
+
+  return [...byWindow.values()];
+}
+
+function parseRelativeResetMs(line: string, now: number): number | undefined {
+  const iso = /\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})/.exec(line);
+  if (iso?.[0]) {
+    const ms = Date.parse(iso[0]);
+    if (Number.isFinite(ms)) return Math.round(ms);
+  }
+  const rel = /(?:in|dans)\s+(?:(\d+)\s*(?:d|j)\s*)?(?:(\d+)\s*h\s*)?(?:(\d+)\s*(?:m|min))?/i.exec(
+    line,
+  );
+  if (!rel) return undefined;
+  const days = Number(rel[1] ?? 0);
+  const hours = Number(rel[2] ?? 0);
+  const mins = Number(rel[3] ?? 0);
+  const totalMs = ((days * 24 + hours) * 60 + mins) * 60_000;
+  return totalMs > 0 ? now + totalMs : undefined;
+}
+
+function parseAgyQuotaText(text: string, now: number): RateLimitWindow[] {
+  const out = new Map<string, RateLimitWindow>();
+  for (const rawLine of text.split('\n')) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    let windowId: string | null = null;
+    if (/\b(?:5\s*-?\s*h(?:our|eure)?s?|five[_ ]hour)\b/i.test(line)) windowId = 'five_hour';
+    else if (/\b(?:7\s*-?\s*(?:d|day|jour)s?|weekly|seven[_ ]day|semaine|hebdo\w*)\b/i.test(line))
+      windowId = 'seven_day';
+    if (!windowId || out.has(windowId)) continue;
+
+    const pctMatch = /(\d+(?:[.,]\d+)?)\s*%/.exec(line);
+    if (!pctMatch?.[1]) continue;
+    const pct = Number(pctMatch[1].replace(',', '.'));
+    if (!Number.isFinite(pct) || pct < 0 || pct > 1000) continue;
+    const isRemaining = /\b(?:remaining|left|restant|disponible)\b/i.test(line);
+    const utilization = clampUtilization(isRemaining ? (100 - pct) / 100 : pct / 100);
+    const resetsAt = parseRelativeResetMs(line, now);
+    out.set(windowId, {
+      window: windowId,
+      utilization,
+      ...(resetsAt === undefined ? {} : { resetsAt }),
+      status: deriveLimitStatus(utilization),
+    });
+  }
+  return [...out.values()];
+}
+
+/**
+ * Parse la sortie complète (JSON ou texte) de `agy -p "/usage" --output-format json`.
+ */
+export function parseAgyQuotaOutput(stdout: string, now = Date.now()): UsageLimit[] {
+  const trimmed = stdout.trim();
+  if (!trimmed) return [];
+  let windows: RateLimitWindow[] = [];
+
+  try {
+    const parsed: unknown = JSON.parse(trimmed);
+    if (isObj(parsed)) {
+      const target = isObj(parsed['result']) ? parsed['result'] : parsed;
+      windows = parseAgyQuotaWindows(target);
+      if (windows.length === 0) {
+        const respText = str(target['response']) ?? str(parsed['response']);
+        if (respText) windows = parseAgyQuotaText(respText, now);
+      }
+    }
+  } catch {
+    windows = parseAgyQuotaText(trimmed, now);
+  }
+
+  return windows.map((w) => ({
+    ...w,
+    provider: 'agy',
+    updatedAt: now,
+    expired: w.resetsAt !== undefined && w.resetsAt <= now,
+    source: 'cli_probe',
+  }));
+}
+
+const runAgyProbe: Runner = (file, args, timeoutMs) =>
+  new Promise((resolve) => {
+    const env = { ...process.env };
+    delete env['GEMINI_API_KEY'];
+    delete env['GOOGLE_API_KEY'];
+    execFile(
+      file,
+      args,
+      { timeout: timeoutMs, windowsHide: true, maxBuffer: 512 * 1024, env },
+      (err, stdout) => {
+        const code = (err as { code?: unknown } | null)?.code;
+        resolve({
+          stdout: String(stdout),
+          code: err ? (typeof code === 'number' ? code : null) : 0,
+          ...(err ? { error: (err as { code?: string }).code ?? err.message } : {}),
+        });
+      },
+    );
+  });
+
+/**
+ * Interroge Antigravity CLI (`agy -p "/usage" --output-format json`) UNIQUEMENT sur demande manuelle
+ * de l'utilisateur (aucun polling autonome, aucun jeton OAuth lu). Ne lève jamais.
+ */
+export async function probeAgyQuotas(
+  opts: { binary?: string; runner?: Runner; timeoutMs?: number; now?: number } = {},
+): Promise<UsageLimit[]> {
+  const runner = opts.runner ?? runAgyProbe;
+  const binary = opts.binary ?? process.env['LUMIO_AGY_BIN'] ?? 'agy';
+  const timeoutMs = opts.timeoutMs ?? 12_000;
+  try {
+    const res = await runner(binary, ['-p', '/usage', '--output-format', 'json'], timeoutMs);
+    if (res.code !== 0 || !res.stdout.trim()) return [];
+    return parseAgyQuotaOutput(res.stdout, opts.now ?? Date.now());
+  } catch {
+    return [];
+  }
+}

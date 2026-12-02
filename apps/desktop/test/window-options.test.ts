@@ -24,12 +24,12 @@ describe('@lumio/desktop — isolation du renderer (PLAN §2)', () => {
     expect(src).not.toMatch(/require\(|child_process|\bfs\b/);
     expect(src.match(/exposeInMainWorld/g)).toHaveLength(1);
     // Seuls canaux autorisés : amorçage du core, sélecteur de dossier, notifications et MISE EN PAGE de la vue du
-    // navigateur intégré (ses actions passent par le core) — aucun IPC métier.
+    // navigateur intégré (ses actions passent par le core), habillage de la fenêtre selon le thème — aucun IPC métier.
     const channels = [...src.matchAll(/ipcRenderer\.\w+\(\s*'([^']+)'/g)].map((m) => m[1]);
     expect(channels.length).toBeGreaterThan(0);
     for (const c of channels)
       expect(c).toMatch(
-        /^lumio:(core-(connection|status)|pick-folder|app-info|open-data-dir|update-(state|check|install)|notify|notification-click|browser-bounds|browser-open-external)$/,
+        /^lumio:(core-(connection|status)|pick-folder|app-info|open-data-dir|update-(state|check|install)|notify|notification-click|browser-bounds|browser-open-external|window-theme)$/,
       );
   });
 });

@@ -321,6 +321,43 @@ void app.whenReady().then(async () => {
     return (await shell.openPath(app.getPath('userData'))) || null; // chaîne d'erreur vide = succès
   });
 
+  // Habillage de la fenêtre (fond + boutons natifs de la barre de titre Windows/Linux) aligné sur le thème.
+  const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+  const windowThemes = new Map<number, string>();
+  ipcMain.on('lumio:window-theme', (e, payload: unknown) => {
+    if (!trusted(e.senderFrame?.url)) return;
+    const p = payload as {
+      backgroundColor?: unknown;
+      titleBarColor?: unknown;
+      symbolColor?: unknown;
+    } | null;
+    if (
+      typeof p?.backgroundColor !== 'string' ||
+      typeof p?.titleBarColor !== 'string' ||
+      typeof p?.symbolColor !== 'string' ||
+      !HEX_COLOR.test(p.backgroundColor) ||
+      !HEX_COLOR.test(p.titleBarColor) ||
+      !HEX_COLOR.test(p.symbolColor)
+    )
+      return;
+    const w = BrowserWindow.fromWebContents(e.sender);
+    if (!w || w.isDestroyed()) return;
+    // Mêmes couleurs : rien à faire (réappliquer fait perdre le focus clavier à la page sous Linux).
+    const sig = `${p.backgroundColor}|${p.titleBarColor}|${p.symbolColor}`;
+    if (windowThemes.get(w.id) === sig) return;
+    windowThemes.set(w.id, sig);
+    w.setBackgroundColor(p.backgroundColor);
+    try {
+      w.setTitleBarOverlay?.({
+        color: p.titleBarColor,
+        symbolColor: p.symbolColor,
+        height: 40,
+      });
+    } catch {
+      /* titleBarOverlay non pris en charge sur cette plateforme (ex. macOS) */
+    }
+  });
+
   // Notification système discrète quand une session non affichée attend ta réponse.
   ipcMain.on('lumio:notify', (e, payload: unknown) => {
     if (!trusted(e.senderFrame?.url) || !Notification.isSupported()) return;

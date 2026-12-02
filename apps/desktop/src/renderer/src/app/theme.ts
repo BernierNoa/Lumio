@@ -1,0 +1,101 @@
+import {
+  THEMES,
+  isThemeId,
+  resolveThemeId,
+  type ConcreteThemeId,
+  type ThemeDefinition,
+  type ThemeId,
+} from '@lumio/ui';
+import { useSyncExternalStore } from 'react';
+import { xtermHost } from '../code/terminal-registry';
+
+const STORAGE_KEY = 'lumio:theme';
+
+let selectedTheme: ThemeId = 'neon';
+let resolvedTheme: ConcreteThemeId = 'neon';
+const listeners = new Set<() => void>();
+let mediaBound = false;
+let windowSynced = false;
+
+export function systemPrefersDark(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+export function readCachedTheme(): ThemeId {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    return isThemeId(raw) ? raw : 'neon';
+  } catch {
+    return 'neon';
+  }
+}
+
+export function writeCachedTheme(theme: ThemeId): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, theme);
+  } catch {
+    /* stockage local indisponible */
+  }
+}
+
+function notify(): void {
+  for (const l of listeners) l();
+}
+
+function applyResolved(id: ConcreteThemeId): void {
+  const def = THEMES[id];
+  const changed = resolvedTheme !== id;
+  resolvedTheme = id;
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset['theme'] = id;
+  }
+  xtermHost.refreshTheme();
+  if (typeof window !== 'undefined' && (changed || !windowSynced)) {
+    windowSynced = true;
+    window.lumio?.setWindowTheme?.({
+      backgroundColor: def.tokens.bg,
+      titleBarColor: def.tokens.panel2,
+      symbolColor: def.tokens.fg2,
+    });
+  }
+  if (changed) notify();
+}
+
+/** Applique immédiatement un thème (`system` suit la préférence clair/sombre de l'OS). */
+export function applyTheme(theme: ThemeId, persistCache = true): ConcreteThemeId {
+  selectedTheme = theme;
+  if (persistCache) writeCachedTheme(theme);
+  const next = resolveThemeId(theme, systemPrefersDark());
+  applyResolved(next);
+  return next;
+}
+
+/** Initialisation synchrone avant le premier rendu React pour éviter tout flash de couleur. */
+export function initTheme(): void {
+  applyTheme(readCachedTheme(), false);
+  if (mediaBound || typeof window === 'undefined' || typeof window.matchMedia !== 'function')
+    return;
+  mediaBound = true;
+  const mq = window.matchMedia('(prefers-color-scheme: dark)');
+  const onChange = () => {
+    if (selectedTheme === 'system') applyResolved(resolveThemeId('system', mq.matches));
+  };
+  mq.addEventListener?.('change', onChange);
+}
+
+export function getResolvedTheme(): ThemeDefinition {
+  return THEMES[resolvedTheme];
+}
+
+export function subscribeTheme(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+/** Hook léger donnant la définition du thème actif (utilisé par Shiki, Design, Apparence). */
+export function useResolvedTheme(): ThemeDefinition {
+  return useSyncExternalStore(subscribeTheme, getResolvedTheme, getResolvedTheme);
+}

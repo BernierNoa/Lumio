@@ -24,6 +24,7 @@ function themeFromTokens(): ITheme {
     selectionBackground: v('--color-line'),
     brightBlack: v('--color-fg-2'),
     red: v('--color-danger'),
+    green: v('--color-ok'),
     yellow: v('--color-warn'),
     blue: v('--color-code'),
     magenta: v('--color-chat'),
@@ -40,6 +41,7 @@ export const xtermHost: TerminalHost & {
   unmount(id: string): void;
   fit(id: string): void;
   focus(id: string): void;
+  refreshTheme(): void;
 } = {
   create(info, handlers) {
     const css = getComputedStyle(document.documentElement);
@@ -134,5 +136,12 @@ export const xtermHost: TerminalHost & {
   },
   focus(id) {
     entries.get(id)?.term.focus();
+  },
+  refreshTheme() {
+    if (entries.size === 0 || typeof document === 'undefined') return;
+    const theme = themeFromTokens();
+    for (const e of entries.values()) {
+      e.term.options.theme = theme;
+    }
   },
 };

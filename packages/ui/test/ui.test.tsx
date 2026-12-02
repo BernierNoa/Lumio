@@ -2,30 +2,65 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { Button, Tabs, Tooltip, contrastRatio, tokens } from '../src/index';
+import {
+  Button,
+  THEME_LIST,
+  Tabs,
+  Tooltip,
+  contrastRatio,
+  getTheme,
+  isThemeId,
+  resolveThemeId,
+  tokens,
+} from '../src/index';
 
 describe('@lumio/ui — contrastes (≥ 4.5:1, PLAN §4)', () => {
-  const pairs: Array<[string, string, string]> = [
-    ['texte / fond', tokens.fg, tokens.bg],
-    ['texte / panneau', tokens.fg, tokens.panel3],
-    ['texte secondaire / fond', tokens.fg2, tokens.bg],
-    ['texte secondaire / panneau', tokens.fg2, tokens.panel3],
-    ['accent chat / fond', tokens.chat, tokens.bg],
-    ['accent code / fond', tokens.code, tokens.bg],
-    ['danger / fond', tokens.danger, tokens.bg],
-    ['avertissement / fond', tokens.warn, tokens.bg],
-    ['danger / panneau', tokens.danger, tokens.panel],
-    ['ok / fond', tokens.ok, tokens.bg],
-    ['ok / panneau', tokens.ok, tokens.panel],
-    ['avertissement / panneau', tokens.warn, tokens.panel],
-    ['texte secondaire / panneau 2', tokens.fg2, tokens.panel2],
-    ['accent chat / panneau', tokens.chat, tokens.panel],
-    ['accent code / panneau', tokens.code, tokens.panel],
-    ['texte bouton / bouton chat', tokens.ink, tokens.chatBtn],
-    ['texte bouton / bouton code', tokens.ink, tokens.codeBtn],
-  ];
-  it.each(pairs)('%s', (_n, a, b) => {
-    expect(contrastRatio(a, b)).toBeGreaterThanOrEqual(4.5);
+  for (const theme of THEME_LIST) {
+    const t = theme.tokens;
+    const pairs: Array<[string, string, string]> = [
+      ['texte / fond', t.fg, t.bg],
+      ['texte / panneau', t.fg, t.panel3],
+      ['texte secondaire / fond', t.fg2, t.bg],
+      ['texte secondaire / panneau', t.fg2, t.panel3],
+      ['accent chat / fond', t.chat, t.bg],
+      ['accent code / fond', t.code, t.bg],
+      ['danger / fond', t.danger, t.bg],
+      ['avertissement / fond', t.warn, t.bg],
+      ['danger / panneau', t.danger, t.panel],
+      ['ok / fond', t.ok, t.bg],
+      ['ok / panneau', t.ok, t.panel],
+      ['avertissement / panneau', t.warn, t.panel],
+      ['texte secondaire / panneau 2', t.fg2, t.panel2],
+      ['accent chat / panneau', t.chat, t.panel],
+      ['accent code / panneau', t.code, t.panel],
+      ['texte bouton / bouton chat', t.ink, t.chatBtn],
+      ['texte bouton / bouton code', t.ink, t.codeBtn],
+    ];
+    describe(`thème « ${theme.name} » (${theme.id})`, () => {
+      it.each(pairs)('%s', (_n, a, b) => {
+        expect(contrastRatio(a, b)).toBeGreaterThanOrEqual(4.5);
+      });
+    });
+  }
+
+  it('tokens par défaut = thème Néon et tous les tokens sont des hex valides', () => {
+    expect(tokens.bg).toBe('#09090E');
+    for (const theme of THEME_LIST) {
+      for (const hex of Object.values(theme.tokens)) {
+        expect(hex).toMatch(/^#[0-9A-Fa-f]{6}$/);
+      }
+    }
+  });
+
+  it('résolution du thème (dont system clair/sombre) et validation', () => {
+    expect(resolveThemeId('system', true)).toBe('neon');
+    expect(resolveThemeId('system', false)).toBe('daylight');
+    expect(resolveThemeId('obsidian', false)).toBe('obsidian');
+    expect(getTheme('paper').scheme).toBe('light');
+    expect(isThemeId('mocha')).toBe(true);
+    expect(isThemeId('system')).toBe(true);
+    expect(isThemeId('inconnu')).toBe(false);
+    expect(isThemeId(42)).toBe(false);
   });
 });
 

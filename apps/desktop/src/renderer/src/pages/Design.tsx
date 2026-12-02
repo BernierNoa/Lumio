@@ -5,26 +5,14 @@ import {
   Kbd,
   Logo,
   SidebarItem,
+  THEME_LIST,
   Tabs,
   Tooltip,
   contrastRatio,
-  tokens,
+  type ConcreteThemeId,
 } from '@lumio/ui';
 import { useState } from 'react';
-
-const SWATCHES: Array<[string, string, string]> = [
-  ['bg', 'bg-bg', tokens.bg],
-  ['panel', 'bg-panel', tokens.panel],
-  ['panel-2', 'bg-panel-2', tokens.panel2],
-  ['panel-3', 'bg-panel-3', tokens.panel3],
-  ['line', 'bg-line', tokens.line],
-  ['fg', 'bg-fg', tokens.fg],
-  ['fg-2', 'bg-fg-2', tokens.fg2],
-  ['chat', 'bg-chat', tokens.chat],
-  ['chat-btn', 'bg-chat-btn', tokens.chatBtn],
-  ['code', 'bg-code', tokens.code],
-  ['code-btn', 'bg-code-btn', tokens.codeBtn],
-];
+import { applyTheme, useResolvedTheme } from '../app/theme';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -40,17 +28,47 @@ function Section({ title, children }: { title: string; children: React.ReactNode
 export default function Design() {
   const [tab, setTab] = useState('chat');
   const [accent, setAccent] = useState<'chat' | 'code'>('chat');
+  const activeTheme = useResolvedTheme();
+  const t = activeTheme.tokens;
+  const swatches: Array<[string, string, string]> = [
+    ['bg', 'bg-bg', t.bg],
+    ['panel', 'bg-panel', t.panel],
+    ['panel-2', 'bg-panel-2', t.panel2],
+    ['panel-3', 'bg-panel-3', t.panel3],
+    ['line', 'bg-line', t.line],
+    ['fg', 'bg-fg', t.fg],
+    ['fg-2', 'bg-fg-2', t.fg2],
+    ['chat', 'bg-chat', t.chat],
+    ['chat-btn', 'bg-chat-btn', t.chatBtn],
+    ['code', 'bg-code', t.code],
+    ['code-btn', 'bg-code-btn', t.codeBtn],
+  ];
   return (
     <main className="min-w-0 flex-1 overflow-y-auto bg-bg p-8" aria-label="Design system">
       <div className="mx-auto max-w-4xl">
         <h1 className="mb-1 text-2xl font-semibold">Design system</h1>
-        <p className="mb-8 text-sm text-fg-2">
-          Page de développement : tokens et composants de @lumio/ui.
+        <p className="mb-6 text-sm text-fg-2">
+          Page de développement : thèmes, tokens et composants de @lumio/ui.
         </p>
+
+        <Section title="Thème actif">
+          <div className="flex flex-wrap items-center gap-3">
+            <Tabs
+              label="Thème"
+              value={activeTheme.id}
+              onChange={(v) => applyTheme(v as ConcreteThemeId, false)}
+              items={THEME_LIST.map((item) => ({ id: item.id, label: item.name }))}
+            />
+            <span className="text-xs text-fg-2">
+              {activeTheme.scheme === 'dark' ? 'Sombre' : 'Clair'} · {activeTheme.style} · Shiki{' '}
+              <span className="font-mono">{activeTheme.shiki}</span>
+            </span>
+          </div>
+        </Section>
 
         <Section title="Couleurs">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {SWATCHES.map(([name, cls, hex]) => (
+            {swatches.map(([name, cls, hex]) => (
               <div key={name} className="rounded-lg border border-line p-2">
                 <div className={`mb-2 h-12 rounded ${cls} border border-line`} />
                 <div className="text-xs">{name}</div>
@@ -59,10 +77,10 @@ export default function Design() {
             ))}
           </div>
           <p className="mt-4 text-xs text-fg-2">
-            Contrastes : texte/fond {contrastRatio(tokens.fg, tokens.bg).toFixed(1)}:1 ·
-            secondaire/fond {contrastRatio(tokens.fg2, tokens.bg).toFixed(1)}:1 · bouton chat{' '}
-            {contrastRatio(tokens.ink, tokens.chatBtn).toFixed(1)}:1 · bouton code{' '}
-            {contrastRatio(tokens.ink, tokens.codeBtn).toFixed(1)}:1
+            Contrastes ({activeTheme.name}) : texte/fond {contrastRatio(t.fg, t.bg).toFixed(1)}:1 ·
+            secondaire/fond {contrastRatio(t.fg2, t.bg).toFixed(1)}:1 · bouton chat{' '}
+            {contrastRatio(t.ink, t.chatBtn).toFixed(1)}:1 · bouton code{' '}
+            {contrastRatio(t.ink, t.codeBtn).toFixed(1)}:1
           </p>
         </Section>
 

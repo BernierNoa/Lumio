@@ -48,12 +48,133 @@
 :root {
   --accent: var(--color-chat);
   --accent-btn: var(--color-chat-btn);
-  --accent-halo: 0 0 12px rgb(167 139 250 / 0.22);
+  --accent-halo: 0 0 12px color-mix(in srgb, var(--accent) 22%, transparent);
 }
 :root[data-accent='code'] {
   --accent: var(--color-code);
   --accent-btn: var(--color-code-btn);
-  --accent-halo: 0 0 12px rgb(142 162 251 / 0.22);
+}
+
+/* ───────────────────────── Thèmes visuels (`data-theme="..."` sur :root) ───────────────────────── */
+
+:root[data-theme='obsidian'] {
+  color-scheme: dark;
+  --color-bg: #0c0d0f;
+  --color-panel: #121417;
+  --color-panel-2: #0f1013;
+  --color-panel-3: #191c21;
+  --color-line: #252930;
+  --color-line-strong: #363c46;
+  --color-fg: #ededef;
+  --color-fg-2: #9ba1ad;
+  --color-chat: #34d399;
+  --color-chat-btn: #10b981;
+  --color-code: #38bdf8;
+  --color-code-btn: #22a7e6;
+  --color-ink: #0c0d0f;
+  --color-danger: #f87171;
+  --color-warn: #fbbf24;
+  --color-ok: #4ade80;
+  --shadow-halo: 0 1px 2px rgb(0 0 0 / 0.45);
+  --shadow-pop: 0 16px 40px -12px rgb(0 0 0 / 0.72), 0 0 0 1px var(--color-line-strong);
+  --radius-card: 10px;
+  --accent-halo: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+:root[data-theme='mocha'] {
+  color-scheme: dark;
+  --color-bg: #181825;
+  --color-panel: #1e1e2e;
+  --color-panel-2: #141420;
+  --color-panel-3: #2a2b3d;
+  --color-line: #36384e;
+  --color-line-strong: #4b4e6b;
+  --color-fg: #cdd6f4;
+  --color-fg-2: #a6adc8;
+  --color-chat: #cba6f7;
+  --color-chat-btn: #b48ef0;
+  --color-code: #89b4fa;
+  --color-code-btn: #74a3f5;
+  --color-ink: #11111b;
+  --color-danger: #f38ba8;
+  --color-warn: #f9e2af;
+  --color-ok: #a6e3a1;
+  --shadow-halo: 0 0 14px rgb(180 142 240 / 0.24);
+  --shadow-pop: 0 14px 36px -10px rgb(17 17 27 / 0.7), 0 0 0 1px var(--color-line-strong);
+  --radius-card: 14px;
+  --accent-halo: 0 0 10px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+:root[data-theme='nord'] {
+  color-scheme: dark;
+  --color-bg: #1d222b;
+  --color-panel: #242a36;
+  --color-panel-2: #181c24;
+  --color-panel-3: #2e3646;
+  --color-line: #3b4559;
+  --color-line-strong: #4f5c75;
+  --color-fg: #eceff4;
+  --color-fg-2: #b5c0d4;
+  --color-chat: #c8a2c2;
+  --color-chat-btn: #b48ead;
+  --color-code: #88c0d0;
+  --color-code-btn: #76b3c7;
+  --color-ink: #181c24;
+  --color-danger: #ef8b94;
+  --color-warn: #ebcb8b;
+  --color-ok: #a3be8c;
+  --shadow-halo: 0 2px 10px rgb(0 0 0 / 0.3);
+  --shadow-pop: 0 14px 34px -10px rgb(12 16 24 / 0.65), 0 0 0 1px var(--color-line-strong);
+  --radius-card: 12px;
+  --accent-halo: 0 0 0 1px color-mix(in srgb, var(--accent) 40%, transparent);
+}
+
+:root[data-theme='daylight'] {
+  color-scheme: light;
+  --color-bg: #ffffff;
+  --color-panel: #f7f8fa;
+  --color-panel-2: #f1f3f6;
+  --color-panel-3: #e7eaf0;
+  --color-line: #dce0e8;
+  --color-line-strong: #c2c9d6;
+  --color-fg: #14171f;
+  --color-fg-2: #505868;
+  --color-chat: #0f766e;
+  --color-chat-btn: #0f766e;
+  --color-code: #2563eb;
+  --color-code-btn: #1d4ed8;
+  --color-ink: #ffffff;
+  --color-danger: #c81e1e;
+  --color-warn: #a15c07;
+  --color-ok: #157347;
+  --shadow-halo: 0 2px 10px rgb(15 118 110 / 0.18);
+  --shadow-pop: 0 12px 32px -8px rgb(15 23 42 / 0.16), 0 0 0 1px var(--color-line-strong);
+  --radius-card: 14px;
+  --accent-halo: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+:root[data-theme='paper'] {
+  color-scheme: light;
+  --color-bg: #faf8f5;
+  --color-panel: #f3efe8;
+  --color-panel-2: #ece7de;
+  --color-panel-3: #e3ddd2;
+  --color-line: #d6cec0;
+  --color-line-strong: #bdb2a0;
+  --color-fg: #1f1c18;
+  --color-fg-2: #564e44;
+  --color-chat: #a8421b;
+  --color-chat-btn: #a8421b;
+  --color-code: #28558f;
+  --color-code-btn: #28558f;
+  --color-ink: #faf8f5;
+  --color-danger: #b42318;
+  --color-warn: #924c08;
+  --color-ok: #1e6b43;
+  --shadow-halo: 0 2px 10px rgb(168 66 27 / 0.18);
+  --shadow-pop: 0 12px 32px -8px rgb(31 28 24 / 0.14), 0 0 0 1px var(--color-line-strong);
+  --radius-card: 12px;
+  --accent-halo: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
 @theme inline {

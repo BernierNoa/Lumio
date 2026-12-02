@@ -10,3 +10,17 @@ export { Tabs, type TabItem, type TabsProps } from './components/Tabs';
 export { Tooltip, type TooltipProps } from './components/Tooltip';
 export { cn } from './cn';
 export { contrastRatio, tokens } from './contrast';
+export {
+  THEMES,
+  THEME_IDS,
+  THEME_LIST,
+  getTheme,
+  isThemeId,
+  resolveThemeId,
+  type ConcreteThemeId,
+  type ShikiThemeId,
+  type ThemeDefinition,
+  type ThemeId,
+  type ThemeScheme,
+  type ThemeTokens,
+} from './themes';

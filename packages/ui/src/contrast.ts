@@ -1,20 +1,7 @@
-export const tokens = {
-  bg: '#09090E',
-  panel: '#0F0F17',
-  panel2: '#0B0B11',
-  panel3: '#171724',
-  line: '#23243A',
-  fg: '#ECECF6',
-  fg2: '#A2A3BC',
-  chat: '#A78BFA',
-  chatBtn: '#8B5CF6',
-  code: '#8EA2FB',
-  codeBtn: '#7C8CF8',
-  ink: '#09090E',
-  danger: '#F87171',
-  warn: '#FBBF24',
-  ok: '#4ADE80',
-} as const;
+import { THEMES } from './themes';
+
+/** Tokens du thème par défaut (« Néon »), conservés pour rétrocompatibilité et tests. */
+export const tokens = THEMES.neon.tokens;
 
 function channel(v: number): number {
   const s = v / 255;

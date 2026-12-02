@@ -28,6 +28,11 @@ contextBridge.exposeInMainWorld('lumio', {
   },
   notify: (title: string, body: string, sessionId: string): void =>
     ipcRenderer.send('lumio:notify', { title, body, sessionId }),
+  setWindowTheme: (colors: {
+    backgroundColor: string;
+    titleBarColor: string;
+    symbolColor: string;
+  }): void => ipcRenderer.send('lumio:window-theme', colors),
   onNotificationClick: (cb: (sessionId: string) => void): (() => void) => {
     const handler = (_e: unknown, sessionId: string) => cb(sessionId);
     ipcRenderer.on('lumio:notification-click', handler);

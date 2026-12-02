@@ -1,6 +1,7 @@
 import type { SearchHit } from '@lumio/protocol';
-import { Kbd } from '@lumio/ui';
+import { Kbd, THEME_LIST, type ThemeId } from '@lumio/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { applyTheme } from '../app/theme';
 import { useChat, useRuntime } from '../chat/runtime';
 import { navigate, type Route } from '../router';
 import { toggleRail } from './rail-state';
@@ -93,6 +94,28 @@ function useCommands(): PaletteCommand[] {
         keywords: 'login connecté',
         run: () => void app.checkClaude(),
       },
+      ...(
+        [
+          {
+            id: 'system' as ThemeId,
+            label: 'Thème : Suivre le système',
+            keywords: 'apparence theme couleur auto clair sombre os',
+          },
+          ...THEME_LIST.map((t) => ({
+            id: t.id as ThemeId,
+            label: `Thème : ${t.name}`,
+            keywords: `apparence theme couleur ${t.scheme === 'dark' ? 'sombre dark' : 'clair light'} ${t.tagline}`,
+          })),
+        ] as const
+      ).map((t) => ({
+        id: `theme-${t.id}`,
+        label: t.label,
+        keywords: t.keywords,
+        run: () => {
+          applyTheme(t.id);
+          void app.updateSettings({ theme: t.id });
+        },
+      })),
       ...recentSessions(store.getState(), (s) => {
         if (s.kind === 'chat') {
           navigate('chat');

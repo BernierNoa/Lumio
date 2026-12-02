@@ -1,3 +1,4 @@
+import type { ShikiThemeId } from '@lumio/ui';
 import type { HighlighterCore } from 'shiki/core';
 
 /**
@@ -47,7 +48,13 @@ function load(): Promise<HighlighterCore> {
     ]);
     return createHighlighterCore({
       engine: createJavaScriptRegexEngine(),
-      themes: [import('shiki/dist/themes/github-dark.mjs')],
+      themes: [
+        import('shiki/dist/themes/github-dark.mjs'),
+        import('shiki/dist/themes/vitesse-dark.mjs'),
+        import('shiki/dist/themes/catppuccin-mocha.mjs'),
+        import('shiki/dist/themes/github-light.mjs'),
+        import('shiki/dist/themes/vitesse-light.mjs'),
+      ],
       langs: [
         import('shiki/dist/langs/typescript.mjs'),
         import('shiki/dist/langs/javascript.mjs'),
@@ -78,7 +85,11 @@ export function resolveLanguage(lang: string | undefined): string {
 }
 
 /** HTML coloré (déjà échappé par Shiki). */
-export async function highlight(code: string, lang: string | undefined): Promise<string> {
+export async function highlight(
+  code: string,
+  lang: string | undefined,
+  theme: ShikiThemeId = 'github-dark',
+): Promise<string> {
   const h = await load();
-  return h.codeToHtml(code, { lang: resolveLanguage(lang), theme: 'github-dark' });
+  return h.codeToHtml(code, { lang: resolveLanguage(lang), theme });
 }

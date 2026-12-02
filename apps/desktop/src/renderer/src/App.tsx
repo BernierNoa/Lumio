@@ -3,7 +3,8 @@ import { navigate, useRoute, type Route } from './router';
 import { Sidebar } from './shell/Sidebar';
 import { UpdateBanner } from './app/update';
 import { TitleBar } from './shell/TitleBar';
-import { ChatRuntimeProvider, useRuntime } from './chat/runtime';
+import { ChatRuntimeProvider, useChat, useRuntime } from './chat/runtime';
+import { applyTheme } from './app/theme';
 import { ChatView } from './chat/ChatView';
 import { CodeView } from './code/CodeView';
 import { McpView } from './mcp/McpView';
@@ -35,6 +36,16 @@ const ACCENT: Record<Route, 'chat' | 'code'> = {
   settings: 'chat',
   design: 'chat',
 };
+
+/** Synchronise le thème du DOM (et de la fenêtre) avec le réglage persisté dans le cœur. */
+function ThemeSync() {
+  const theme = useChat((s) => s.settings.theme);
+  const loaded = useChat((s) => s.settingsLoaded);
+  useEffect(() => {
+    if (loaded) applyTheme(theme);
+  }, [theme, loaded]);
+  return null;
+}
 
 /** Tient le store au courant de l'onglet affiché et ouvre la session d'une notification cliquée. */
 function TabSync({ route }: { route: Route }) {
@@ -75,6 +86,7 @@ export function App() {
         <UpdateBanner />
         <div className="flex min-h-0 flex-1">
           <Sidebar route={route} />
+          <ThemeSync />
           <TabSync route={route} />
           <GlobalShortcuts route={route} />
           <ClaudeWatcher />

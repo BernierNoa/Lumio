@@ -30,7 +30,7 @@ export function buildDiagnostic(d: DiagnosticInput): string {
     `Connexion au cœur : ${d.link} · état : ${d.coreStatus?.state ?? '?'} (redémarrages : ${d.coreStatus?.restarts ?? 0})`,
     `Claude Code : ${d.claude ? `${d.claude.state}${d.claude.version ? ` ${d.claude.version}` : ''}` : 'non vérifié'}`,
     `Données : ${d.app ? maskUser(d.app.dataDir) : '?'}`,
-    `Réglages : modèle ${d.settings.defaultModel} · mode ${d.settings.defaultPermissionMode} · réglages Claude hérités ${d.settings.useClaudeSettings ? 'oui' : 'non'} · connecteurs du compte ${d.settings.includeAccountConnectors ? 'oui' : 'non'}`,
+    `Réglages : thème ${d.settings.theme} · modèle ${d.settings.defaultModel} · mode ${d.settings.defaultPermissionMode} · réglages Claude hérités ${d.settings.useClaudeSettings ? 'oui' : 'non'} · connecteurs du compte ${d.settings.includeAccountConnectors ? 'oui' : 'non'}`,
     `Contenu : ${d.core ? `${d.core.sessions} sessions · ${d.core.projects} projets · ${d.core.mcpServers} serveurs MCP` : '?'}`,
   ];
   return lines.join('\n');

@@ -300,6 +300,9 @@ export const CustomModelsByProvider = z.object({
   agy: z.array(z.string().min(1).max(120)).max(50),
 });
 
+export const ThemeId = z.enum(['system', 'neon', 'obsidian', 'mocha', 'nord', 'daylight', 'paper']);
+export type ThemeId = z.infer<typeof ThemeId>;
+
 export const AppSettings = z.object({
   defaultModel: z.string(),
   defaultPermissionMode: PermissionMode,
@@ -326,6 +329,8 @@ export const AppSettings = z.object({
    * des skills de Claude Code coûte ~2 400 tokens au premier tour de chaque session de code).
    */
   skillFilter: z.boolean(),
+  /** Thème visuel de l'interface (`system` suit la préférence clair/sombre du système). */
+  theme: ThemeId,
 });
 export type AppSettings = z.infer<typeof AppSettings>;
 
@@ -347,6 +352,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   browserForAgent: true,
   chatTools: true,
   skillFilter: true,
+  theme: 'neon',
 };
 
 /** Constaté en lançant le binaire officiel de Claude Code ; Lumio ne lit ni ne garde aucun identifiant. */

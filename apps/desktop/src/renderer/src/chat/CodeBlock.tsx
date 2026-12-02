@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useResolvedTheme } from '../app/theme';
 import { IconCheck, IconCopy } from '../shell/icons';
 import { highlight } from './highlight';
 
@@ -6,10 +7,11 @@ import { highlight } from './highlight';
 export function CodeBlock({ code, language }: { code: string; language?: string | undefined }) {
   const [html, setHtml] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const shikiTheme = useResolvedTheme().shiki;
 
   useEffect(() => {
     let cancelled = false;
-    highlight(code, language)
+    highlight(code, language, shikiTheme)
       .then((out) => {
         if (!cancelled) setHtml(out);
       })
@@ -19,7 +21,7 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
     return () => {
       cancelled = true;
     };
-  }, [code, language]);
+  }, [code, language, shikiTheme]);
 
   async function copy() {
     try {

@@ -30,6 +30,12 @@ declare global {
       };
       notify(title: string, body: string, sessionId: string): void;
       onNotificationClick(cb: (sessionId: string) => void): () => void;
+      /** Adapte le fond et les boutons natifs de la barre de titre Electron au thème actif. */
+      setWindowTheme?: (colors: {
+        backgroundColor: string;
+        titleBarColor: string;
+        symbolColor: string;
+      }) => void;
       core: {
         connection(): Promise<{ connection: CoreConnection; status: CoreStatus }>;
         onStatus(cb: (status: CoreStatus) => void): () => void;

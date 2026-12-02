@@ -9,10 +9,12 @@ import { modeLabel } from '../code/permissions';
 import type { AppInfo } from '../env';
 import { SHORTCUTS, displayKeys } from '../shortcuts';
 import { IconCheck, IconCopy } from '../shell/icons';
+import { AppearanceSection } from './AppearanceSection';
 import { buildDiagnostic } from './diagnostic';
 
 const SECTIONS = [
   { id: 'general', label: 'Général' },
+  { id: 'appearance', label: 'Apparence' },
   { id: 'providers', label: 'Fournisseurs' },
   { id: 'model', label: 'Modèle et permissions' },
   { id: 'claude', label: 'Claude Code' },
@@ -59,7 +61,7 @@ function Toggle({
       className={`relative h-6 w-11 rounded-full border transition ${checked ? 'border-accent bg-accent-btn' : 'border-line bg-panel-3'}`}
     >
       <span
-        className={`absolute top-0.5 size-4.5 rounded-full bg-fg transition-all ${checked ? 'left-[22px]' : 'left-0.5'}`}
+        className={`absolute top-0.5 size-4.5 rounded-full transition-all ${checked ? 'left-[22px] bg-ink' : 'left-0.5 bg-fg-2'}`}
       />
     </button>
   );
@@ -233,6 +235,8 @@ export function SettingsView() {
               )}
             </>
           )}
+
+          {section === 'appearance' && <AppearanceSection />}
 
           {section === 'providers' && (
             <>

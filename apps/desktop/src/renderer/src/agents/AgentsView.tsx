@@ -147,6 +147,8 @@ function CreateAgent({ onClose }: { onClose: () => void }) {
   const [role, setRole] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Au démarrage, le cœur peut ne pas être encore joint : on attend plutôt que d'échouer.
+  const offline = useChat((st) => st.link !== 'open');
 
   async function create(draft: AgentDraftInput) {
     setBusy(true);
@@ -168,7 +170,7 @@ function CreateAgent({ onClose }: { onClose: () => void }) {
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (name.trim()) void create({ name, role });
+          if (name.trim() && !offline) void create({ name, role });
         }}
       >
         <Field label="Nom">
@@ -189,7 +191,11 @@ function CreateAgent({ onClose }: { onClose: () => void }) {
           <Button type="button" variant="ghost" onClick={onClose}>
             Annuler
           </Button>
-          <Button type="submit" disabled={!name.trim() || busy} data-testid="agent-new-submit">
+          <Button
+            type="submit"
+            disabled={!name.trim() || busy || offline}
+            data-testid="agent-new-submit"
+          >
             Créer
           </Button>
         </div>
@@ -203,7 +209,7 @@ function CreateAgent({ onClose }: { onClose: () => void }) {
             <button
               key={t.title}
               type="button"
-              disabled={busy}
+              disabled={busy || offline}
               onClick={() => void create(t.draft)}
               className="block w-full rounded-lg border border-line px-3 py-2 text-left hover:border-line-strong hover:bg-panel-3"
             >

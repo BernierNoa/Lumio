@@ -30,6 +30,17 @@ test('choisir fournisseur et modèle dans Chat et Code, capacités désactivées
     await pick(page, 'code-model-select', 'gemini-3.8-flash-low');
     await page.getByTestId('new-session').click();
 
+    // Avant le premier message, le CLI de la session se change depuis l'en-tête
+    const sessProv = page.getByTestId('session-provider-select');
+    await expect(sessProv).toHaveAttribute('data-value', 'agy');
+    await pick(page, 'session-provider-select', 'codex');
+    await expect(sessProv).toHaveAttribute('data-value', 'codex');
+    await expect(page.getByTestId('code-session')).toHaveCount(1);
+    await pick(page, 'session-provider-select', 'agy');
+    await expect(sessProv).toHaveAttribute('data-value', 'agy');
+    await expect(page.getByTestId('code-session')).toHaveCount(1);
+
+    await send(page, 'Bonjour Gemini');
     await expect(page.getByTestId('provider-badge')).toHaveAttribute('data-provider', 'agy');
     await expect(page.getByTestId('static-permissions-notice')).toBeVisible();
     // Antigravity ne permet pas de changer de modèle en cours de session

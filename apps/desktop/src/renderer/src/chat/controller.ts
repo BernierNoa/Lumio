@@ -264,6 +264,18 @@ export class ChatController {
     }
   }
 
+  /**
+   * Change le CLI d'une session de code pas encore lancée : le fournisseur est fixé à la création,
+   * on recrée donc une session vide (même projet, même mode) et on supprime l'ancienne.
+   */
+  async switchCodeProvider(sessionId: string, provider: Provider): Promise<void> {
+    const old = this.store.getState().sessions[sessionId];
+    if (!old?.projectId || old.provider === provider) return;
+    if ((this.store.getState().events[sessionId] ?? []).length > 0) return;
+    const created = await this.newCodeSession(old.projectId, old.permissionMode, provider);
+    if (created) await this.remove(sessionId);
+  }
+
   async sendCode(sessionId: string, text: string, attachments: string[] = []): Promise<void> {
     const t = text.trim();
     if (!t) return;

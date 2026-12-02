@@ -1,5 +1,5 @@
 import { EffortBar, Select } from '@lumio/ui';
-import type { Effort } from '@lumio/protocol';
+import type { Effort, Provider } from '@lumio/protocol';
 import { choiceOf, effortControl, groupModels } from '../chat/effort';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { StatusBanners } from '../chat/ChatView';
@@ -9,6 +9,7 @@ import { useChat, useRuntime } from '../chat/runtime';
 import { buildTranscript, isThinking } from '../chat/transcript';
 import {
   PROVIDER_INFO,
+  enabledProviderList,
   ProviderBadge,
   capabilitiesOf,
   modelsForProvider,
@@ -103,7 +104,30 @@ export function CodeConversation() {
             {session.branch}
           </span>
         )}
-        <ProviderBadge provider={session.provider} />
+        {/* Le CLI se choisit tant que la session n'a encore rien échangé. */}
+        {(events ?? []).length === 0 && !working && enabledProviderList(settings).length > 1 ? (
+          <Select
+            value={session.provider}
+            ariaLabel="CLI de la session"
+            testId="session-provider-select"
+            align="right"
+            title="Choisir le CLI de cette session (avant le premier message)"
+            leading={
+              <span
+                aria-hidden
+                className={`size-2 rounded-full ${PROVIDER_INFO[session.provider].dotClass}`}
+              />
+            }
+            options={enabledProviderList(settings).map((p) => ({
+              value: p,
+              label: PROVIDER_INFO[p].name,
+            }))}
+            onChange={(v) => void controller.switchCodeProvider(session.id, v as Provider)}
+            className="h-7 shrink-0 border-transparent bg-transparent text-xs"
+          />
+        ) : (
+          <ProviderBadge provider={session.provider} />
+        )}
         {(() => {
           const caps = capabilitiesOf(session.provider, providers);
           const models = modelsForProvider(session.provider, providers, settings);

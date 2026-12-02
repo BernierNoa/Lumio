@@ -107,7 +107,10 @@ export function prepareCodexMcp(servers: Record<string, SdkMcpServer>): CodexMcp
 /** Nom du plugin de session d'agy : préfixe des serveurs MCP injectés. */
 export const AGY_PLUGIN = 'lumio';
 
-export function prepareAgyMcp(servers: Record<string, SdkMcpServer>): AgyMcpPrepared {
+export function prepareAgyMcp(
+  servers: Record<string, SdkMcpServer>,
+  deny: readonly string[] = [],
+): AgyMcpPrepared {
   const dir = makeSessionTempDir('lumio-agy-mcp-');
   const pluginDir = join(dir, '.agents', 'plugins', AGY_PLUGIN);
   mkdirSync(pluginDir, { recursive: true, mode: 0o700 });
@@ -135,7 +138,10 @@ export function prepareAgyMcp(servers: Record<string, SdkMcpServer>): AgyMcpPrep
 
   writeRestrictedFile(join(pluginDir, 'plugin.json'), JSON.stringify({ name: AGY_PLUGIN }));
   writeRestrictedFile(mcpConfigPath, JSON.stringify({ mcpServers }, null, 2));
-  writeRestrictedFile(settingsPath, JSON.stringify({ permissions: { allow } }, null, 2));
+  writeRestrictedFile(
+    settingsPath,
+    JSON.stringify({ permissions: { allow, ...(deny.length ? { deny } : {}) } }, null, 2),
+  );
 
   return {
     dir,

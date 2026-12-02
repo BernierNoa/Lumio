@@ -218,6 +218,12 @@ describe('injection MCP par adaptateur et nettoyage des secrets temporaires', ()
       permissions: { allow: string[] };
     };
     expect(settingsJson.permissions.allow).toContain('mcp(lumio_lumio_test/*)');
+    const denied = prepareAgyMcp({}, ['command(*)']);
+    const deniedJson = JSON.parse(readFileSync(denied.settingsPath, 'utf8')) as {
+      permissions: { deny?: string[] };
+    };
+    expect(deniedJson.permissions.deny).toEqual(['command(*)']);
+    denied.cleanup();
     expect(prep.mcpConfigPath).toBe(
       join(prep.dir, '.agents', 'plugins', 'lumio', 'mcp_config.json'),
     );
@@ -300,6 +306,32 @@ describe.skipIf(process.env['LUMIO_E2E_CODEX'] !== '1')('Codex réel (LUMIO_E2E_
     await sess.close();
     expect(JSON.stringify(events).toLowerCase()).toContain('pong');
   }, 60_000);
+});
+
+describe.skipIf(process.platform === 'win32')('Antigravity : outil refusé en headless', () => {
+  it('relance le modèle avec l’erreur au lieu d’arrêter le tour', async () => {
+    const adapter = new AgyAdapter({ binary: fixturePath('fake-agy-deny.mjs') });
+    const events: Array<{ type: string } & Record<string, unknown>> = [];
+    let resolveDone!: () => void;
+    const done = new Promise<void>((r) => (resolveDone = r));
+    const sess = adapter.start(
+      { cwd: tmpdir(), permissionMode: 'default' },
+      {
+        emit: (e) => {
+          events.push(e as never);
+          if (e.type === 'turn.completed') resolveDone();
+        },
+        setEngineSessionId: () => undefined,
+        crash: () => resolveDone(),
+      },
+    );
+    sess.send('Fais ta mission');
+    await done;
+    await sess.close();
+    expect(events.filter((e) => e.type === 'turn.completed')).toHaveLength(1);
+    expect(events.some((e) => e.type === 'tool.result' && e['isError'] === true)).toBe(true);
+    expect(JSON.stringify(events)).toContain('RELANCE-OK');
+  }, 20_000);
 });
 
 describe.skipIf(process.env['LUMIO_E2E_AGY'] !== '1')('Antigravity réel (LUMIO_E2E_AGY=1)', () => {

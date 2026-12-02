@@ -12,6 +12,9 @@ import { prepareAgyMcp, type AgyMcpPrepared } from '../mcp/provider-config';
 import { redactSecrets } from '../mcp/redact';
 import { AgyEventMapper, agyConversationIdOf } from './agy-mapper';
 
+/** Relances automatiques après un outil en erreur, par message de l'utilisateur. */
+export const AGY_MAX_AUTO_CONTINUE = 2;
+
 export interface AgyAdapterOptions {
   /** Binaire Antigravity CLI (défaut : `agy`). */
   binary?: string;
@@ -44,6 +47,11 @@ class AgySession implements AdapterSession {
   private mode: PermissionMode;
   private closed = false;
   private interrupted = false;
+  /** Outils en erreur pendant le tour (agy headless termine le tour sur un refus au lieu de le rendre au modèle). */
+  private turnErrors: Array<{ tool: string; output: string }> = [];
+  private textSinceError = false;
+  private denial = '';
+  private autoRetries = 0;
 
   constructor(
     private readonly opts: AgyAdapterOptions,
@@ -54,7 +62,11 @@ class AgySession implements AdapterSession {
     this.convId = start.resume ?? null;
     this.mode = start.permissionMode;
     const servers = start.mcpServers ?? {};
-    this.mcpPrepared = Object.keys(servers).length ? prepareAgyMcp(servers) : null;
+    // Chat et agents (restrictTools) : pas de terminal. Une règle `deny` rend le refus au modèle,
+    // qui continue (un refus « faute de pouvoir demander » arrêterait au contraire le tour).
+    const deny = start.restrictTools ? ['command(*)'] : [];
+    this.mcpPrepared =
+      Object.keys(servers).length || deny.length ? prepareAgyMcp(servers, deny) : null;
     if (Object.keys(servers).length) {
       this.sink.emit({
         type: 'mcp.status',
@@ -117,6 +129,8 @@ class AgySession implements AdapterSession {
         try {
           parsed = JSON.parse(trimmed);
         } catch {
+          // ex. « jetski: no output produced — a tool required the "command" permission… »
+          if (trimmed.startsWith('jetski:')) this.denial = trimmed.slice(0, 500);
           return;
         }
         const cid = agyConversationIdOf(parsed);
@@ -124,7 +138,16 @@ class AgySession implements AdapterSession {
           this.convId = cid;
           this.sink.setEngineSessionId(cid);
         }
-        for (const draft of this.mapper.map(parsed)) {
+        this.trackTurn(parsed);
+        let drafts = this.mapper.map(parsed);
+        if (drafts.some((d) => d.type === 'turn.completed') && this.shouldContinue()) {
+          drafts = drafts.filter((d) => d.type !== 'turn.completed');
+          this.continueAfterError();
+        } else if (drafts.some((d) => d.type === 'turn.completed')) {
+          this.resetTurn();
+          this.autoRetries = 0;
+        }
+        for (const draft of drafts) {
           this.sink.emit(draft);
         }
       });
@@ -152,11 +175,67 @@ class AgySession implements AdapterSession {
     });
   }
 
+  private trackTurn(raw: unknown): void {
+    const m = raw as { event?: unknown; step_update?: Record<string, unknown> };
+    const su = m.step_update;
+    if (m.event !== 'step_update' || !su) return;
+    if (su['step_type'] === 'tool' && su['state'] === 'ERROR') {
+      const info = su['tool_info'] as Record<string, unknown> | undefined;
+      const output = typeof info?.['output'] === 'string' ? info['output'] : '';
+      this.turnErrors.push({ tool: String(su['tool_name'] ?? 'outil'), output });
+      this.textSinceError = false;
+    } else if (
+      su['step_type'] === 'agent_response' &&
+      typeof su['text_delta'] === 'string' &&
+      su['text_delta'].trim()
+    ) {
+      this.textSinceError = true;
+    }
+  }
+
+  private resetTurn(): void {
+    this.turnErrors = [];
+    this.textSinceError = false;
+    this.denial = '';
+  }
+
+  /** Le tour s'est arrêté sur un outil en erreur sans que le modèle ait pu réagir : on le relance (2 fois max). */
+  private shouldContinue(): boolean {
+    return (
+      !this.interrupted &&
+      !this.closed &&
+      this.turnErrors.length > 0 &&
+      !this.textSinceError &&
+      this.autoRetries < AGY_MAX_AUTO_CONTINUE
+    );
+  }
+
+  private continueAfterError(): void {
+    this.autoRetries += 1;
+    const last = this.turnErrors[this.turnErrors.length - 1]!;
+    const reason = redactSecrets(
+      this.denial || (last.output && last.output !== 'error' ? last.output : 'erreur sans détail'),
+      this.start.secretValues ?? [],
+    ).slice(0, 800);
+    const noShell = this.start.restrictTools
+      ? ' Tu n’as ni terminal ni accès aux fichiers ici : utilise les outils MCP disponibles.'
+      : '';
+    this.resetTurn();
+    const text =
+      `[Lumio] L’outil « ${last.tool} » a échoué : ${reason}\n` +
+      `Ne t’arrête pas : analyse cette erreur, contourne-la (autre outil ou autre approche, ` +
+      `sans réessayer un outil refusé) et termine la tâche.${noShell}`;
+    const payload = JSON.stringify({ event: 'user', message: { role: 'user', content: text } });
+    this.child?.stdin?.write(`${payload}\n`);
+  }
+
   send(text: string): void {
     if (this.closed) return;
     if (!this.child || this.child.killed || !this.child.stdin?.writable) {
       this.spawnProcess();
     }
+    this.resetTurn();
+    this.autoRetries = 0;
     const payload = JSON.stringify({ event: 'user', message: { role: 'user', content: text } });
     this.child?.stdin?.write(`${payload}\n`);
   }

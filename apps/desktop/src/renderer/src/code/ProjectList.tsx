@@ -387,12 +387,19 @@ export function ProjectList() {
   const providers = useChat((s) => s.providers);
   const enabledProviders = useMemo(() => enabledProviderList(settings), [settings]);
   const [pickedProvider, setPickedProvider] = useState<Provider | null>(null);
+  // Par défaut : le fournisseur choisi dans les réglages s'il est connecté, sinon le premier CLI connecté.
+  const isReady = (p: Provider) =>
+    !providers.length || providers.some((x) => x.provider === p && x.state === 'ok');
   const newProvider: Provider =
     pickedProvider && enabledProviders.includes(pickedProvider)
       ? pickedProvider
-      : enabledProviders.includes(settings.defaultCodeProvider)
+      : enabledProviders.includes(settings.defaultCodeProvider) &&
+          isReady(settings.defaultCodeProvider)
         ? settings.defaultCodeProvider
-        : enabledProviders[0]!;
+        : (enabledProviders.find(isReady) ??
+          (enabledProviders.includes(settings.defaultCodeProvider)
+            ? settings.defaultCodeProvider
+            : enabledProviders[0]!));
   const availableModels = useMemo(
     () => modelsForProvider(newProvider, providers, settings),
     [newProvider, providers, settings],

@@ -20,7 +20,7 @@ export function TodoPanel({ events }: { events: readonly AgentEvent[] | undefine
       </div>
       {todos.length === 0 ? (
         <p className="px-4 pb-4 text-sm text-fg-2">
-          Claude affichera ici son plan de travail dès qu’il en établit un.
+          Lumio affichera ici son plan de travail dès qu’il en établit un.
         </p>
       ) : (
         <ul className="space-y-1 px-2 pb-3">

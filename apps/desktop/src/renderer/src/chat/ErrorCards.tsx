@@ -1,6 +1,8 @@
+import type { Provider } from '@lumio/protocol';
 import { Button, Card } from '@lumio/ui';
 import { useState } from 'react';
 import { IconCheck, IconCopy } from '../shell/icons';
+import { PROVIDER_INFO } from '../app/providers-ui';
 import type { TranscriptItem } from './transcript';
 
 export function CopyCommand({ command }: { command: string }) {
@@ -26,17 +28,24 @@ export function CopyCommand({ command }: { command: string }) {
   );
 }
 
-/** Erreur d'un tour, avec un message clair pour l'authentification Claude et le binaire introuvable. */
-export function ErrorCard({ item }: { item: Extract<TranscriptItem, { kind: 'error' }> }) {
+/** Erreur d'un tour, avec un message clair pour l'authentification et le binaire introuvable du fournisseur. */
+export function ErrorCard({
+  item,
+  provider = 'claude',
+}: {
+  item: Extract<TranscriptItem, { kind: 'error' }>;
+  provider?: Provider;
+}) {
+  const info = PROVIDER_INFO[provider];
   if (item.code === 'auth_required') {
     return (
       <Card role="alert" className="border-danger/50" data-testid="error-auth">
-        <h3 className="text-sm font-semibold text-danger">Claude n’est pas connecté</h3>
+        <h3 className="text-sm font-semibold text-danger">{info.name} n’est pas connecté</h3>
         <p className="mt-1 text-sm text-fg-2">
-          Lumio utilise ta connexion Claude Code (ton abonnement), jamais une clé API. Ouvre un
+          Lumio utilise ta connexion {info.name} (ton abonnement), jamais une clé API. Ouvre un
           terminal, connecte-toi, puis renvoie ton message :
         </p>
-        <CopyCommand command="claude login" />
+        <CopyCommand command={info.loginCommand} />
       </Card>
     );
   }
@@ -45,9 +54,9 @@ export function ErrorCard({ item }: { item: Extract<TranscriptItem, { kind: 'err
       <Card role="alert" className="border-warn/50" data-testid="error-rate-limit">
         <h3 className="text-sm font-semibold text-warn">Limite d’usage atteinte</h3>
         <p className="mt-1 text-sm text-fg-2">
-          Ton abonnement Claude a atteint sa limite pour le moment. Attends la réinitialisation
-          indiquée par Claude (en général quelques heures), puis renvoie ton message — tes
-          conversations sont conservées.
+          Ton abonnement {info.name} a atteint sa limite pour le moment. Attends la réinitialisation
+          indiquée par {info.name} (en général quelques heures), ou change de fournisseur, puis
+          renvoie ton message — tes conversations sont conservées.
         </p>
         <p className="mt-2 text-xs text-fg-2">{item.message}</p>
       </Card>
@@ -58,8 +67,8 @@ export function ErrorCard({ item }: { item: Extract<TranscriptItem, { kind: 'err
       <Card role="alert" className="border-warn/50" data-testid="error-network">
         <h3 className="text-sm font-semibold text-warn">Réseau indisponible</h3>
         <p className="mt-1 text-sm text-fg-2">
-          Lumio n’arrive pas à joindre Claude. Vérifie ta connexion Internet (VPN, proxy, pare-feu),
-          puis renvoie ton message.
+          Lumio n’arrive pas à joindre {info.name}. Vérifie ta connexion Internet (VPN, proxy,
+          pare-feu), puis renvoie ton message.
         </p>
         <p className="mt-2 text-xs text-fg-2">{item.message}</p>
       </Card>

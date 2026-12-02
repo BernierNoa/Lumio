@@ -2,7 +2,7 @@ import { Button } from '@lumio/ui';
 import { useChat, useRuntime } from '../../chat/runtime';
 import { commitBlocker } from '../panel-logic';
 
-/** Message de commit (saisi ou proposé par Claude, toujours modifiable) et bouton Commit. */
+/** Message de commit (saisi ou proposé par Lumio, toujours modifiable) et bouton Commit. */
 export function CommitBox({ projectId }: { projectId: string }) {
   const { panel } = useRuntime();
   const git = useChat((s) => s.git[projectId]);
@@ -50,7 +50,7 @@ export function CommitBox({ projectId }: { projectId: string }) {
           disabled={!hasStaged || git?.suggesting === true}
           onClick={() => void panel.suggest(projectId)}
           data-testid="commit-suggest"
-          title="Claude rédige un message à partir du diff indexé (sans outils)"
+          title="Lumio rédige un message à partir du diff indexé (sans outils)"
         >
           {git?.suggesting ? 'Rédaction…' : 'Proposer un message'}
         </Button>

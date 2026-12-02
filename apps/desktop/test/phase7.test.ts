@@ -31,6 +31,12 @@ describe('accueil : quand l’afficher', () => {
     expect(welcomeView('open', 'failed', { phase: 'unknown' })).toEqual({ kind: 'hidden' });
     expect(welcomeView('open', 'restarting', { phase: 'unknown' })).toEqual({ kind: 'hidden' });
   });
+  it('masqué quand un autre CLI (Codex, Gemini) est connecté, même sans Claude', () => {
+    const bad = { phase: 'done', check: { state: 'not_found' } } as const;
+    expect(welcomeView('open', 'ready', bad, true)).toEqual({ kind: 'hidden' });
+    expect(welcomeView('open', 'ready', { phase: 'unknown' }, true)).toEqual({ kind: 'hidden' });
+    expect(welcomeView('open', 'ready', bad, false).kind).toBe('problem');
+  });
   it('première vérification, puis problème, puis revérification sans clignotement', () => {
     expect(welcomeView('open', 'ready', { phase: 'unknown' })).toEqual({ kind: 'checking' });
     expect(welcomeView('open', 'ready', { phase: 'checking' })).toEqual({ kind: 'checking' });

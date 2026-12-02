@@ -72,7 +72,7 @@ export function CodeConversation() {
         <EmptyState
           icon={<IconCode />}
           title="Choisis ou crée une session"
-          text="Ajoute un dossier comme projet, puis lance une session : Claude Code lit, édite et exécute des commandes dans ce dossier, avec ta validation à chaque étape sensible."
+          text="Ajoute un dossier comme projet, puis lance une session : Lumio lit, édite et exécute des commandes dans ce dossier avec le CLI de ton choix (Claude, ChatGPT, Gemini), avec ta validation à chaque étape sensible."
         />
       </main>
     );
@@ -173,7 +173,7 @@ export function CodeConversation() {
         ) : entries.length === 0 && !thinking ? (
           <EmptyState
             icon={<IconCode />}
-            title="Que doit faire Claude ?"
+            title="Que doit faire Lumio ?"
             text="Décris la tâche. Utilise @ pour joindre un fichier du projet, Maj+Tab pour changer de mode et Échap pour interrompre."
           />
         ) : (
@@ -219,7 +219,9 @@ export function CodeConversation() {
                     />
                   );
                 case 'error':
-                  return <ErrorCard key={`e-${item.seq}`} item={item} />;
+                  return (
+                    <ErrorCard key={`e-${item.seq}`} item={item} provider={session.provider} />
+                  );
                 case 'interrupted':
                   return (
                     <p

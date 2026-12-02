@@ -171,7 +171,7 @@ export function CodeComposer(p: CodeComposerProps) {
             placeholder={
               p.disabled
                 ? (p.disabledReason ?? 'Indisponible')
-                : 'Décris ce que Claude doit faire… (@ pour joindre un fichier)'
+                : 'Décris ce que Lumio doit faire… (@ pour joindre un fichier)'
             }
             aria-label="Message"
             aria-autocomplete="list"

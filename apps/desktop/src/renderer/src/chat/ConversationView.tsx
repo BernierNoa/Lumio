@@ -380,7 +380,9 @@ export function ConversationView() {
                     />
                   );
                 case 'error':
-                  return <ErrorCard key={`e-${item.seq}`} item={item} />;
+                  return (
+                    <ErrorCard key={`e-${item.seq}`} item={item} provider={session?.provider} />
+                  );
                 case 'permission':
                   return (
                     <PermissionCard

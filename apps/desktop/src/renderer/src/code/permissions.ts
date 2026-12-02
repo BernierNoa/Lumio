@@ -16,7 +16,7 @@ export const MODES: ReadonlyArray<{ id: PermissionMode; label: string; hint: str
   {
     id: 'plan',
     label: 'Plan',
-    hint: 'Claude propose un plan, rien n’est modifié avant ton accord',
+    hint: 'Lumio propose un plan, rien n’est modifié avant ton accord',
   },
 ];
 

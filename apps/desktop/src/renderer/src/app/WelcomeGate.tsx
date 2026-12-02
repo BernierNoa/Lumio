@@ -29,7 +29,15 @@ export function WelcomeGate({ children }: { children: ReactNode }) {
   const link = useChat((s) => s.link);
   const coreState = useChat((s) => s.core?.state);
   const claude = useChat((s) => s.claude);
-  const view = welcomeView(link, coreState, claude);
+  const otherReady = useChat((s) =>
+    s.providers.some(
+      (p) =>
+        p.provider !== 'claude' &&
+        p.state === 'ok' &&
+        s.settings.enabledProviders?.[p.provider] !== false,
+    ),
+  );
+  const view = welcomeView(link, coreState, claude, otherReady);
 
   const failing = claude.phase === 'done' && claude.check.state !== 'ok';
   useEffect(() => {
@@ -96,8 +104,8 @@ function Welcome({ view }: { view: Exclude<ReturnType<typeof welcomeView>, { kin
               <span className="font-medium">1. Ouvre le terminal de Lumio</span>
               <span className="text-fg-2">
                 {' '}
-                — bouton ci-dessous : la commande <code className="font-mono">claude</code> y est déjà
-                disponible (Lumio embarque Claude Code, inutile de l’installer à part).
+                — bouton ci-dessous : la commande <code className="font-mono">claude</code> y est
+                déjà disponible (Lumio embarque Claude Code, inutile de l’installer à part).
               </span>
             </li>
             <li>
@@ -133,7 +141,10 @@ function Welcome({ view }: { view: Exclude<ReturnType<typeof welcomeView>, { kin
             {terminal ? 'Masquer le terminal' : 'Ouvrir le terminal'}
           </Button>
           <Button
-            onClick={() => { void app.checkClaude(); void app.checkProviders(); }}
+            onClick={() => {
+              void app.checkClaude();
+              void app.checkProviders();
+            }}
             disabled={view.rechecking}
             data-testid="welcome-recheck"
           >
@@ -159,7 +170,6 @@ function Welcome({ view }: { view: Exclude<ReturnType<typeof welcomeView>, { kin
   );
 }
 
-
 function ProvidersStatusList() {
   const providers = useChat((s) => s.providers);
   if (providers.length === 0) return null;
@@ -177,7 +187,8 @@ function ProvidersStatusList() {
             : p.state === 'not_found'
               ? 'Non installé'
               : 'Non connecté';
-        const tone = p.state === 'ok' ? 'text-ok' : p.state === 'not_found' ? 'text-fg-2' : 'text-warn';
+        const tone =
+          p.state === 'ok' ? 'text-ok' : p.state === 'not_found' ? 'text-fg-2' : 'text-warn';
         return (
           <div key={p.provider} className="flex items-center justify-between gap-2 text-xs">
             <span className="flex items-center gap-2 text-fg">

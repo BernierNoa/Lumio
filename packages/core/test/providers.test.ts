@@ -4,11 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  AGY_CAPABILITIES,
-  CLAUDE_CAPABILITIES,
-  CODEX_CAPABILITIES,
-} from '../src/adapter';
+import { AGY_CAPABILITIES, CLAUDE_CAPABILITIES, CODEX_CAPABILITIES } from '../src/adapter';
 import { AgyAdapter } from '../src/adapters/agy';
 import { AgyEventMapper, agyConversationIdOf } from '../src/adapters/agy-mapper';
 import { CodexAdapter } from '../src/adapters/codex';
@@ -20,8 +16,7 @@ import { SessionManager } from '../src/session-manager';
 import { openStorage } from '../src/storage/db';
 import { Repo } from '../src/storage/repo';
 
-const fixturePath = (name: string) =>
-  fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
+const fixturePath = (name: string) => fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url));
 
 const tempDirs: string[] = [];
 afterEach(() => {
@@ -184,8 +179,17 @@ describe('injection MCP par adaptateur et nettoyage des secrets temporaires', ()
   it('Codex : aucun secret dans argv, secrets uniquement dans extraEnv, dossier supprimé au cleanup', () => {
     const secret = 'TOP_SECRET_CODEX_VALUE_999';
     const prep = prepareCodexMcp({
-      demo: { type: 'stdio', command: '/usr/bin/node', args: ['srv.js'], env: { API_TOKEN: secret } },
-      remote: { type: 'http', url: 'https://example.test/mcp', headers: { Authorization: `Bearer ${secret}` } },
+      demo: {
+        type: 'stdio',
+        command: '/usr/bin/node',
+        args: ['srv.js'],
+        env: { API_TOKEN: secret },
+      },
+      remote: {
+        type: 'http',
+        url: 'https://example.test/mcp',
+        headers: { Authorization: `Bearer ${secret}` },
+      },
     });
     expect(existsSync(prep.dir)).toBe(true);
     expect(prep.configArgs.join(' ')).not.toContain(secret);
@@ -197,7 +201,12 @@ describe('injection MCP par adaptateur et nettoyage des secrets temporaires', ()
   it('Antigravity : génère mcp_config.json + permissions.allow en 0700/0600 et nettoie tout au cleanup', () => {
     const secret = 'TOP_SECRET_AGY_VALUE_888';
     const prep = prepareAgyMcp({
-      lumio_test: { type: 'stdio', command: '/usr/bin/node', args: ['srv.js'], env: { MY_KEY: secret } },
+      lumio_test: {
+        type: 'stdio',
+        command: '/usr/bin/node',
+        args: ['srv.js'],
+        env: { MY_KEY: secret },
+      },
     });
     expect(existsSync(prep.mcpConfigPath)).toBe(true);
     expect(existsSync(prep.settingsPath)).toBe(true);
@@ -208,7 +217,11 @@ describe('injection MCP par adaptateur et nettoyage des secrets temporaires', ()
     const settingsJson = JSON.parse(readFileSync(prep.settingsPath, 'utf8')) as {
       permissions: { allow: string[] };
     };
-    expect(settingsJson.permissions.allow).toContain('mcp(lumio_test/*)');
+    expect(settingsJson.permissions.allow).toContain('mcp(lumio_lumio_test/*)');
+    expect(prep.mcpConfigPath).toBe(
+      join(prep.dir, '.agents', 'plugins', 'lumio', 'mcp_config.json'),
+    );
+    expect(existsSync(join(prep.dir, '.agents', 'plugins', 'lumio', 'plugin.json'))).toBe(true);
     prep.cleanup();
     expect(existsSync(prep.dir)).toBe(false);
     expect(existsSync(prep.mcpConfigPath)).toBe(false);
@@ -217,7 +230,8 @@ describe('injection MCP par adaptateur et nettoyage des secrets temporaires', ()
 
 describe('vérification d’état des CLI (sans lire de jeton)', () => {
   it('parse la sortie de agy models', () => {
-    const out = 'Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n';
+    const out =
+      'Fetching available models...\ngemini-4-neon-high\tGemini 4 Neon (High)\ngemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n';
     expect(parseAgyModels(out)).toEqual([
       { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
       { id: 'gemini-3.8-flash-low', label: 'Gemini 3.8 Flash (Low)' },

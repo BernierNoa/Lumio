@@ -1,4 +1,4 @@
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SdkMcpServer } from './launch';
@@ -98,20 +98,27 @@ export function prepareCodexMcp(servers: Record<string, SdkMcpServer>): CodexMcp
 }
 
 /**
- * Prépare un dossier temporaire restreint (0700 / fichiers 0600) pour Antigravity CLI (`agy`) :
- * - `mcp_config.json` (format `mcpServers`)
- * - `settings.json` avec `permissions.allow` contenant `mcp(<serveur>/*)` pour chaque serveur injecté.
+ * Prépare un dossier temporaire restreint (0700 / fichiers 0600) pour Antigravity CLI (`agy`).
+ * `agy` ne lit `mcp_config.json` que dans `~/.gemini/config/` ou dans un plugin : on crée donc un plugin
+ * de session `<dir>/.agents/plugins/lumio/` (découvert via `--add-dir <dir>`, sans rien écrire chez
+ * l'utilisateur). Ses serveurs sont préfixés par le plugin (`lumio_<serveur>`), d'où les règles
+ * `permissions.allow` en `mcp(lumio_<serveur>/*)` dans `settings.json` (passé par `--settings`).
  */
+/** Nom du plugin de session d'agy : préfixe des serveurs MCP injectés. */
+export const AGY_PLUGIN = 'lumio';
+
 export function prepareAgyMcp(servers: Record<string, SdkMcpServer>): AgyMcpPrepared {
   const dir = makeSessionTempDir('lumio-agy-mcp-');
-  const mcpConfigPath = join(dir, 'mcp_config.json');
+  const pluginDir = join(dir, '.agents', 'plugins', AGY_PLUGIN);
+  mkdirSync(pluginDir, { recursive: true, mode: 0o700 });
+  const mcpConfigPath = join(pluginDir, 'mcp_config.json');
   const settingsPath = join(dir, 'settings.json');
 
   const mcpServers: Record<string, unknown> = {};
   const allow: string[] = [];
 
   for (const [name, srv] of Object.entries(servers)) {
-    allow.push(`mcp(${name}/*)`);
+    allow.push(`mcp(${AGY_PLUGIN}_${name}/*)`);
     if (srv.type === 'stdio') {
       mcpServers[name] = {
         command: srv.command,
@@ -120,12 +127,13 @@ export function prepareAgyMcp(servers: Record<string, SdkMcpServer>): AgyMcpPrep
       };
     } else {
       mcpServers[name] = {
-        serverUrl: srv.url,
+        url: srv.url,
         ...(srv.headers && Object.keys(srv.headers).length ? { headers: srv.headers } : {}),
       };
     }
   }
 
+  writeRestrictedFile(join(pluginDir, 'plugin.json'), JSON.stringify({ name: AGY_PLUGIN }));
   writeRestrictedFile(mcpConfigPath, JSON.stringify({ mcpServers }, null, 2));
   writeRestrictedFile(settingsPath, JSON.stringify({ permissions: { allow } }, null, 2));
 

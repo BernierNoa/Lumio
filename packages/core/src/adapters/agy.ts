@@ -92,7 +92,8 @@ class AgySession implements AdapterSession {
     ];
     if (this.start.model) args.push('--model', this.start.model);
     if (this.convId) args.push('--conversation', this.convId);
-    if (this.mcpPrepared) args.push('--settings', this.mcpPrepared.settingsPath);
+    if (this.mcpPrepared)
+      args.push('--settings', this.mcpPrepared.settingsPath, '--add-dir', this.mcpPrepared.dir);
 
     const child = spawn(binary, args, {
       cwd: this.start.cwd,

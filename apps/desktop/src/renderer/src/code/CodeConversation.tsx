@@ -16,6 +16,7 @@ import {
 } from '../app/providers-ui';
 import { CompactedDivider, ContextMeter } from '../chat/ContextMeter';
 import { EmptyState } from '../shell/EmptyState';
+import { DismissibleNotice } from '../shell/Notice';
 import { IconBranch, IconCode } from '../shell/icons';
 import { McpIndicator } from '../mcp/McpIndicator';
 import { CodeComposer } from './CodeComposer';
@@ -134,7 +135,13 @@ export function CodeConversation() {
           const curModel = session.model ?? models[0]?.id ?? settings.defaultCodeModel;
           const choices = groupModels(models);
           const effortCtl = effortControl(choices, curModel, session.effort);
-          const disabled = !caps.switchModelMidSession;
+          // Avant le premier message, on peut toujours changer : la session est recréée si besoin.
+          const fresh = (events ?? []).length === 0 && !working;
+          const disabled = !caps.switchModelMidSession && !fresh;
+          const changeModel = (model: string) =>
+            caps.switchModelMidSession
+              ? void controller.setModel(session.id, model)
+              : void controller.switchCodeProvider(session.id, session.provider, model);
           return (
             <>
               <Select
@@ -149,7 +156,7 @@ export function CodeConversation() {
                     : 'Changer de modèle pour le tour suivant'
                 }
                 options={choices.map((c) => ({ value: c.id, label: c.label }))}
-                onChange={(v) => void controller.setModel(session.id, v)}
+                onChange={changeModel}
                 className="h-7 max-w-[11rem] shrink-0 border-transparent bg-transparent text-xs"
               />
               {effortCtl && (
@@ -161,7 +168,7 @@ export function CodeConversation() {
                   title="Effort de réflexion : de faible (rapide) à élevé (approfondi)"
                   onChange={(v) => {
                     const r = effortCtl.apply(v as Effort);
-                    if ('model' in r) void controller.setModel(session.id, r.model);
+                    if ('model' in r) changeModel(r.model);
                     else void controller.setEffort(session.id, r.effort);
                   }}
                   className="shrink-0"
@@ -174,14 +181,13 @@ export function CodeConversation() {
         <McpIndicator sessionId={session.id} projectId={session.projectId} />
       </header>
       {capabilitiesOf(session.provider, providers).staticPermissionsOnly && (
-        <div
-          role="note"
-          data-testid="static-permissions-notice"
-          className="border-b border-warn/30 bg-warn/10 px-4 py-1.5 text-xs text-warn"
+        <DismissibleNotice
+          id={`static-permissions-${session.provider}`}
+          testId="static-permissions-notice"
         >
           {PROVIDER_INFO[session.provider].name} applique des permissions statiques uniquement
           (sandbox / mode) : aucune demande d’approbation interactive outil par outil.
-        </div>
+        </DismissibleNotice>
       )}
 
       <div

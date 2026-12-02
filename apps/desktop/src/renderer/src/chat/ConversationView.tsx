@@ -10,6 +10,7 @@ import {
 } from '../app/providers-ui';
 import { ToolCard } from '../code/ToolCard';
 import { IconChat, IconGlobe, IconPlug } from '../shell/icons';
+import { DismissibleNotice } from '../shell/Notice';
 import { Composer } from './Composer';
 import { choiceOf, effortControl, groupModels } from './effort';
 import { CompactedDivider, ContextMeter } from './ContextMeter';
@@ -336,16 +337,12 @@ export function ConversationView() {
         {session && <ContextMeter sessionId={session.id} provider={session.provider} />}
       </header>
       {!caps.chatNoTools && (
-        <div
-          role="note"
-          data-testid="chat-tools-warning"
-          className="border-b border-warn/30 bg-warn/10 px-4 py-1.5 text-xs text-warn"
-        >
+        <DismissibleNotice id={`chat-tools-${provider}`} testId="chat-tools-warning">
           {PROVIDER_INFO[provider].name} ne propose pas de mode « aucun outil » : le chat s’exécute{' '}
           {provider === 'codex'
             ? 'dans le mode le plus restrictif (read-only).'
             : 'en mode auto : rien de dangereux sans ton accord.'}
-        </div>
+        </DismissibleNotice>
       )}
 
       <div

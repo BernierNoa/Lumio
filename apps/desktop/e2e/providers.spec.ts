@@ -40,11 +40,17 @@ test('choisir fournisseur et modèle dans Chat et Code, capacités désactivées
     await expect(sessProv).toHaveAttribute('data-value', 'agy');
     await expect(page.getByTestId('code-session')).toHaveCount(1);
 
+    // Gemini fixe le modèle par session, mais tant que rien n'est envoyé on peut le changer
+    await expect(page.getByTestId('session-model-select')).toBeEnabled();
+
     await send(page, 'Bonjour Gemini');
     await expect(page.getByTestId('provider-badge')).toHaveAttribute('data-provider', 'agy');
     await expect(page.getByTestId('static-permissions-notice')).toBeVisible();
     // Antigravity ne permet pas de changer de modèle en cours de session
     await expect(page.getByTestId('session-model-select')).toBeDisabled();
+    // L'avertissement se ferme et ne revient pas
+    await page.getByTestId('static-permissions-notice-close').click();
+    await expect(page.getByTestId('static-permissions-notice')).toHaveCount(0);
 
     expect(errors).toEqual([]);
 

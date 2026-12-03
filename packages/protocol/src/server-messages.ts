@@ -4,6 +4,7 @@ import { BrowserState } from './browser';
 import { SkillDraft, SkillImportItem, SkillInfo } from './skills';
 import { ChatProjectDocInfo, ChatProjectInfo } from './chat-projects';
 import { AgentInfo } from './agents';
+import { MediaRef } from './media';
 import { SearchHit, UsageSummary } from './usage';
 import { DirListing, RemoteConnectResult, RemoteHostInfo, RemoteStatus } from './remote';
 import {
@@ -89,6 +90,7 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('agent.session', z.object({ agent: AgentInfo, session: SessionInfo })),
   reply('agent.run', z.object({ agent: AgentInfo, session: SessionInfo })),
   reply('artifact.put', z.object({ path: z.string() })),
+  reply('media.upload', z.object({ media: MediaRef })),
   reply('usage.summary', z.object({ summary: UsageSummary })),
   reply('search.query', z.object({ hits: z.array(SearchHit) })),
   reply('permission.respond', Ok),
@@ -172,6 +174,14 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('chatProject.update', z.object({ project: ChatProjectInfo })),
   reply('chatProject.remove', Ok),
   reply('chatProject.addDoc', z.object({ project: ChatProjectInfo, doc: ChatProjectDocInfo })),
+  reply(
+    'chatProject.addPdf',
+    z.object({
+      project: ChatProjectInfo,
+      doc: ChatProjectDocInfo,
+      pages: z.number().int().positive(),
+    }),
+  ),
   reply('chatProject.getDoc', z.object({ doc: ChatProjectDocInfo, content: z.string() })),
   reply('chatProject.removeDoc', z.object({ project: ChatProjectInfo })),
   reply('session.setChatProject', z.object({ session: SessionInfo })),

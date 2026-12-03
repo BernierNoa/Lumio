@@ -24,6 +24,13 @@ import {
   ChatProjectName,
   ChatProjectPatch,
 } from './chat-projects';
+import {
+  MEDIA_BASE64_SCHEMA,
+  MEDIA_MAX_PER_MESSAGE,
+  MediaId,
+  MediaName,
+  MediaType,
+} from './media';
 
 /** Une commande = `{ id, type, ...params }` ; `id` sert à corréler la réponse. */
 function cmd<T extends string, S extends z.ZodRawShape>(type: T, shape: S) {
@@ -130,9 +137,11 @@ export const clientCommands = [
   }),
   cmd('session.send', {
     ...sessionId,
-    text: z.string().min(1),
+    text: z.string(),
     /** Fichiers du projet (chemins relatifs) joints via `@` ; validés par le core. */
     attachments: z.array(z.string().min(1)).max(20).optional(),
+    /** Images ou PDF déjà déposés auprès du cœur via `media.upload`. */
+    media: z.array(MediaId).max(MEDIA_MAX_PER_MESSAGE).optional(),
   }),
   cmd('session.interrupt', sessionId),
   cmd('session.setMode', { ...sessionId, mode: PermissionMode }),
@@ -279,6 +288,12 @@ export const clientCommands = [
     name: ChatProjectDocName,
     content: ChatProjectDocContent,
   }),
+  /** Importe un PDF dans la base de connaissances : le cœur extrait le texte et vérifie la capacité. */
+  cmd('chatProject.addPdf', {
+    chatProjectId: Id,
+    name: ChatProjectDocName,
+    dataBase64: MEDIA_BASE64_SCHEMA,
+  }),
   cmd('chatProject.getDoc', { docId: Id }),
   cmd('chatProject.removeDoc', { docId: Id }),
   /** Range une conversation dans un projet (null : la sort du projet). */
@@ -295,6 +310,12 @@ export const clientCommands = [
   /** Exécute la mission maintenant (comme une échéance planifiée) ; consigne facultative en plus. */
   cmd('agent.run', { agentId: Id, note: z.string().max(10_000).optional() }),
   cmd('artifact.put', { html: z.string().min(1).max(2_000_000) }),
+  /** Dépose une image ou un PDF auprès du cœur ; renvoie une référence légère (`MediaRef`) pour `session.send`. */
+  cmd('media.upload', {
+    name: MediaName,
+    mediaType: MediaType,
+    dataBase64: MEDIA_BASE64_SCHEMA,
+  }),
   /** Consommation agrégée sur `days` jours ; `utcOffsetMinutes` (getTimezoneOffset) découpe les jours en heure locale. */
   cmd('usage.summary', {
     days: z.number().int().min(1).max(365).default(30),
@@ -311,7 +332,17 @@ export const clientCommands = [
   }),
 ] as const;
 
-export const ClientMessageSchema = z.discriminatedUnion('type', [...clientCommands]);
+export const ClientMessageSchema = z
+  .discriminatedUnion('type', [...clientCommands])
+  .superRefine((m, ctx) => {
+    if (m.type === 'session.send' && m.text.length === 0 && !(m.media && m.media.length > 0)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['text'],
+        message: 'Un message ou une pièce jointe est requis',
+      });
+    }
+  });
 export type ClientMessage = z.infer<typeof ClientMessageSchema>;
 export type CommandType = ClientMessage['type'];
 export type CommandOf<T extends CommandType> = Extract<ClientMessage, { type: T }>;

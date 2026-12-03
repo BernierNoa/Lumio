@@ -1,5 +1,6 @@
 import {
   HOME_TERMINAL_ID,
+  PDF_MAX_BYTES,
   ProtocolError,
   decodeClientMessage,
   encodeServerMessage,
@@ -23,6 +24,8 @@ import { AgyAdapter } from './adapters/agy';
 import { ClaudeAdapter } from './adapters/claude';
 import { CodexAdapter } from './adapters/codex';
 import { ArtifactStore, createArtifactHandler } from './artifacts';
+import { MediaStore, createMediaHandler, decodeBase64Strict } from './media';
+import { extractPdf } from './pdf';
 import { BROWSER_MCP_NAME, BROWSER_MCP_PATH, createBrowserMcpHandler } from './browser/mcp-server';
 import { NoBrowser, type BrowserBackend, type BrowserCall } from './browser/remote-browser';
 import { createLogger, type Logger } from './logger';
@@ -153,6 +156,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const settings = new SettingsService(repo);
   const skills = new SkillsService(options.dataDir, options.homeDir ?? homedir());
   const chatProjects = new ChatProjectService(storage.db);
+  const media = new MediaStore(options.dataDir);
   const ref: { mcp?: McpRegistry; agents?: AgentService } = {};
   const manager = new SessionManager(
     repo,
@@ -175,6 +179,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         contextOf: (id) => chatProjects.contextOf(id),
       },
       agents: { contextOf: (sessionId) => ref.agents?.contextOf(sessionId) },
+      media,
     },
   );
   /** Le contexte d'un projet du Chat a changé : ses conversations au repos repartent avec le nouveau. */
@@ -246,12 +251,14 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const browserMcp = createBrowserMcpHandler({ backend: browser, token: browserToken, logger });
   const artifacts = new ArtifactStore();
   const artifactPage = createArtifactHandler(artifacts);
+  const mediaPage = createMediaHandler(media);
   const http = createServer((req, res) => {
-    if (browserMcp(req, res) || agentsMcp(req, res) || artifactPage(req, res)) return;
+    if (browserMcp(req, res) || agentsMcp(req, res) || artifactPage(req, res) || mediaPage(req, res))
+      return;
     res.writeHead(426, { 'content-type': 'text/plain' });
     res.end('WebSocket requis');
   });
-  const wss = new WebSocketServer({ noServer: true, maxPayload: 4 * 1024 * 1024 });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 24 * 1024 * 1024 });
 
   http.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     if (!tokenMatches(options.token, tokenOf(req))) {
@@ -471,6 +478,28 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         await refreshChatProject(m.chatProjectId);
         return { type: 'reply', id: m.id, command: m.type, data };
       }
+      case 'chatProject.addPdf': {
+        const buf = decodeBase64Strict(m.dataBase64);
+        if (buf.length === 0) throw new ProtocolError('invalid_attachment', 'PDF vide.');
+        if (buf.length > PDF_MAX_BYTES) {
+          throw new ProtocolError('invalid_attachment', 'PDF trop volumineux (15 Mo maximum).');
+        }
+        const extracted = await extractPdf(buf);
+        if (!extracted.text.trim()) {
+          throw new ProtocolError(
+            'invalid_attachment',
+            'Aucun texte extractible dans ce PDF (document scanné ou vide).',
+          );
+        }
+        const data = chatProjects.addDoc(m.chatProjectId, m.name, extracted.text);
+        await refreshChatProject(m.chatProjectId);
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { ...data, pages: extracted.pages },
+        };
+      }
       case 'chatProject.getDoc':
         return { type: 'reply', id: m.id, command: m.type, data: chatProjects.getDoc(m.docId) };
       case 'chatProject.removeDoc': {
@@ -496,7 +525,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         };
       case 'session.send':
         await manager.prepareMcp(m.sessionId);
-        manager.send(m.sessionId, m.text, m.attachments);
+        manager.send(m.sessionId, m.text, m.attachments, m.media);
         return { type: 'reply', id: m.id, command: m.type, data: {} };
       case 'session.interrupt':
         await manager.interrupt(m.sessionId);
@@ -509,6 +538,19 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         return { type: 'reply', id: m.id, command: m.type, data: {} };
       case 'artifact.put':
         return { type: 'reply', id: m.id, command: m.type, data: { path: artifacts.put(m.html) } };
+      case 'media.upload':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: {
+            media: await media.put({
+              name: m.name,
+              mediaType: m.mediaType,
+              dataBase64: m.dataBase64,
+            }),
+          },
+        };
       case 'session.setEffort':
         await manager.setEffort(m.sessionId, m.effort);
         return { type: 'reply', id: m.id, command: m.type, data: {} };

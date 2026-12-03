@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import {
   AGY_CAPABILITIES,
+  type AdapterMedia,
   type AdapterSession,
   type AdapterSink,
   type AdapterStartOptions,
@@ -122,6 +123,7 @@ class AgySession implements AdapterSession {
     if (this.convId) args.push('--conversation', this.convId);
     if (this.mcpPrepared)
       args.push('--settings', this.mcpPrepared.settingsPath, '--add-dir', this.mcpPrepared.dir);
+    if (this.start.mediaDir) args.push('--add-dir', this.start.mediaDir);
 
     const child = spawn(binary, args, {
       cwd: this.start.cwd,
@@ -249,7 +251,7 @@ class AgySession implements AdapterSession {
     this.child?.stdin?.write(`${payload}\n`);
   }
 
-  send(text: string): void {
+  send(text: string, media?: readonly AdapterMedia[]): void {
     if (this.closed) return;
     if (this.modeDirty) {
       // Nouveau mode : nouvelles règles, même conversation (`--conversation`).
@@ -267,7 +269,33 @@ class AgySession implements AdapterSession {
     }
     this.resetTurn();
     this.autoRetries = 0;
-    const payload = JSON.stringify({ event: 'user', message: { role: 'user', content: text } });
+    const prefixParts: string[] = [];
+    for (const m of media ?? []) {
+      if (m.kind === 'image') {
+        if (m.filePath) {
+          prefixParts.push(
+            `[Image jointe « ${m.name} » : ${m.filePath} — lis ce fichier avec read_file pour voir l'image]`,
+          );
+        } else {
+          prefixParts.push(`[Image jointe « ${m.name} » (${m.mediaType})]`);
+        }
+      } else {
+        const safeName = m.name.replace(/["<>&]/g, (c) => `&#${c.charCodeAt(0)};`);
+        if (m.extractedText?.trim()) {
+          const body = m.extractedText.replace(/<\/document>/gi, '<\\/document>');
+          prefixParts.push(`<document name="${safeName}">\n${body}\n</document>`);
+        } else if (m.filePath) {
+          prefixParts.push(
+            `[PDF joint « ${m.name} » : ${m.filePath} — lis ce fichier avec read_file pour consulter le document]`,
+          );
+        } else {
+          prefixParts.push(`[PDF joint « ${m.name} » : aucun texte extractible]`);
+        }
+      }
+    }
+    const baseText = text.trim() ? text : 'Analyse les pièces jointes ci-dessus.';
+    const content = prefixParts.length ? `${prefixParts.join('\n\n')}\n\n${baseText}` : baseText;
+    const payload = JSON.stringify({ event: 'user', message: { role: 'user', content } });
     this.child?.stdin?.write(`${payload}\n`);
   }
 

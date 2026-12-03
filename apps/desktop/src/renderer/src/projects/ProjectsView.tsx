@@ -15,13 +15,16 @@ import {
   IconArrowLeft,
   IconClose,
   IconFolder,
+  IconPaperclip,
   IconPencil,
   IconPlus,
   IconSearch,
   IconSend,
   IconTrash,
 } from '../shell/icons';
-import { TEXT_EXTENSIONS, type ProjectsUiState } from './projects-controller';
+import { MEDIA_ACCEPT } from '../chat/media';
+import { MediaTray, useMediaAttachments } from '../chat/MediaTray';
+import { KNOWLEDGE_EXTENSIONS, type ProjectsUiState } from './projects-controller';
 
 function useProjects<T>(selector: (s: ProjectsUiState) => T): T {
   return useStore(useRuntime().projects.store, selector);
@@ -416,6 +419,20 @@ function Knowledge({ project }: { project: ChatProjectInfo }) {
   const [preview, setPreview] = useState<ChatProjectDocInfo | null>(null);
   const [removing, setRemoving] = useState<ChatProjectDocInfo | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [dragging, setDragging] = useState(false);
+
+  function importFiles(files: readonly File[]) {
+    if (files.length === 0) return;
+    setMessage(null);
+    setImporting(true);
+    void projects
+      .addFiles(project.id, files)
+      .then((refused) => {
+        if (refused.length) setMessage(`Non ajoutés : ${refused.join(' ; ')}`);
+      })
+      .finally(() => setImporting(false));
+  }
   const pct = Math.min(
     100,
     Math.round((project.knowledgeTokens / CHAT_PROJECT_CAPACITY_TOKENS) * 100),
@@ -423,8 +440,27 @@ function Knowledge({ project }: { project: ChatProjectInfo }) {
 
   return (
     <section
-      className="rounded-xl border border-line bg-panel p-4"
+      className={`rounded-xl border bg-panel p-4 transition ${
+        dragging ? 'border-accent ring-2 ring-accent/25' : 'border-line'
+      }`}
       aria-label="Connaissances du projet"
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes('Files')) {
+          e.preventDefault();
+          e.dataTransfer.dropEffect = 'copy';
+          setDragging(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        setDragging(false);
+        const files = [...(e.dataTransfer?.files ?? [])];
+        if (files.length === 0) return;
+        e.preventDefault();
+        importFiles(files);
+      }}
     >
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-sm font-semibold">Connaissances du projet</h2>
@@ -434,8 +470,9 @@ function Knowledge({ project }: { project: ChatProjectInfo }) {
             aria-label="Ajouter des connaissances"
             aria-expanded={menu}
             data-testid="knowledge-add"
+            disabled={importing}
             onClick={() => setMenu((m) => !m)}
-            className="rounded-md p-1.5 text-fg-2 hover:bg-panel-3 hover:text-fg"
+            className="rounded-md p-1.5 text-fg-2 hover:bg-panel-3 hover:text-fg disabled:opacity-50"
           >
             <IconPlus />
           </button>
@@ -447,13 +484,14 @@ function Knowledge({ project }: { project: ChatProjectInfo }) {
               <button
                 role="menuitem"
                 type="button"
+                data-testid="knowledge-add-files"
                 className="w-full rounded-md px-3 py-2 text-left text-sm hover:bg-panel-3"
                 onClick={() => {
                   setMenu(false);
                   fileRef.current?.click();
                 }}
               >
-                Importer des fichiers
+                Importer des fichiers (texte, PDF)
               </button>
               <button
                 role="menuitem"
@@ -475,17 +513,12 @@ function Knowledge({ project }: { project: ChatProjectInfo }) {
           type="file"
           multiple
           hidden
-          accept={TEXT_EXTENSIONS.join(',')}
+          data-testid="knowledge-file-input"
+          accept={[...KNOWLEDGE_EXTENSIONS, 'application/pdf'].join(',')}
           onChange={(e) => {
             const files = [...(e.target.files ?? [])];
             e.target.value = '';
-            setMessage(null);
-            void projects.addFiles(project.id, files).then((refused) => {
-              if (refused.length)
-                setMessage(
-                  `Non ajoutés (texte seulement, ou capacité atteinte) : ${refused.join(', ')}`,
-                );
-            });
+            importFiles(files);
           }}
         />
       </div>
@@ -504,14 +537,14 @@ function Knowledge({ project }: { project: ChatProjectInfo }) {
           />
         </div>
         <p className="mt-1.5 text-xs text-fg-2" data-testid="knowledge-capacity">
-          {pct} % de la capacité du projet utilisée
+          {importing ? 'Importation en cours…' : `${pct} % de la capacité du projet utilisée`}
         </p>
       </div>
       {message && <p className="mt-2 text-xs text-warn">{message}</p>}
       {docs.length === 0 ? (
         <p className="mt-4 text-xs text-fg-2">
-          Ajoute des documents, du code ou des notes : Claude s’en servira dans chaque conversation
-          du projet.
+          Ajoute ou glisse des documents (texte, code, PDF) ou des notes : le modèle s’en servira
+          dans chaque conversation du projet.
         </p>
       ) : (
         <ul className="mt-3 grid grid-cols-2 gap-2" data-testid="knowledge-list">
@@ -566,6 +599,11 @@ function ProjectPage({ project }: { project: ChatProjectInfo }) {
   const [editing, setEditing] = useState(false);
   const [instructionsOpen, setInstructionsOpen] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const mediaFileRef = useRef<HTMLInputElement>(null);
+  const media = useMediaAttachments(
+    (file, name, mediaType) => controller.uploadMedia(file, name, mediaType),
+    project.id,
+  );
   const chats = useMemo(
     () =>
       Object.values(sessions)
@@ -574,14 +612,16 @@ function ProjectPage({ project }: { project: ChatProjectInfo }) {
     [sessions, project.id],
   );
 
+  const canSend = !sending && !media.uploading && (Boolean(text.trim()) || media.hasReady);
+
   async function send() {
-    const t = text.trim();
-    if (!t || sending) return;
+    if (!canSend) return;
     setSending(true);
     setError(null);
     try {
-      await projects.startChat(project.id, t);
+      await projects.startChat(project.id, text.trim(), media.readyIds);
       setText('');
+      media.clear();
       navigate('chat');
     } catch (e) {
       setError(errText(e));
@@ -656,15 +696,24 @@ function ProjectPage({ project }: { project: ChatProjectInfo }) {
           </div>
         </div>
 
-        <div className="mt-6 rounded-2xl border border-line-strong bg-panel p-3 focus-within:border-accent">
+        <div
+          onDragOver={media.onDragOver}
+          onDragLeave={media.onDragLeave}
+          onDrop={media.onDrop}
+          className={`mt-6 rounded-2xl border bg-panel p-3 focus-within:border-accent ${
+            media.dragging ? 'border-accent ring-2 ring-accent/25' : 'border-line-strong'
+          }`}
+        >
+          <MediaTray items={media.items} notice={media.notice} onRemove={media.remove} />
           <textarea
             rows={3}
             value={text}
-            placeholder="Comment puis-je t’aider ?"
+            placeholder="Comment puis-je t’aider ? (Ctrl+V pour coller une image, ou glisse un PDF)"
             aria-label="Nouveau message dans le projet"
             data-testid="project-composer"
             className="w-full resize-none bg-transparent px-1 text-sm text-fg placeholder:text-fg-2 focus:outline-none"
             onChange={(e) => setText(e.target.value)}
+            onPaste={media.onPaste}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
@@ -672,11 +721,32 @@ function ProjectPage({ project }: { project: ChatProjectInfo }) {
               }
             }}
           />
-          <div className="flex justify-end">
+          <div className="flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => mediaFileRef.current?.click()}
+              aria-label="Joindre une image ou un PDF"
+              title="Joindre une image ou un PDF"
+              className="flex size-8 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg"
+            >
+              <IconPaperclip />
+            </button>
+            <input
+              ref={mediaFileRef}
+              type="file"
+              multiple
+              hidden
+              accept={MEDIA_ACCEPT}
+              onChange={(e) => {
+                const files = [...(e.target.files ?? [])];
+                e.target.value = '';
+                media.addFiles(files);
+              }}
+            />
             <Button
               size="sm"
               aria-label="Démarrer la conversation"
-              disabled={!text.trim() || sending}
+              disabled={!canSend}
               onClick={() => void send()}
               data-testid="project-send"
             >

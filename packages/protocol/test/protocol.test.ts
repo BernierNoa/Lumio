@@ -295,3 +295,69 @@ describe('validation stricte des serveurs MCP', () => {
     expect(() => decodeClientMessage(upd({ env: { A: '' } }))).toThrow();
   });
 });
+
+describe('médias (images collées et PDF)', () => {
+  const validId = 'a'.repeat(48);
+
+  it('valide media.upload, chatProject.addPdf et session.send avec media', () => {
+    expect(() =>
+      decodeClientMessage(
+        JSON.stringify({
+          id: '1',
+          type: 'media.upload',
+          name: 'capture.png',
+          mediaType: 'image/png',
+          dataBase64: 'AAAA',
+        }),
+      ),
+    ).not.toThrow();
+    expect(() =>
+      decodeClientMessage(
+        JSON.stringify({
+          id: '2',
+          type: 'chatProject.addPdf',
+          chatProjectId: 'p1',
+          name: 'guide.pdf',
+          dataBase64: 'JVBERi0=',
+        }),
+      ),
+    ).not.toThrow();
+    // Texte vide accepté si au moins un média est joint
+    expect(() =>
+      decodeClientMessage(
+        JSON.stringify({
+          id: '3',
+          type: 'session.send',
+          sessionId: 's1',
+          text: '',
+          media: [validId],
+        }),
+      ),
+    ).not.toThrow();
+  });
+
+  it('rejette les types non autorisés et les identifiants médias invalides', () => {
+    expect(() =>
+      decodeClientMessage(
+        JSON.stringify({
+          id: '1',
+          type: 'media.upload',
+          name: 'x.svg',
+          mediaType: 'image/svg+xml',
+          dataBase64: 'AAAA',
+        }),
+      ),
+    ).toThrow(ProtocolError);
+    expect(() =>
+      decodeClientMessage(
+        JSON.stringify({
+          id: '2',
+          type: 'session.send',
+          sessionId: 's1',
+          text: 'hi',
+          media: ['../etc/passwd'],
+        }),
+      ),
+    ).toThrow(ProtocolError);
+  });
+});

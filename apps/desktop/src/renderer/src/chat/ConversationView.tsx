@@ -16,6 +16,7 @@ import { choiceOf, effortControl, groupModels } from './effort';
 import { CompactedDivider, ContextMeter } from './ContextMeter';
 import { ErrorCard, PermissionCard } from './ErrorCards';
 import { Markdown } from './Markdown';
+import { MessageMedia } from './MediaTray';
 import { useChat, useRuntime } from './runtime';
 import { buildTranscript, isThinking, type TranscriptItem } from './transcript';
 
@@ -50,6 +51,7 @@ export function Message({
     return (
       <div className="msg-in flex justify-end" data-testid="msg-user">
         <div className="max-w-[85%] rounded-2xl rounded-br-md border border-accent/30 bg-gradient-to-br from-accent/20 to-accent/10 px-4 py-2.5 text-[0.9375rem] leading-relaxed break-words whitespace-pre-wrap shadow-[0_6px_18px_-10px_rgb(0_0_0/0.8)]">
+          {item.media && item.media.length > 0 && <MessageMedia media={item.media} />}
           {item.text}
         </div>
       </div>
@@ -416,7 +418,8 @@ export function ConversationView() {
         {...(reason ? { disabledReason: reason } : {})}
         working={Boolean(working)}
         focusKey={selectedId}
-        onSend={(text) => void controller.send(text, model, provider, effort)}
+        onUploadMedia={(file, name, mediaType) => controller.uploadMedia(file, name, mediaType)}
+        onSend={(text, mediaIds) => void controller.send(text, model, provider, effort, mediaIds)}
         onStop={() => session && void controller.interrupt(session.id)}
       />
     </>

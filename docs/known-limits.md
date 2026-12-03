@@ -18,7 +18,7 @@
 
 ## Projets du Chat
 
-- Connaissances : fichiers **texte** seulement (md, txt, code, csv, json…). PDF et Word ne sont pas encore lus.
+- Connaissances : fichiers **texte** (md, txt, code, csv, json…) et **PDF** (extraction de texte ; les PDF scannés sans texte ou protégés par mot de passe sont refusés). Word (`.docx`) n'est pas encore lu.
 - Tout le contenu est injecté dans le prompt (pas de recherche RAG comme claude.ai au-delà de la capacité) : capacité ≈ 160 000 tokens estimés (4 caractères/token).
 - Claude : instructions + documents dans le prompt système. Codex / Gemini : placés devant le premier message après chaque démarrage de la session.
 - Une modification du projet s'applique aux conversations au repos dès leur prochain message ; une conversation en plein tour garde l'ancien contexte jusqu'à son redémarrage.

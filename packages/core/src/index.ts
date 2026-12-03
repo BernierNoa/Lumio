@@ -1,5 +1,7 @@
 /** @lumio/core — ne dépend d'aucun module Electron (PLAN §2, vérifié par tools/arch-check). */
-export { AGY_CAPABILITIES, CAPABILITIES_BY_PROVIDER, CLAUDE_CAPABILITIES, CODEX_CAPABILITIES, type AdapterSession, type AdapterSink, type AdapterStartOptions, type AgentAdapter } from './adapter';
+export { AGY_CAPABILITIES, CAPABILITIES_BY_PROVIDER, CLAUDE_CAPABILITIES, CODEX_CAPABILITIES, type AdapterMedia, type AdapterSession, type AdapterSink, type AdapterStartOptions, type AgentAdapter } from './adapter';
+export { MediaStore, createMediaHandler, decodeBase64Strict, verifyMediaSignature, type StoredMedia } from './media';
+export { extractPdf, isPdfBuffer, type ExtractedPdf } from './pdf';
 export { ClaudeAdapter, type ClaudeAdapterOptions } from './adapters/claude';
 export { SdkEventMapper } from './adapters/claude-mapper';
 export { CodexAdapter, type CodexAdapterOptions } from './adapters/codex';

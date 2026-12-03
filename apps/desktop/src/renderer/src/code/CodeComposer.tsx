@@ -1,7 +1,9 @@
 import { Button, Select } from '@lumio/ui';
-import type { PermissionMode } from '@lumio/protocol';
+import type { MediaRef, MediaType, PermissionMode } from '@lumio/protocol';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { IconSend, IconStop } from '../shell/icons';
+import { MEDIA_ACCEPT } from '../chat/media';
+import { MediaTray, useMediaAttachments } from '../chat/MediaTray';
+import { IconPaperclip, IconSend, IconStop } from '../shell/icons';
 import { MODES, applyMention, extractMentions, mentionAt, nextMode } from './permissions';
 
 export interface CodeComposerProps {
@@ -13,9 +15,12 @@ export interface CodeComposerProps {
   focusKey: string | null;
   listFiles: (projectId: string, query: string) => Promise<string[]>;
   onMode: (mode: PermissionMode) => void;
-  onSend: (text: string, attachments: string[]) => void;
+  onSend: (text: string, attachments: string[], mediaIds: string[]) => void;
+  onUploadMedia?: (file: File, name: string, mediaType: MediaType) => Promise<MediaRef>;
   onStop: () => void;
 }
+
+const rejectUpload = () => Promise.reject(new Error('Envoi de pièces jointes indisponible'));
 
 /**
  * Saisie du code : Entrée envoie, Maj+Entrée saute une ligne, Maj+Tab change de mode, Échap interrompt,
@@ -28,6 +33,8 @@ export function CodeComposer(p: CodeComposerProps) {
   const [active, setActive] = useState(0);
   const known = useRef(new Set<string>());
   const ref = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const media = useMediaAttachments(p.onUploadMedia ?? rejectUpload, p.focusKey);
 
   useEffect(() => {
     ref.current?.focus();
@@ -81,13 +88,17 @@ export function CodeComposer(p: CodeComposerProps) {
     });
   }
 
+  const canSend =
+    !p.disabled && !p.working && !media.uploading && (Boolean(text.trim()) || media.hasReady);
+
   function submit() {
+    if (!canSend) return;
     const t = text.trim();
-    if (!t || p.disabled || p.working) return;
-    p.onSend(t, extractMentions(t, known.current));
+    p.onSend(t, extractMentions(t, known.current), media.readyIds);
     setText('');
     setMention(null);
     setSuggestions([]);
+    media.clear();
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
@@ -152,7 +163,15 @@ export function CodeComposer(p: CodeComposerProps) {
             ))}
           </ul>
         )}
-        <div className="flex flex-col gap-1 rounded-2xl border border-line-strong bg-panel p-2 shadow-[0_8px_24px_-12px_rgb(0_0_0/0.7)] transition focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20">
+        <div
+          onDragOver={media.onDragOver}
+          onDragLeave={media.onDragLeave}
+          onDrop={media.onDrop}
+          className={`flex flex-col gap-1 rounded-2xl border bg-panel p-2 shadow-[0_8px_24px_-12px_rgb(0_0_0/0.7)] transition focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20 ${
+            media.dragging ? 'border-accent ring-2 ring-accent/30' : 'border-line-strong'
+          }`}
+        >
+          <MediaTray items={media.items} notice={media.notice} onRemove={media.remove} />
           <textarea
             ref={ref}
             value={text}
@@ -161,6 +180,7 @@ export function CodeComposer(p: CodeComposerProps) {
               setText(e.target.value);
               track(e.target);
             }}
+            onPaste={p.onUploadMedia ? media.onPaste : undefined}
             onKeyUp={(e) => {
               if (!['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].includes(e.key))
                 track(e.currentTarget);
@@ -171,7 +191,7 @@ export function CodeComposer(p: CodeComposerProps) {
             placeholder={
               p.disabled
                 ? (p.disabledReason ?? 'Indisponible')
-                : 'Décris ce que Lumio doit faire… (@ pour joindre un fichier)'
+                : 'Décris ce que Lumio doit faire… (@ fichier, Ctrl+V image, ou glisse un PDF)'
             }
             aria-label="Message"
             aria-autocomplete="list"
@@ -179,16 +199,46 @@ export function CodeComposer(p: CodeComposerProps) {
             className="max-h-[200px] min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-sm text-fg outline-none placeholder:text-fg-2 disabled:opacity-60"
           />
           <div className="flex items-center justify-between gap-2">
-            <Select
-              value={p.mode}
-              ariaLabel="Mode de permission"
-              testId="mode-select"
-              placement="top"
-              title="Maj+Tab change de mode · Échap interrompt · @ joint un fichier"
-              options={MODES.map((m) => ({ value: m.id, label: m.label }))}
-              onChange={(v) => p.onMode(v as PermissionMode)}
-              className="h-8 border-transparent bg-transparent text-xs text-fg-2 hover:text-fg"
-            />
+            <div className="flex items-center gap-1">
+              <Select
+                value={p.mode}
+                ariaLabel="Mode de permission"
+                testId="mode-select"
+                placement="top"
+                title="Maj+Tab change de mode · Échap interrompt · @ joint un fichier"
+                options={MODES.map((m) => ({ value: m.id, label: m.label }))}
+                onChange={(v) => p.onMode(v as PermissionMode)}
+                className="h-8 border-transparent bg-transparent text-xs text-fg-2 hover:text-fg"
+              />
+              {p.onUploadMedia && (
+                <>
+                  <button
+                    type="button"
+                    disabled={p.disabled}
+                    onClick={() => fileRef.current?.click()}
+                    aria-label="Joindre une image ou un PDF"
+                    title="Joindre une image ou un PDF (ou colle une image avec Ctrl+V)"
+                    data-testid="code-attach-media"
+                    className="flex size-8 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg disabled:opacity-50"
+                  >
+                    <IconPaperclip />
+                  </button>
+                  <input
+                    ref={fileRef}
+                    type="file"
+                    multiple
+                    hidden
+                    accept={MEDIA_ACCEPT}
+                    data-testid="code-media-input"
+                    onChange={(e) => {
+                      const files = [...(e.target.files ?? [])];
+                      e.target.value = '';
+                      media.addFiles(files);
+                    }}
+                  />
+                </>
+              )}
+            </div>
 
             {p.working ? (
               <Button
@@ -204,7 +254,7 @@ export function CodeComposer(p: CodeComposerProps) {
               <Button
                 variant="send"
                 onClick={submit}
-                disabled={p.disabled || !text.trim()}
+                disabled={!canSend}
                 aria-label="Envoyer"
               >
                 <IconSend />

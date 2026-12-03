@@ -6,10 +6,17 @@ import type {
   Query,
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
-import type { Effort, Engine, PermissionDecision, PermissionMode } from '@lumio/protocol';
+import type {
+  Effort,
+  Engine,
+  ImageMediaType,
+  PermissionDecision,
+  PermissionMode,
+} from '@lumio/protocol';
 import { randomUUID } from 'node:crypto';
 import {
   CLAUDE_CAPABILITIES,
+  type AdapterMedia,
   type AdapterSession,
   type AdapterSink,
   type AdapterStartOptions,
@@ -181,10 +188,59 @@ class ClaudeSession implements AdapterSession {
     }
   }
 
-  send(text: string): void {
+  send(text: string, media?: readonly AdapterMedia[]): void {
+    if (!media?.length) {
+      this.channel.push({
+        type: 'user',
+        message: { role: 'user', content: text },
+        parent_tool_use_id: null,
+      });
+      return;
+    }
+    const blocks: Array<
+      | {
+          type: 'image';
+          source: { type: 'base64'; media_type: ImageMediaType; data: string };
+        }
+      | {
+          type: 'document';
+          title?: string;
+          source: { type: 'base64'; media_type: 'application/pdf'; data: string };
+        }
+      | { type: 'text'; text: string }
+    > = [];
+    for (const m of media) {
+      if (m.kind === 'image') {
+        blocks.push({
+          type: 'image',
+          source: {
+            type: 'base64',
+            media_type: m.mediaType as ImageMediaType,
+            data: m.data.toString('base64'),
+          },
+        });
+      } else {
+        blocks.push({
+          type: 'document',
+          title: m.name,
+          source: {
+            type: 'base64',
+            media_type: 'application/pdf',
+            data: m.data.toString('base64'),
+          },
+        });
+      }
+    }
+    blocks.push({
+      type: 'text',
+      text: text.trim() ? text : 'Analyse les pièces jointes ci-dessus.',
+    });
     this.channel.push({
       type: 'user',
-      message: { role: 'user', content: text },
+      message: {
+        role: 'user',
+        content: blocks as unknown as SDKUserMessage['message']['content'],
+      },
       parent_tool_use_id: null,
     });
   }

@@ -12,4 +12,5 @@ export * from './skills';
 export * from './chat-projects';
 export * from './agents';
 export * from './usage';
+export * from './media';
 export { z } from 'zod';

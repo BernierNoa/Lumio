@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Id, McpServerStatusName, PermissionDecision, SessionStatus, TurnReason } from './common';
+import { MEDIA_MAX_PER_MESSAGE, MediaRef } from './media';
 import { RateLimitStatus, RateLimitWindow } from './usage';
 
 /**
@@ -33,7 +34,10 @@ const PlanItem = z.object({
 /** Charges utiles seules (sans sessionId/seq/ts) : ce que produit un adaptateur. */
 export const eventPayloads = {
   'session.status': z.object({ status: SessionStatus }),
-  'message.user': z.object({ text: z.string() }),
+  'message.user': z.object({
+    text: z.string(),
+    media: z.array(MediaRef).max(MEDIA_MAX_PER_MESSAGE).optional(),
+  }),
   'message.delta': z.object({ messageId: Id, text: z.string() }),
   'message.completed': z.object({ messageId: Id, text: z.string() }),
   'tool.call': z.object({ id: Id, name: z.string(), input: z.record(z.string(), z.unknown()) }),

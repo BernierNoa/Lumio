@@ -1,11 +1,13 @@
-import type {
-  ChatProjectDocInfo,
-  ChatProjectInfo,
-  ChatProjectPatch,
-  CoreConnection,
-  SessionInfo,
+import {
+  PDF_MAX_BYTES,
+  type ChatProjectDocInfo,
+  type ChatProjectInfo,
+  type ChatProjectPatch,
+  type CoreConnection,
+  type SessionInfo,
 } from '@lumio/protocol';
 import { createStore, type StoreApi } from 'zustand/vanilla';
+import { fileToBase64, isPdfFile } from '../chat/media';
 import type { CoreClient } from '../core/client';
 import type { ChatStore } from '../store';
 
@@ -59,6 +61,9 @@ export const TEXT_EXTENSIONS = [
   '.srt',
   '.vtt',
 ];
+
+/** Fichiers acceptés dans la base de connaissances (texte + PDF). */
+export const KNOWLEDGE_EXTENSIONS = [...TEXT_EXTENSIONS, '.pdf'];
 
 /**
  * Projets du Chat (comme sur claude.ai) : liste, page d'un projet, instructions et connaissances. Tout passe par le
@@ -184,10 +189,40 @@ export class ProjectsController {
     }
   }
 
-  /** Lit les fichiers choisis (texte seulement) et les ajoute ; renvoie les noms refusés. */
+  async addPdf(id: string, name: string, file: Blob): Promise<number> {
+    if (file.size <= 0) throw new Error('PDF vide.');
+    if (file.size > PDF_MAX_BYTES) {
+      throw new Error(`PDF trop volumineux (${Math.round(PDF_MAX_BYTES / (1024 * 1024))} Mo max).`);
+    }
+    try {
+      const dataBase64 = await fileToBase64(file);
+      const r = await this.client.request(
+        { type: 'chatProject.addPdf', chatProjectId: id, name, dataBase64 },
+        { timeoutMs: 60_000 },
+      );
+      if (r.command !== 'chatProject.addPdf') throw new Error('Réponse inattendue');
+      this.upsert(r.data.project);
+      if (this.store.getState().openId === id)
+        this.store.setState((s) => ({ docs: [...s.docs, r.data.doc] }));
+      return r.data.pages;
+    } catch (e) {
+      return this.fail(e);
+    }
+  }
+
+  /** Lit les fichiers choisis (texte ou PDF) et les ajoute ; renvoie les fichiers refusés avec la raison éventuelle. */
   async addFiles(id: string, files: readonly File[]): Promise<string[]> {
     const refused: string[] = [];
     for (const f of files) {
+      if (isPdfFile(f)) {
+        try {
+          await this.addPdf(id, f.name, f);
+        } catch (e) {
+          const msg = e instanceof Error ? e.message : String(e);
+          refused.push(msg ? `${f.name} (${msg})` : f.name);
+        }
+        continue;
+      }
       const text = await f.text().catch(() => '');
       if (!text || text.includes('\0')) {
         refused.push(f.name);
@@ -195,8 +230,9 @@ export class ProjectsController {
       }
       try {
         await this.addText(id, f.name, text);
-      } catch {
-        refused.push(f.name);
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : String(e);
+        refused.push(msg ? `${f.name} (${msg})` : f.name);
       }
     }
     return refused;
@@ -234,7 +270,11 @@ export class ProjectsController {
   }
 
   /** Démarre une conversation dans le projet avec un premier message ; renvoie la session (à afficher dans Chat). */
-  async startChat(chatProjectId: string, text: string): Promise<SessionInfo> {
+  async startChat(
+    chatProjectId: string,
+    text: string,
+    mediaIds: string[] = [],
+  ): Promise<SessionInfo> {
     const { settings } = this.chat.getState();
     const provider = settings.defaultChatProvider ?? 'claude';
     const model = settings.defaultChatModel;
@@ -251,7 +291,12 @@ export class ProjectsController {
     const session = r.data.session;
     this.chat.actions.setHistory(session, []);
     this.chat.actions.select(session.id);
-    await this.client.request({ type: 'session.send', sessionId: session.id, text });
+    await this.client.request({
+      type: 'session.send',
+      sessionId: session.id,
+      text,
+      ...(mediaIds.length ? { media: mediaIds } : {}),
+    });
     return session;
   }
 }

@@ -3,11 +3,25 @@ import type {
   AgentEventDraft,
   Effort,
   Engine,
+  MediaType,
   PermissionDecision,
   PermissionMode,
   Provider,
 } from '@lumio/protocol';
 import type { SdkMcpServer } from './mcp/launch';
+
+/** Pièce jointe riche résolue par le cœur et transmise à l'adaptateur (image ou PDF). */
+export interface AdapterMedia {
+  id: string;
+  kind: 'image' | 'pdf';
+  name: string;
+  mediaType: MediaType;
+  data: Buffer;
+  /** Chemin sur disque si le média est persisté dans `<dataDir>/media/`. */
+  filePath?: string;
+  /** Texte extrait du PDF (pour les adaptateurs sans lecture PDF native). */
+  extractedText?: string;
+}
 
 export interface AdapterStartOptions {
   cwd: string;
@@ -33,6 +47,8 @@ export interface AdapterStartOptions {
   plugins?: readonly string[];
   /** Skills proposés au modèle (filtre) ; absent = tous ceux que Claude Code découvre. Claude seulement. */
   skills?: readonly string[];
+  /** Dossier des médias persistés (`<dataDir>/media`) : ajouté aux dossiers lisibles (ex. Antigravity `--add-dir`). */
+  mediaDir?: string;
 }
 
 /** Canal par lequel un adaptateur remonte ce qui se passe, sans jamais connaître le stockage ni le WebSocket. */
@@ -48,8 +64,8 @@ export interface AdapterSink {
 
 /** Une session vivante d'un moteur (un process Claude Code, un rejeu de fixture…). */
 export interface AdapterSession {
-  /** Ajoute un message utilisateur au flux d'entrée (streaming obligatoire). */
-  send(text: string): void;
+  /** Ajoute un message utilisateur au flux d'entrée (streaming obligatoire), avec pièces jointes riches éventuelles. */
+  send(text: string, media?: readonly AdapterMedia[]): void;
   interrupt(): Promise<void>;
   setMode(mode: PermissionMode): Promise<void>;
   setModel(model: string): Promise<void>;

@@ -283,7 +283,10 @@ export function CodeConversation() {
         focusKey={selectedId}
         listFiles={(pid, q) => controller.listFiles(pid, q)}
         onMode={(m) => void controller.setMode(session.id, m)}
-        onSend={(text, attachments) => void controller.sendCode(session.id, text, attachments)}
+        onUploadMedia={(file, name, mediaType) => controller.uploadMedia(file, name, mediaType)}
+        onSend={(text, attachments, mediaIds) =>
+          void controller.sendCode(session.id, text, attachments, mediaIds)
+        }
         onStop={() => void controller.interrupt(session.id)}
       />
     </main>

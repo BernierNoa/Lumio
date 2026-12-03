@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import {
   CLAUDE_CAPABILITIES,
+  type AdapterMedia,
   type AdapterSession,
   type AdapterSink,
   type AdapterStartOptions,
@@ -124,11 +125,13 @@ class FakeSession implements AdapterSession {
       });
   }
 
-  send(text: string): void {
+  send(text: string, media?: readonly AdapterMedia[]): void {
     if (this.running) return;
     this.running = true;
     this.aborted = false;
-    this.runTurn(text)
+    const mediaTag = media?.length ? media.map((m) => m.name).join(', ') : '';
+    const prompt = text.trim() ? text : mediaTag ? `[Pièces jointes : ${mediaTag}]` : '';
+    this.runTurn(prompt)
       .catch((e: unknown) => this.sink.crash(e))
       .finally(() => {
         this.running = false;

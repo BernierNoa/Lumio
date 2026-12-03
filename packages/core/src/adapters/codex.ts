@@ -1,8 +1,12 @@
 import type { Effort, Engine, PermissionMode } from '@lumio/protocol';
 import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import {
   CODEX_CAPABILITIES,
+  type AdapterMedia,
   type AdapterSession,
   type AdapterSink,
   type AdapterStartOptions,
@@ -80,12 +84,13 @@ class CodexSession implements AdapterSession {
     return 'workspace-write';
   }
 
-  private buildArgs(prompt: string): string[] {
+  private buildArgs(prompt: string, imagePaths: readonly string[] = []): string[] {
     const base = ['--json', '--skip-git-repo-check', '--ignore-user-config'];
     if (this.model) base.push('-m', this.model);
     if (this.effort)
       base.push('-c', `model_reasoning_effort="${this.effort === 'max' ? 'xhigh' : this.effort}"`);
     if (this.mcpPrepared?.configArgs.length) base.push(...this.mcpPrepared.configArgs);
+    for (const img of imagePaths) base.push('-i', img);
 
     if (this.threadId) {
       return ['exec', 'resume', ...base, this.threadId, prompt];
@@ -99,12 +104,41 @@ class CodexSession implements AdapterSession {
     return args;
   }
 
-  send(text: string): void {
+  send(text: string, media?: readonly AdapterMedia[]): void {
     if (this.closed || this.activeChild) return;
     this.interrupted = false;
     this.mapper.resetTurn();
     const binary = this.opts.binary ?? process.env['LUMIO_CODEX_BIN'] ?? 'codex';
-    const args = this.buildArgs(text);
+    const imagePaths: string[] = [];
+    const pdfBlocks: string[] = [];
+    let tempDir: string | null = null;
+    const cleanupTemp = () => {
+      if (!tempDir) return;
+      rmSync(tempDir, { recursive: true, force: true });
+      tempDir = null;
+    };
+    for (const m of media ?? []) {
+      if (m.kind === 'image') {
+        if (m.filePath) {
+          imagePaths.push(m.filePath);
+        } else {
+          tempDir ??= mkdtempSync(join(tmpdir(), 'lumio-codex-img-'));
+          const ext = m.mediaType.split('/')[1]?.replace('jpeg', 'jpg') ?? 'png';
+          const fp = join(tempDir, `${m.id}.${ext}`);
+          writeFileSync(fp, m.data, { mode: 0o600 });
+          imagePaths.push(fp);
+        }
+      } else {
+        const safeName = m.name.replace(/["<>&]/g, (c) => `&#${c.charCodeAt(0)};`);
+        const body = m.extractedText?.trim()
+          ? m.extractedText.replace(/<\/document>/gi, '<\\/document>')
+          : '[Aucun texte extractible dans ce PDF — document probablement scanné.]';
+        pdfBlocks.push(`<document name="${safeName}">\n${body}\n</document>`);
+      }
+    }
+    const baseText = text.trim() ? text : 'Analyse les pièces jointes ci-dessus.';
+    const finalPrompt = pdfBlocks.length ? `${pdfBlocks.join('\n\n')}\n\n${baseText}` : baseText;
+    const args = this.buildArgs(finalPrompt, imagePaths);
     const child = spawn(binary, args, {
       cwd: this.start.cwd,
       env: this.buildEnv(),
@@ -143,11 +177,13 @@ class CodexSession implements AdapterSession {
     }
 
     child.on('error', (err) => {
+      cleanupTemp();
       if (this.activeChild === child) this.activeChild = null;
       if (!this.closed) this.sink.crash(err);
     });
 
     child.on('exit', (code) => {
+      cleanupTemp();
       if (this.activeChild === child) this.activeChild = null;
       if (this.closed) return;
       if (!turnCompleted) {

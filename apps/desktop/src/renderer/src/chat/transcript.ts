@@ -1,8 +1,8 @@
-import type { AgentEvent, PermissionDecision, SessionStatus } from '@lumio/protocol';
+import type { AgentEvent, MediaRef, PermissionDecision, SessionStatus } from '@lumio/protocol';
 
 /** Éléments affichés dans la conversation, dérivés du journal d'événements (source de vérité). */
 export type TranscriptItem =
-  | { kind: 'user'; seq: number; text: string }
+  | { kind: 'user'; seq: number; text: string; media?: MediaRef[] }
   | { kind: 'assistant'; id: string; seq: number; text: string; streaming: boolean }
   | {
       kind: 'permission';
@@ -39,7 +39,12 @@ export function buildTranscript(events: readonly AgentEvent[]): TranscriptItem[]
   for (const e of events) {
     switch (e.type) {
       case 'message.user':
-        items.push({ kind: 'user', seq: e.seq, text: e.text });
+        items.push({
+          kind: 'user',
+          seq: e.seq,
+          text: e.text,
+          ...(e.media?.length ? { media: e.media } : {}),
+        });
         break;
       case 'message.delta': {
         let item = assistant.get(e.messageId);

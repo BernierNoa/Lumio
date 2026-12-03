@@ -1,6 +1,8 @@
 import type {
   CoreConnection,
   Effort,
+  MediaRef,
+  MediaType,
   PermissionMode,
   ProjectInfo,
   Provider,
@@ -8,6 +10,7 @@ import type {
 } from '@lumio/protocol';
 import type { CoreClient } from '../core/client';
 import type { ChatStore } from '../store';
+import { fileToBase64 } from './media';
 
 export const MODELS = [
   { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
@@ -92,22 +95,39 @@ export class ChatController {
     return session;
   }
 
+  /** Dépose une image ou un PDF auprès du cœur ; renvoie la référence légère à joindre à `session.send`. */
+  async uploadMedia(file: File, name: string, mediaType: MediaType): Promise<MediaRef> {
+    const dataBase64 = await fileToBase64(file);
+    const r = await this.client.request(
+      { type: 'media.upload', name, mediaType, dataBase64 },
+      { timeoutMs: 60_000 },
+    );
+    if (r.command !== 'media.upload') throw new Error('Réponse inattendue');
+    return r.data.media;
+  }
+
   /** Envoie un message ; crée la conversation si aucune n'est sélectionnée. */
   async send(
     text: string,
     model: string,
     provider?: Provider,
     effort?: Effort | null,
+    mediaIds: string[] = [],
   ): Promise<void> {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed && mediaIds.length === 0) return;
     try {
       const { selectedId, sessions } = this.store.getState();
       const session =
         selectedId && sessions[selectedId]
           ? sessions[selectedId]
           : await this.createSession(model, provider, effort);
-      await this.client.request({ type: 'session.send', sessionId: session.id, text: trimmed });
+      await this.client.request({
+        type: 'session.send',
+        sessionId: session.id,
+        text: trimmed,
+        ...(mediaIds.length ? { media: mediaIds } : {}),
+      });
     } catch (e) {
       this.fail(e);
     }
@@ -278,15 +298,21 @@ export class ChatController {
     if (created) await this.remove(sessionId);
   }
 
-  async sendCode(sessionId: string, text: string, attachments: string[] = []): Promise<void> {
+  async sendCode(
+    sessionId: string,
+    text: string,
+    attachments: string[] = [],
+    mediaIds: string[] = [],
+  ): Promise<void> {
     const t = text.trim();
-    if (!t) return;
+    if (!t && mediaIds.length === 0) return;
     try {
       await this.client.request({
         type: 'session.send',
         sessionId,
         text: t,
         ...(attachments.length ? { attachments } : {}),
+        ...(mediaIds.length ? { media: mediaIds } : {}),
       });
     } catch (e) {
       this.fail(e);

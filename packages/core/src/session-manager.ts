@@ -17,8 +17,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { classifyError } from './errors';
 import { detectGit, validateMentions, validateProjectDir } from './projects';
-import { CAPABILITIES_BY_PROVIDER, type AdapterSession, type AgentAdapter } from './adapter';
+import {
+  CAPABILITIES_BY_PROVIDER,
+  type AdapterMedia,
+  type AdapterSession,
+  type AgentAdapter,
+} from './adapter';
 import { silentLogger, type Logger } from './logger';
+import type { MediaStore } from './media';
 import type { McpLaunch, McpLaunchResolver } from './mcp/registry';
 import type { EffectiveClaude } from './settings';
 import type { Repo } from './storage/repo';
@@ -91,6 +97,8 @@ export class SessionManager {
       };
       /** Agents : contexte (rôle, instructions, mission, connaissances, équipe) de la conversation d'un agent. */
       agents?: { contextOf: (sessionId: string) => string | undefined };
+      /** Stockage des médias (images et PDF joints aux messages). */
+      media?: MediaStore;
     } = {},
   ) {}
 
@@ -239,6 +247,7 @@ export class SessionManager {
             : {}),
           // Chat : sans outil, donc sans skill (rien à charger, rien à lister).
           ...(session.kind === 'code' ? (this.options.skills?.launch(session) ?? {}) : {}),
+          ...(this.options.media?.dir ? { mediaDir: this.options.media.dir } : {}),
         },
         {
           emit: (draft) => {
@@ -266,39 +275,75 @@ export class SessionManager {
     return this.start(sessionId);
   }
 
-  send(sessionId: string, input: string, attachments: readonly string[] = []): void {
+  send(
+    sessionId: string,
+    input: string,
+    attachments: readonly string[] = [],
+    mediaIds: readonly string[] = [],
+  ): void {
     const session = this.require(sessionId);
     if (session.status === 'working' || session.status === 'waiting') {
       throw new ProtocolError('session_busy', 'Un tour est déjà en cours');
     }
+    const storedMedia = mediaIds.length
+      ? (() => {
+          if (!this.options.media) {
+            throw new ProtocolError('invalid_attachment', 'Stockage média indisponible');
+          }
+          return this.options.media.resolveIds(mediaIds);
+        })()
+      : [];
+    if (!input.trim() && storedMedia.length === 0) {
+      throw new ProtocolError('invalid_message', 'Un message ou une pièce jointe est requis');
+    }
     // Mentions `@` : validées AVANT tout démarrage (Claude Code les lit sans demander de permission).
     let text = input;
-    if (session.kind === 'code') {
+    if (session.kind === 'code' && (input.trim() || attachments.length)) {
       validateMentions(input, attachments, session.cwd);
       const missing = attachments.filter((a) => !input.includes(`@${a}`));
-      if (missing.length) text = `${input} ${missing.map((a) => `@${a}`).join(' ')}`;
+      if (missing.length) text = `${input} ${missing.map((a) => `@${a}`).join(' ')}`.trim();
     }
     this.start(sessionId);
     const live = this.live.get(sessionId);
     if (!live) throw new ProtocolError('session_not_running', 'Session non démarrée');
+    const titleSource =
+      text.trim() ||
+      storedMedia
+        .map((m) => m.ref.name)
+        .join(', ');
     if (
       session.kind === 'chat' &&
       session.title === DEFAULT_CHAT_TITLE &&
       !this.pendingTitle.has(sessionId)
     ) {
-      this.pendingTitle.set(sessionId, snippet(text, 48)); // chat : titre après le premier échange
+      this.pendingTitle.set(sessionId, snippet(titleSource, 48)); // chat : titre après le premier échange
     } else if (session.kind === 'code' && session.title === DEFAULT_CODE_TITLE) {
       // code : le tour peut attendre une permission, on nomme la session dès le premier message
       this.patch(sessionId, {
-        title: snippet(input.replace(/^(\[\w+\]\s*)/, ''), 48) || DEFAULT_CODE_TITLE,
+        title: snippet(titleSource.replace(/^(\[\w+\]\s*)/, ''), 48) || DEFAULT_CODE_TITLE,
       });
     }
-    this.emit(sessionId, { type: 'message.user', text }, live);
+    const mediaRefs = storedMedia.map((m) => m.ref);
+    this.emit(
+      sessionId,
+      { type: 'message.user', text, ...(mediaRefs.length ? { media: mediaRefs } : {}) },
+      live,
+    );
     this.setStatus(sessionId, 'working', live);
     const prefix = live.contextPrefix;
     delete live.contextPrefix;
+    const adapterMedia: AdapterMedia[] = storedMedia.map((m) => ({
+      id: m.ref.id,
+      kind: m.ref.kind,
+      name: m.ref.name,
+      mediaType: m.ref.mediaType,
+      data: m.data,
+      ...(m.filePath === undefined ? {} : { filePath: m.filePath }),
+      ...(m.extractedText === undefined ? {} : { extractedText: m.extractedText }),
+    }));
+    const fullText = prefix ? `${prefix}\n\n---\n\n${text}` : text;
     try {
-      live.adapterSession.send(prefix ? `${prefix}\n\n---\n\n${text}` : text);
+      live.adapterSession.send(fullText, adapterMedia.length ? adapterMedia : undefined);
     } catch (e) {
       this.crash(sessionId, live, e);
     }
@@ -513,6 +558,13 @@ export class SessionManager {
     this.broadcast(event);
     switch (toPersist.type) {
       case 'message.user':
+        this.patch(sessionId, {
+          preview: snippet(
+            toPersist.text || toPersist.media?.map((m) => m.name).join(', ') || '',
+            140,
+          ),
+        });
+        break;
       case 'message.completed':
         this.patch(sessionId, { preview: snippet(toPersist.text, 140) });
         break;

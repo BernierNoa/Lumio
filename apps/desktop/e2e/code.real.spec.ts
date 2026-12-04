@@ -34,7 +34,7 @@ test('demander à Claude de modifier un fichier d’un vrai projet, valider la p
   await page.getByTestId('new-session').click();
   await expect(page.getByTestId('mode-select')).toHaveAttribute('data-value', 'default');
 
-  const box = page.getByLabel('Message');
+  const box = page.getByLabel('Message', { exact: true });
   await box.fill(
     'Remplace tout le contenu de @hello.txt par exactement : bonjour. Utilise un outil d’édition, sans commentaire.',
   );
@@ -58,9 +58,9 @@ test('demander à Claude de modifier un fichier d’un vrai projet, valider la p
   await page.getByTestId('code-session').click();
   await expect(page.getByTestId('tool-card').first()).toBeVisible();
   await page
-    .getByLabel('Message')
+    .getByLabel('Message', { exact: true })
     .fill('Quel fichier viens-tu de modifier ? Réponds par son nom seul.');
-  await page.getByLabel('Message').press('Enter');
+  await page.getByLabel('Message', { exact: true }).press('Enter');
   await expect(
     page.locator('[data-testid="msg-assistant"][data-streaming="false"]').last(),
   ).toContainText(/hello/i, { timeout: 180_000 });

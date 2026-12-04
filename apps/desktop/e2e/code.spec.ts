@@ -7,7 +7,7 @@ const snap = async (page: Page, name: string) => {
 };
 
 async function type(page: Page, text: string) {
-  const box = page.getByLabel('Message');
+  const box = page.getByLabel('Message', { exact: true });
   await box.click();
   await box.fill(text);
   await box.press('Enter');
@@ -85,7 +85,7 @@ test('projet, session, outils, permissions, plan, modes, Échap, redémarrage', 
   expect(await page.getByTestId('permission-card').count()).toBe(before);
 
   // Maj+Tab : default → acceptEdits → plan
-  const box = page.getByLabel('Message');
+  const box = page.getByLabel('Message', { exact: true });
   await box.click();
   await box.press('Shift+Tab');
   await expect(page.getByTestId('mode-select')).toHaveAttribute('data-value', 'acceptEdits');
@@ -201,7 +201,7 @@ test('pièces jointes @ : auto-complétion au clavier, et refus d’un chemin ho
   await page.getByTestId('add-project').click();
   await page.getByTestId('new-session').click();
 
-  const box = page.getByLabel('Message');
+  const box = page.getByLabel('Message', { exact: true });
   await box.click();
   await box.type('explique @RE');
   const list = page.getByTestId('mention-list');

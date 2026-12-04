@@ -27,12 +27,12 @@ test('sessions de code côte à côte : onglets, split, Échap isolé, brouillon
   await expect(page.getByTestId('code-tab')).toHaveCount(2);
 
   // Brouillon conservé lorsqu'on change d'onglet.
-  await page.getByLabel('Message').fill('brouillon beta');
+  await page.getByLabel('Message', { exact: true }).fill('brouillon beta');
   await page.getByTestId('code-tab').nth(0).getByRole('tab').click();
-  await expect(page.getByLabel('Message')).toHaveValue('');
+  await expect(page.getByLabel('Message', { exact: true })).toHaveValue('');
   await page.getByTestId('code-tab').nth(1).getByRole('tab').click();
-  await expect(page.getByLabel('Message')).toHaveValue('brouillon beta');
-  await page.getByLabel('Message').fill('');
+  await expect(page.getByLabel('Message', { exact: true })).toHaveValue('brouillon beta');
+  await page.getByLabel('Message', { exact: true }).fill('');
 
   // Ouvre la session de projet-alpha côte à côte via le bouton Split au survol.
   await projA.getByTestId('code-session').hover();
@@ -44,13 +44,13 @@ test('sessions de code côte à côte : onglets, split, Échap isolé, brouillon
   const pane2 = page.getByTestId('code-pane').nth(1);
 
   // Lance [perm] dans le volet 1 et [slow] dans le volet 2 en parallèle.
-  const box1 = pane1.getByLabel('Message');
+  const box1 = pane1.getByLabel('Message', { exact: true });
   await box1.click();
   await box1.fill('[perm] édite beta');
   await box1.press('Enter');
   await expect(pane1.getByTestId('permission-card')).toBeVisible();
 
-  const box2 = pane2.getByLabel('Message');
+  const box2 = pane2.getByLabel('Message', { exact: true });
   await box2.click();
   await box2.fill('[slow] travail long alpha');
   await box2.press('Enter');

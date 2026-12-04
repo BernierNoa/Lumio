@@ -129,7 +129,7 @@ test('échec d’authentification Claude : message clair avec la commande à lan
 
 test('Maj+Entrée saute une ligne, Entrée envoie', async () => {
   const { app, page } = await launch(newUserData(), { LUMIO_FAKE_DELAY: '0' });
-  const box = page.getByLabel('Message');
+  const box = page.getByLabel('Message', { exact: true });
   await box.click();
   await box.type('ligne 1');
   await box.press('Shift+Enter');

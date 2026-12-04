@@ -64,7 +64,7 @@ export async function launch(
 }
 
 export async function send(page: Page, text: string): Promise<void> {
-  const box = page.getByLabel('Message');
+  const box = page.getByLabel('Message', { exact: true });
   await box.click();
   await box.fill(text);
   await box.press('Enter');

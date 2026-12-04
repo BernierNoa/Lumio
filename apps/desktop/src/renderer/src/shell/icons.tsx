@@ -217,3 +217,36 @@ export const IconPanelLeft = () => (
     <path d="M9 4v16" />
   </Svg>
 );
+export const IconMic = () => (
+  <Svg>
+    <rect x="9" y="2.5" width="6" height="11" rx="3" />
+    <path d="M5 10.5a7 7 0 0 0 14 0M12 17.5v4M8.5 21.5h7" />
+  </Svg>
+);
+export const IconMicOff = () => (
+  <Svg>
+    <path d="M9 5.5a3 3 0 0 1 6 0v5a3 3 0 0 1-.4 1.5" />
+    <path d="M5 10.5a7 7 0 0 0 11.4 5.4M12 17.5v4M8.5 21.5h7M3 3l18 18" />
+  </Svg>
+);
+export const IconVolume = () => (
+  <Svg>
+    <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+    <path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" />
+  </Svg>
+);
+export const IconAudioLines = () => (
+  <Svg>
+    <path d="M4 10v4M8 6v12M12 3v18M16 7v10M20 10v4" />
+  </Svg>
+);
+export const IconDownload = () => (
+  <Svg>
+    <path d="M12 3v12m0 0-4-4m4 4 4-4M4 19h16" />
+  </Svg>
+);
+export const IconX = () => (
+  <Svg>
+    <path d="M18 6 6 18M6 6l12 12" />
+  </Svg>
+);

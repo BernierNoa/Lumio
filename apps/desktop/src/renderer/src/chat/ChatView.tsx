@@ -77,7 +77,7 @@ export function ChatView() {
   return (
     <>
       <ConversationList />
-      <main className="flex min-w-0 flex-1 flex-col bg-bg" aria-label="Conversation">
+      <main className="relative flex min-w-0 flex-1 flex-col bg-bg" aria-label="Conversation">
         <StatusBanners />
         <ConversationView />
       </main>

@@ -1,6 +1,6 @@
 import { EffortBar, Select } from '@lumio/ui';
 import type { Effort, PermissionMode, Provider } from '@lumio/protocol';
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 import {
   PROVIDER_INFO,
@@ -9,7 +9,7 @@ import {
   modelsForProvider,
 } from '../app/providers-ui';
 import { ToolCard } from '../code/ToolCard';
-import { IconChat, IconGlobe, IconPlug } from '../shell/icons';
+import { IconChat, IconGlobe, IconPlug, IconStop, IconVolume } from '../shell/icons';
 import { DismissibleNotice } from '../shell/Notice';
 import { Composer } from './Composer';
 import { choiceOf, effortControl, groupModels } from './effort';
@@ -17,7 +17,8 @@ import { CompactedDivider, ContextMeter } from './ContextMeter';
 import { ErrorCard, PermissionCard } from './ErrorCards';
 import { Markdown } from './Markdown';
 import { MessageMedia } from './MediaTray';
-import { useChat, useRuntime } from './runtime';
+import { useChat, useRuntime, useVoice } from './runtime';
+import { VoiceChatOverlay } from '../voice/VoiceChatOverlay';
 import { buildTranscript, isThinking, type TranscriptItem } from './transcript';
 
 export function Thinking() {
@@ -44,8 +45,12 @@ export function Thinking() {
 
 export function Message({
   item,
+  speaking,
+  onToggleSpeak,
 }: {
   item: Extract<TranscriptItem, { kind: 'user' | 'assistant' }>;
+  speaking?: boolean;
+  onToggleSpeak?: () => void;
 }) {
   if (item.kind === 'user') {
     return (
@@ -66,7 +71,25 @@ export function Message({
         <span className="size-2.5 rounded-full bg-accent shadow-accent" />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="mb-1 text-xs font-medium text-fg-2">Lumio</div>
+        <div className="mb-1 flex items-center gap-2 text-xs font-medium text-fg-2">
+          <span>Lumio</span>
+          {!item.streaming && item.text.trim() && onToggleSpeak && (
+            <button
+              type="button"
+              onClick={onToggleSpeak}
+              aria-label={speaking ? 'Arrêter la lecture' : 'Écouter la réponse'}
+              title={speaking ? 'Arrêter la lecture' : 'Écouter avec la voix de Lumio'}
+              data-testid="msg-speak"
+              className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] transition ${
+                speaking
+                  ? 'bg-accent/15 text-accent'
+                  : 'text-fg-2 hover:bg-panel-3 hover:text-fg'
+              }`}
+            >
+              {speaking ? <IconStop /> : <IconVolume />}
+            </button>
+          )}
+        </div>
         <Markdown text={item.text} />
         {item.streaming && (
           <span
@@ -155,7 +178,9 @@ export function Skeleton() {
 }
 
 export function ConversationView() {
-  const { controller, engine, store, browser } = useRuntime();
+  const { controller, engine, store, browser, voice } = useRuntime();
+  const dictating = useVoice((s) => s.dictating);
+  const speakingMessageId = useVoice((s) => s.speakingMessageId);
   const selectedId = useChat((s) => s.selectedId);
   const session = useChat((s) => (s.selectedId ? s.sessions[s.selectedId] : undefined));
   const events = useChat((s) => (s.selectedId ? s.events[s.selectedId] : undefined));
@@ -225,6 +250,10 @@ export function ConversationView() {
   }, [selectedId]);
 
   const unavailable = link !== 'open' || coreState === 'failed' || coreState === 'restarting';
+
+  useEffect(() => {
+    voice.updateSendContext({ model, provider, effort });
+  }, [voice, model, provider, effort]);
   const reason =
     coreState === 'failed'
       ? 'Le cœur est arrêté'
@@ -424,6 +453,15 @@ export function ConversationView() {
                     <Message
                       key={`${item.kind}-${item.kind === 'user' ? item.seq : item.id}`}
                       item={item}
+                      speaking={item.kind === 'assistant' && speakingMessageId === item.id}
+                      onToggleSpeak={
+                        item.kind === 'assistant'
+                          ? () => {
+                              if (speakingMessageId === item.id) voice.stopSpeaking();
+                              else voice.speakText(item.text, { messageId: item.id });
+                            }
+                          : undefined
+                      }
                     />
                   );
                 case 'error':
@@ -466,10 +504,22 @@ export function ConversationView() {
         {...(reason ? { disabledReason: reason } : {})}
         working={Boolean(working)}
         focusKey={selectedId}
+        dictating={dictating}
+        onToggleDictation={(appendText) => {
+          if (dictating) {
+            void voice.stopDictation().then((spoken) => {
+              if (spoken) appendText(spoken);
+            });
+          } else {
+            void voice.startDictation();
+          }
+        }}
+        onOpenVoiceChat={() => void voice.openVoiceChat({ model, provider, effort })}
         onUploadMedia={(file, name, mediaType) => controller.uploadMedia(file, name, mediaType)}
         onSend={(text, mediaIds) => void controller.send(text, model, provider, effort, mediaIds)}
         onStop={() => session && void controller.interrupt(session.id)}
       />
+      <VoiceChatOverlay />
     </>
   );
 }

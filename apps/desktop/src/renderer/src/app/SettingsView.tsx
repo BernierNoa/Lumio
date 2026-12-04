@@ -15,11 +15,13 @@ import type { AppInfo } from '../env';
 import { SHORTCUTS, displayKeys } from '../shortcuts';
 import { IconCheck, IconCopy } from '../shell/icons';
 import { AppearanceSection } from './AppearanceSection';
+import { VoiceSettingsSection } from '../voice/VoiceSettingsSection';
 import { buildDiagnostic } from './diagnostic';
 
 const SECTIONS = [
   { id: 'general', label: 'Général' },
   { id: 'appearance', label: 'Apparence' },
+  { id: 'voice', label: 'Voix' },
   { id: 'providers', label: 'Fournisseurs' },
   { id: 'model', label: 'Modèle et permissions' },
   { id: 'claude', label: 'Claude Code' },
@@ -286,6 +288,7 @@ export function SettingsView() {
           )}
 
           {section === 'appearance' && <AppearanceSection />}
+          {section === 'voice' && <VoiceSettingsSection />}
 
           {section === 'providers' && (
             <>

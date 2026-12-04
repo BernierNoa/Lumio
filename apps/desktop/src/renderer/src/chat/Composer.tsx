@@ -1,7 +1,7 @@
 import { Button } from '@lumio/ui';
 import type { MediaRef, MediaType } from '@lumio/protocol';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { IconPaperclip, IconSend, IconStop } from '../shell/icons';
+import { IconAudioLines, IconMic, IconPaperclip, IconSend, IconStop } from '../shell/icons';
 import { MEDIA_ACCEPT } from './media';
 import { MediaTray, useMediaAttachments } from './MediaTray';
 
@@ -14,6 +14,11 @@ export interface ComposerProps {
   onStop: () => void;
   /** Change pour redonner le focus (ex. nouvelle conversation). */
   focusKey?: string | null;
+  /** Dictée micro dans le champ texte. */
+  dictating?: boolean;
+  onToggleDictation?: (appendText: (spoken: string) => void) => void;
+  /** Ouvre le mode Chat vocal direct. */
+  onOpenVoiceChat?: () => void;
 }
 
 const rejectUpload = () => Promise.reject(new Error('Envoi de pièces jointes indisponible'));
@@ -27,6 +32,9 @@ export function Composer({
   onUploadMedia,
   onStop,
   focusKey,
+  dictating,
+  onToggleDictation,
+  onOpenVoiceChat,
 }: ComposerProps) {
   const [text, setText] = useState('');
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -116,6 +124,40 @@ export function Composer({
             aria-label="Message"
             className="max-h-[200px] min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-sm text-fg outline-none placeholder:text-fg-2 disabled:opacity-60"
           />
+          {onToggleDictation && (
+            <button
+              type="button"
+              disabled={disabled || working}
+              onClick={() =>
+                onToggleDictation((spoken) =>
+                  setText((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken)),
+                )
+              }
+              aria-label={dictating ? 'Arrêter la dictée' : 'Dicter un message'}
+              title={dictating ? 'Arrêter la dictée et transcrire' : 'Dicter au micro (Whisper local)'}
+              data-testid="chat-dictate"
+              className={`flex size-9 shrink-0 items-center justify-center rounded-xl transition disabled:opacity-50 ${
+                dictating
+                  ? 'animate-pulse bg-danger/20 text-danger ring-1 ring-danger/50'
+                  : 'text-fg-2 hover:bg-panel-3 hover:text-fg'
+              }`}
+            >
+              <IconMic />
+            </button>
+          )}
+          {onOpenVoiceChat && (
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={onOpenVoiceChat}
+              aria-label="Ouvrir le Chat vocal"
+              title="Parler directement en Chat vocal (100 % local)"
+              data-testid="chat-voice-open"
+              className="flex size-9 shrink-0 items-center justify-center rounded-xl text-accent transition hover:bg-accent/15 disabled:opacity-50"
+            >
+              <IconAudioLines />
+            </button>
+          )}
           {working ? (
             <Button
               variant="ghost"

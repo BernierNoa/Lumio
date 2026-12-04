@@ -1,5 +1,6 @@
+import { isWeb } from '../host/web-host';
 import type { CoreConnection } from '@lumio/protocol';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useStore } from 'zustand';
 import { CoreClient } from '../core/client';
 import { createChatStore, type ChatState, type ChatStore } from '../store';
@@ -22,6 +23,7 @@ import { AgentsController } from '../agents/agents-controller';
 import { UsageController } from '../usage/usage-controller';
 import { LIMIT_WARN, limitAlertKey, windowLabel } from '../usage/usage-logic';
 import { CONNECT_TIMEOUT_MS, RemoteController } from '../remote/remote-controller';
+import { VoiceController, type VoiceUiState } from '../voice/voice-controller';
 
 export interface Runtime {
   store: ChatStore;
@@ -42,6 +44,8 @@ export interface Runtime {
   agents: AgentsController;
   /** Quotas et recherche globale de la machine affichée. */
   usage: UsageController;
+  /** Voix locale (multi-voix Piper/système + Chat vocal Whisper). */
+  voice: VoiceController;
   /** Serveurs distants (gérés par le cœur local) et machine affichée. */
   remote: RemoteController;
   /** Client du cœur LOCAL (identique à `client` quand l'interface affiche ce PC). */
@@ -116,7 +120,8 @@ export function createRuntime(): Runtime {
   const getEngine = () => engine;
   const remote = new RemoteController(localClient ?? client, client, machine);
   const controller = new ChatController(client, store, getEngine, () =>
-    machine ? remote.pickFolder() : window.lumio.pickFolder(),
+    // Serveur distant ou interface web : sélecteur de dossiers du cœur (`fs.listDirs`), pas le sélecteur natif.
+    machine || isWeb() ? remote.pickFolder() : window.lumio.pickFolder(),
   );
   return {
     store,
@@ -133,6 +138,7 @@ export function createRuntime(): Runtime {
     projects: new ProjectsController(client, store, getEngine),
     agents: new AgentsController(client, store, (id) => controller.select(id)),
     usage: new UsageController(client),
+    voice: new VoiceController(client, store, controller),
     engine: getEngine,
   };
 }
@@ -160,6 +166,9 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
 
     // Une session de code non affichée qui attend ta réponse : pastille dans la liste + notification système.
     const stopWatch = runtime.store.subscribe((state, prev) => {
+      if (state.link === 'open' && prev.link !== 'open') {
+        void runtime.voice.refreshStatus();
+      }
       if (state.codeWorkspace !== prev.codeWorkspace) {
         saveCodeWorkspace(activeMachine(), state.codeWorkspace);
       }
@@ -237,6 +246,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
       clearInterval(clock);
       stopRemote();
       stopRemoteRefresh();
+      runtime.voice.dispose();
       runtime.client.close();
       if (runtime.localClient !== runtime.client) runtime.localClient.close();
     };
@@ -253,4 +263,13 @@ export function useRuntime(): Runtime {
 
 export function useChat<T>(selector: (s: ChatState) => T): T {
   return useStore(useRuntime().store, selector);
+}
+
+export function useVoice<T>(selector: (s: VoiceUiState) => T): T {
+  const { voice } = useRuntime();
+  return useSyncExternalStore(
+    voice.subscribe,
+    () => selector(voice.getState()),
+    () => selector(voice.getState()),
+  );
 }

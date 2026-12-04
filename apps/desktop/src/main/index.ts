@@ -189,6 +189,24 @@ function createWindow(): void {
   const win = new BrowserWindow(
     windowOptions(join(here, '../preload/index.cjs'), existsSync(icon) ? icon : undefined),
   );
+  // Permission micro (audio uniquement) pour le Chat vocal sur l'origine fiable de l'interface.
+  win.webContents.session.setPermissionRequestHandler((wc, permission, callback, details) => {
+    if (permission === 'media' && trusted(wc.getURL())) {
+      const types = (details as { mediaTypes?: string[] } | undefined)?.mediaTypes;
+      const audioOnly = !types || (types.includes('audio') && !types.includes('video'));
+      callback(audioOnly);
+      return;
+    }
+    callback(false);
+  });
+  win.webContents.session.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => {
+    const url = wc?.getURL() || requestingOrigin;
+    if (permission === 'media' && trusted(url)) {
+      const mediaType = (details as { mediaType?: string } | undefined)?.mediaType;
+      return !mediaType || mediaType === 'audio';
+    }
+    return false;
+  });
   win.once('ready-to-show', () => win.show());
 
   // Aucune navigation ni nouvelle fenêtre dans l'app : les liens externes partent au navigateur.

@@ -119,6 +119,7 @@ export class ChatController {
     provider?: Provider,
     effort?: Effort | null,
     mediaIds: string[] = [],
+    voiceMode?: boolean,
   ): Promise<void> {
     const trimmed = text.trim();
     if (!trimmed && mediaIds.length === 0) return;
@@ -133,6 +134,7 @@ export class ChatController {
         sessionId: session.id,
         text: trimmed,
         ...(mediaIds.length ? { media: mediaIds } : {}),
+        ...(voiceMode ? { voiceMode: true } : {}),
       });
     } catch (e) {
       this.fail(e);

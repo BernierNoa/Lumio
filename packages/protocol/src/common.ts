@@ -1,4 +1,11 @@
 import { z } from 'zod';
+import {
+  VoiceEngine,
+  VoiceId,
+  VoiceInputMode,
+  VoiceLanguage,
+  WhisperModelId,
+} from './voice';
 
 export const SessionKind = z.enum(['chat', 'code']);
 export type SessionKind = z.infer<typeof SessionKind>;
@@ -367,6 +374,24 @@ export const AppSettings = z.object({
   autoCompactRatio: z.number().min(0).max(0.95).default(0),
   /** Thème visuel de l'interface (`system` suit la préférence clair/sombre du système). */
   theme: ThemeId,
+  /** Voix sélectionnée pour Lumio (ex. `fr_FR-siwis-medium` ou `system:...`). */
+  voiceId: VoiceId.default('fr_FR-siwis-medium'),
+  /** Moteur de synthèse vocale local (`piper` ou `system`). */
+  voiceEngine: VoiceEngine.default('piper'),
+  /** Vitesse de lecture de la voix (0.6 à 1.6 ; 1 = normale). */
+  voiceSpeed: z.number().min(0.6).max(1.6).default(1),
+  /** Lire automatiquement les réponses dans le Chat texte. */
+  voiceAutoSpeak: z.boolean().default(false),
+  /** Mode micro du Chat vocal : Appuyer pour parler (`ptt`) ou Mains-libres (`vad`). */
+  voiceInputMode: VoiceInputMode.default('vad'),
+  /** Langue de reconnaissance vocale (`auto`, `fr`, `en`). */
+  voiceLanguage: VoiceLanguage.default('fr'),
+  /** Modèle whisper.cpp local utilisé pour transcrire la voix. */
+  voiceSttModel: WhisperModelId.default('base'),
+  /** Identifiant du microphone préféré (chaîne vide = micro par défaut du système). */
+  voiceMicDeviceId: z.string().max(200).default(''),
+  /** En mode Chat vocal, demander des réponses concises et adaptées à l'oral. */
+  voiceConcisePrompt: z.boolean().default(true),
 });
 export type AppSettings = z.infer<typeof AppSettings>;
 
@@ -394,6 +419,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
   skillFilter: true,
   autoCompactRatio: 0,
   theme: 'neon',
+  voiceId: 'fr_FR-siwis-medium',
+  voiceEngine: 'piper',
+  voiceSpeed: 1,
+  voiceAutoSpeak: false,
+  voiceInputMode: 'vad',
+  voiceLanguage: 'fr',
+  voiceSttModel: 'base',
+  voiceMicDeviceId: '',
+  voiceConcisePrompt: true,
 };
 
 /** Constaté en lançant le binaire officiel de Claude Code ; Lumio ne lit ni ne garde aucun identifiant. */

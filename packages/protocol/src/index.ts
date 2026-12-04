@@ -13,4 +13,5 @@ export * from './chat-projects';
 export * from './agents';
 export * from './usage';
 export * from './media';
+export * from './voice';
 export { z } from 'zod';

@@ -5,6 +5,7 @@ import { SkillDraft, SkillImportItem, SkillInfo } from './skills';
 import { ChatProjectDocInfo, ChatProjectInfo } from './chat-projects';
 import { AgentInfo } from './agents';
 import { MediaRef } from './media';
+import { VoiceDownloadProgress, VoiceStatus } from './voice';
 import { SearchHit, UsageSummary } from './usage';
 import { DirListing, RemoteConnectResult, RemoteHostInfo, RemoteStatus } from './remote';
 import {
@@ -58,6 +59,8 @@ export const ErrorCode = z.enum([
   'duplicate_name',
   'secret_store_unavailable',
   'import_failed',
+  'voice_unavailable',
+  'voice_error',
   'internal_error',
 ]);
 export type ErrorCode = z.infer<typeof ErrorCode>;
@@ -95,6 +98,24 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('media.upload', z.object({ media: MediaRef })),
   reply('usage.summary', z.object({ summary: UsageSummary })),
   reply('search.query', z.object({ hits: z.array(SearchHit) })),
+  reply('voice.status', z.object({ status: VoiceStatus })),
+  reply(
+    'voice.synthesize',
+    z.object({
+      audioBase64: z.string(),
+      mimeType: z.literal('audio/wav'),
+      durationMs: z.number().int().nonnegative(),
+    }),
+  ),
+  reply(
+    'voice.transcribe',
+    z.object({
+      text: z.string(),
+      durationMs: z.number().int().nonnegative(),
+    }),
+  ),
+  reply('voice.download', z.object({ status: VoiceStatus })),
+  reply('voice.removeModel', z.object({ status: VoiceStatus })),
   reply('permission.respond', Ok),
   reply('session.rename', Ok),
   reply('session.delete', Ok),
@@ -215,6 +236,7 @@ export const ServerMessageSchema = z.union([
   z.object({ type: z.literal('chatProject.removed'), chatProjectId: Id }),
   z.object({ type: z.literal('agent.updated'), agent: AgentInfo }),
   z.object({ type: z.literal('agent.removed'), agentId: Id }),
+  z.object({ type: z.literal('voice.downloadProgress'), progress: VoiceDownloadProgress }),
 ]);
 export type ServerMessage =
   | { type: 'event'; event: AgentEvent }
@@ -235,4 +257,5 @@ export type ServerMessage =
   | { type: 'chatProject.updated'; project: ChatProjectInfo }
   | { type: 'chatProject.removed'; chatProjectId: string }
   | { type: 'agent.updated'; agent: AgentInfo }
-  | { type: 'agent.removed'; agentId: string };
+  | { type: 'agent.removed'; agentId: string }
+  | { type: 'voice.downloadProgress'; progress: VoiceDownloadProgress };

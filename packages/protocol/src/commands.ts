@@ -31,6 +31,14 @@ import {
   MediaName,
   MediaType,
 } from './media';
+import {
+  VOICE_AUDIO_BASE64_MAX_CHARS,
+  VOICE_TTS_MAX_CHARS,
+  VoiceDownloadTarget,
+  VoiceId,
+  VoiceLanguage,
+  WhisperModelId,
+} from './voice';
 
 /** Une commande = `{ id, type, ...params }` ; `id` sert à corréler la réponse. */
 function cmd<T extends string, S extends z.ZodRawShape>(type: T, shape: S) {
@@ -144,6 +152,8 @@ export const clientCommands = [
     attachments: z.array(z.string().min(1)).max(20).optional(),
     /** Images ou PDF déjà déposés auprès du cœur via `media.upload`. */
     media: z.array(MediaId).max(MEDIA_MAX_PER_MESSAGE).optional(),
+    /** Indique que le message provient du Chat vocal (permet d'adapter le style de réponse). */
+    voiceMode: z.boolean().optional(),
   }),
   cmd('session.interrupt', sessionId),
   cmd('session.setMode', { ...sessionId, mode: PermissionMode }),
@@ -339,6 +349,26 @@ export const clientCommands = [
   cmd('search.query', {
     query: z.string().max(200),
     limit: z.number().int().min(1).max(100).default(30),
+  }),
+  /** Voix 100 % locale (Piper TTS + whisper.cpp STT) — v0.3.0. */
+  cmd('voice.status', {}),
+  cmd('voice.synthesize', {
+    text: z.string().min(1).max(VOICE_TTS_MAX_CHARS),
+    voiceId: VoiceId.optional(),
+    speed: z.number().min(0.6).max(1.6).optional(),
+  }),
+  cmd('voice.transcribe', {
+    audioBase64: z.string().min(1).max(VOICE_AUDIO_BASE64_MAX_CHARS),
+    language: VoiceLanguage.optional(),
+    model: WhisperModelId.optional(),
+  }),
+  cmd('voice.download', {
+    target: VoiceDownloadTarget,
+    itemId: z.string().min(1).max(120),
+  }),
+  cmd('voice.removeModel', {
+    target: z.enum(['piper-voice', 'whisper-model']),
+    itemId: z.string().min(1).max(120),
   }),
 ] as const;
 

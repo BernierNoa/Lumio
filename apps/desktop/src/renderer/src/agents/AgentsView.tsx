@@ -8,7 +8,7 @@ import {
   type Provider,
 } from '@lumio/protocol';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { availableProviders, PROVIDER_INFO } from '../app/providers-ui';
+import { availableProviders, modelsForProvider, PROVIDER_INFO } from '../app/providers-ui';
 import { StatusBanners } from '../chat/ChatView';
 import { ConversationView } from '../chat/ConversationView';
 import { formatWhen } from '../chat/groups';
@@ -75,9 +75,40 @@ function AgentProviderSelect({
   return (
     <Select
       ariaLabel="Fournisseur"
+      testId="agent-provider"
       value={value}
       options={options}
       onChange={(v) => onChange(v as Provider)}
+      className="w-full justify-between"
+    />
+  );
+}
+
+function AgentModelSelect({
+  provider,
+  value,
+  onChange,
+}: {
+  provider: Provider;
+  value: string | null;
+  onChange: (model: string | null) => void;
+}) {
+  const providers = useChat((s) => s.providers);
+  const settings = useChat((s) => s.settings);
+  const models = modelsForProvider(provider, providers, settings);
+  const options = [
+    { value: '', label: 'Modèle par défaut' },
+    ...models.map((m) => ({ value: m.id, label: m.label })),
+    ...(value && !models.some((m) => m.id === value) ? [{ value, label: value }] : []),
+  ];
+  return (
+    <Select
+      ariaLabel="Modèle"
+      testId="agent-model"
+      value={value ?? ''}
+      options={options}
+      onChange={(v) => onChange(v || null)}
+      className="w-full justify-between"
     />
   );
 }
@@ -243,6 +274,8 @@ function CreateAgent({ onClose }: { onClose: () => void }) {
 /** Formulaire de configuration : enregistrement explicite (les champs longs ne partent pas à chaque frappe). */
 function AgentConfig({ agent }: { agent: AgentInfo }) {
   const { agents } = useRuntime();
+  const providers = useChat((s) => s.providers);
+  const settings = useChat((s) => s.settings);
   const [form, setForm] = useState(agent);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -347,14 +380,22 @@ function AgentConfig({ agent }: { agent: AgentInfo }) {
           <Field label="Fournisseur" hint="changer repart d’une conversation neuve">
             <AgentProviderSelect
               value={form.provider}
-              onChange={(v) => set('provider', v)}
+              onChange={(v) => {
+                setForm((f) => {
+                  const nextModels = modelsForProvider(v, providers, settings);
+                  const keepModel =
+                    f.model && nextModels.some((m) => m.id === f.model) ? f.model : null;
+                  return { ...f, provider: v, model: keepModel };
+                });
+                setSaved(false);
+              }}
             />
           </Field>
-          <Field label="Modèle" hint="vide = modèle par défaut">
-            <Input
-              value={form.model ?? ''}
-              placeholder="par défaut"
-              onChange={(e) => set('model', e.target.value || null)}
+          <Field label="Modèle" hint="selon le fournisseur choisi">
+            <AgentModelSelect
+              provider={form.provider}
+              value={form.model}
+              onChange={(m) => set('model', m)}
             />
           </Field>
         </div>

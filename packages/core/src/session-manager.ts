@@ -1,5 +1,6 @@
 import {
   ProtocolError,
+  estimateTokens,
   type AgentEvent,
   type AgentEventDraft,
   type Effort,
@@ -28,6 +29,11 @@ import type { MediaStore } from './media';
 import type { McpLaunch, McpLaunchResolver } from './mcp/registry';
 import type { EffectiveClaude } from './settings';
 import type { Repo } from './storage/repo';
+import {
+  buildTranscriptForSummary,
+  formatCompactedContext,
+  summarizeConversation,
+} from './summarize';
 
 export interface CreateSessionParams {
   kind: SessionKind;
@@ -40,6 +46,10 @@ export interface CreateSessionParams {
   chatProjectId?: string | undefined;
   model?: string | undefined;
   effort?: Effort | undefined;
+  toolsEnabled?: boolean | null | undefined;
+  browserEnabled?: boolean | null | undefined;
+  /** Résumé initial (continuation fraîche), persisté hors WS. */
+  compactedSummary?: string | null | undefined;
   permissionMode: PermissionMode;
 }
 
@@ -75,6 +85,9 @@ export class SessionManager {
   private readonly sessionListeners = new Set<SessionChangeListener>();
   /** Titre candidat (1er message) en attente de la fin du premier tour. */
   private readonly pendingTitle = new Map<string, string>();
+  /** Garde-fous anti-boucle pour la compaction automatique entre deux tours. */
+  private readonly autoCompacting = new Set<string>();
+  private readonly lastAutoCompactSeq = new Map<string, number>();
 
   constructor(
     private readonly repo: Repo,
@@ -99,6 +112,8 @@ export class SessionManager {
       agents?: { contextOf: (sessionId: string) => string | undefined };
       /** Stockage des médias (images et PDF joints aux messages). */
       media?: MediaStore;
+      /** Seuil de compaction automatique (0 = désactivée ; ex. 0.7 = 70 % de la fenêtre). */
+      autoCompactRatio?: () => number;
     } = {},
   ) {}
 
@@ -190,6 +205,8 @@ export class SessionManager {
       engine,
       model: params.model ?? null,
       effort: params.effort ?? null,
+      toolsEnabled: params.toolsEnabled ?? null,
+      browserEnabled: params.browserEnabled ?? null,
       permissionMode: params.permissionMode,
       cwd,
       branch,
@@ -200,7 +217,7 @@ export class SessionManager {
       createdAt: now,
       updatedAt: now,
     };
-    this.repo.insertSession(session);
+    this.repo.insertSession(session, params.compactedSummary ?? null);
     this.notifySession(session);
     return session;
   }
@@ -222,29 +239,44 @@ export class SessionManager {
     // Avertissements visibles (serveur ignoré, secret manquant) AVANT le démarrage du moteur.
     if (mcp?.statuses.length)
       this.emit(sessionId, { type: 'mcp.status', servers: mcp.statuses }, live);
-    // Projet du Chat : prompt système pour Claude ; sinon devant le prochain message (relu à chaque démarrage).
-    const context =
+    // Projet du Chat / Agent + éventuel résumé de compaction synthétique (avant la création d'engineSessionId).
+    const baseContext =
       session.kind === 'chat'
         ? (this.options.agents?.contextOf(session.id) ??
           this.options.chatProjects?.contextOf(session.chatProjectId))
         : undefined;
+    const resumeSummary = !session.engineSessionId ? this.repo.getCompactedSummary(sessionId) : null;
+    const contextParts = [
+      baseContext,
+      resumeSummary ? formatCompactedContext(resumeSummary) : undefined,
+    ].filter((x): x is string => Boolean(x));
+    const context = contextParts.length ? contextParts.join('\n\n') : undefined;
     const systemPromptAppend =
       context && (session.provider === 'claude' || session.provider === 'ollama')
         ? context
         : undefined;
     if (context && !systemPromptAppend) live.contextPrefix = context;
-    const history =
-      session.provider === 'ollama'
-        ? this.repo
-            .replay(sessionId)
-            .flatMap((e): Array<{ role: 'user' | 'assistant'; text: string }> =>
-              e.type === 'message.user'
-                ? [{ role: 'user', text: e.text }]
-                : e.type === 'message.completed'
-                  ? [{ role: 'assistant', text: e.text }]
-                  : [],
-            )
-        : undefined;
+    const history = (() => {
+      if (session.provider !== 'ollama') return undefined;
+      const all = this.repo.replay(sessionId);
+      // Après une compaction synthétique, ne rejoue que les tours postérieurs au dernier `context.compacted`.
+      let startIdx = 0;
+      for (let i = all.length - 1; i >= 0; i--) {
+        if (all[i]?.type === 'context.compacted') {
+          startIdx = i + 1;
+          break;
+        }
+      }
+      return all
+        .slice(startIdx)
+        .flatMap((e): Array<{ role: 'user' | 'assistant'; text: string }> =>
+          e.type === 'message.user'
+            ? [{ role: 'user', text: e.text }]
+            : e.type === 'message.completed'
+              ? [{ role: 'assistant', text: e.text }]
+              : [],
+        );
+    })();
     try {
       live.adapterSession = adapter.start(
         {
@@ -365,28 +397,160 @@ export class SessionManager {
     }
   }
 
-  /** Compaction à la demande : résumé de la conversation par le moteur (capacité `compact`). */
-  compact(sessionId: string): void {
+  /**
+   * Compaction à la demande ou automatique :
+   * - Claude (avec session moteur active) : `/compact` natif du SDK ;
+   * - Codex / Antigravity / Ollama (ou sans `/compact` natif) : compaction synthétique (résumé structuré +
+   *   redémarrage d'un contexte moteur neuf).
+   */
+  async compact(sessionId: string, trigger: 'manual' | 'auto' = 'manual'): Promise<void> {
     const session = this.require(sessionId);
-    if (!CAPABILITIES_BY_PROVIDER[session.provider]?.compact)
-      throw new ProtocolError(
-        'unsupported_capability',
-        'Compaction indisponible pour ce fournisseur',
-      );
     if (session.status === 'working' || session.status === 'waiting')
       throw new ProtocolError('session_busy', 'Un tour est déjà en cours');
-    if (!session.engineSessionId)
-      throw new ProtocolError('session_not_running', 'Rien à compacter : la conversation est vide');
-    this.start(sessionId);
-    const live = this.requireLive(sessionId);
-    if (!live.adapterSession.compact)
-      throw new ProtocolError('unsupported_capability', 'Compaction indisponible pour ce moteur');
-    this.setStatus(sessionId, 'working', live);
-    try {
-      live.adapterSession.compact();
-    } catch (e) {
-      this.crash(sessionId, live, e);
+
+    const nativeCapable =
+      Boolean(CAPABILITIES_BY_PROVIDER[session.provider]?.compact) && Boolean(session.engineSessionId);
+    if (nativeCapable) {
+      this.start(sessionId);
+      const live = this.requireLive(sessionId);
+      if (live.adapterSession.compact) {
+        this.setStatus(sessionId, 'working', live);
+        try {
+          live.adapterSession.compact();
+          return;
+        } catch (e) {
+          this.crash(sessionId, live, e);
+          return;
+        }
+      }
     }
+
+    // Compaction synthétique universelle (Codex, Antigravity, Ollama, ou repli).
+    const events = this.repo.replay(sessionId);
+    const hasMessages = events.some(
+      (e) => e.type === 'message.user' || e.type === 'message.completed',
+    );
+    if (!hasMessages) {
+      throw new ProtocolError('session_not_running', 'Rien à compacter : la conversation est vide');
+    }
+    let lastContextTokens: number | undefined;
+    for (let i = events.length - 1; i >= 0; i--) {
+      const e = events[i]!;
+      if (e.type === 'turn.completed' && e.contextTokens !== undefined) {
+        lastContextTokens = e.contextTokens;
+        break;
+      }
+    }
+    const preTokens =
+      lastContextTokens ?? Math.max(1, estimateTokens(buildTranscriptForSummary(events)));
+    const summary = await summarizeConversation(
+      this.adapters[session.engine],
+      session.cwd,
+      events,
+      this.repo.getCompactedSummary(sessionId),
+    );
+    await this.resetWithSummary(sessionId, summary, { trigger, preTokens });
+  }
+
+  /**
+   * Réinitialise le contexte moteur d'une session (en gardant tout le journal visuel affiché) et enregistre
+   * un résumé concis injecté au prochain tour. Utilisé par la compaction synthétique et les agents cron.
+   */
+  async resetWithSummary(
+    sessionId: string,
+    summary: string,
+    opts: { trigger: 'manual' | 'auto'; preTokens?: number } = { trigger: 'auto' },
+  ): Promise<void> {
+    this.require(sessionId);
+    await this.close(sessionId);
+    this.patch(sessionId, { engineSessionId: null });
+    const clean = summary.trim();
+    this.repo.setCompactedSummary(sessionId, clean || null);
+    const postTokens = clean ? estimateTokens(clean) : 0;
+    const preTokens = Math.max(opts.preTokens ?? postTokens * 4, postTokens, 1);
+    const ev = this.repo.appendEvent(sessionId, {
+      type: 'context.compacted',
+      trigger: opts.trigger,
+      preTokens,
+      postTokens,
+    });
+    this.broadcast(ev);
+  }
+
+  /**
+   * Crée une nouvelle session vierge (même projet, fournisseur, modèle, effort, mode et réglages outils)
+   * pré-remplie avec un résumé concis de la session courante.
+   */
+  async continueFresh(sessionId: string): Promise<{ session: SessionInfo; summary: string }> {
+    const src = this.require(sessionId);
+    if (src.status === 'working' || src.status === 'waiting') {
+      throw new ProtocolError('session_busy', 'Attends la fin du tour avant de continuer ailleurs');
+    }
+    const events = this.repo.replay(sessionId);
+    const summary = await summarizeConversation(
+      this.adapters[src.engine],
+      src.cwd,
+      events,
+      this.repo.getCompactedSummary(sessionId),
+    );
+    const baseTitle = src.title.replace(/\s*\(suite\)$/i, '').trim() || src.title;
+    const title = `${baseTitle} (suite)`.slice(0, 80);
+    const created = this.create({
+      kind: src.kind,
+      provider: src.provider,
+      engine: src.engine,
+      cwd: src.cwd,
+      title,
+      projectId: src.projectId ?? undefined,
+      chatProjectId: src.chatProjectId ?? undefined,
+      model: src.model ?? undefined,
+      effort: src.effort ?? undefined,
+      toolsEnabled: src.toolsEnabled ?? null,
+      browserEnabled: src.browserEnabled ?? null,
+      compactedSummary: summary || null,
+      permissionMode: src.permissionMode,
+    });
+    if (summary) {
+      let lastContextTokens: number | undefined;
+      for (let i = events.length - 1; i >= 0; i--) {
+        const e = events[i]!;
+        if (e.type === 'turn.completed' && e.contextTokens !== undefined) {
+          lastContextTokens = e.contextTokens;
+          break;
+        }
+      }
+      const postTokens = estimateTokens(summary);
+      const preTokens = Math.max(
+        lastContextTokens ?? estimateTokens(buildTranscriptForSummary(events)),
+        postTokens,
+        1,
+      );
+      const ev = this.repo.appendEvent(created.id, {
+        type: 'context.compacted',
+        trigger: 'manual',
+        preTokens,
+        postTokens,
+      });
+      this.broadcast(ev);
+      this.patch(created.id, { preview: snippet(summary, 140) });
+    }
+    return { session: this.require(created.id), summary };
+  }
+
+  /** Surcharge par session des outils MCP et/ou du navigateur intégré (`null` = hérite du réglage global). */
+  async setTools(
+    sessionId: string,
+    patch: { toolsEnabled?: boolean | null | undefined; browserEnabled?: boolean | null | undefined },
+  ): Promise<SessionInfo> {
+    this.require(sessionId);
+    const changes: Partial<Omit<SessionInfo, 'id'>> = {};
+    if (patch.toolsEnabled !== undefined) changes.toolsEnabled = patch.toolsEnabled;
+    if (patch.browserEnabled !== undefined) changes.browserEnabled = patch.browserEnabled;
+    if (Object.keys(changes).length) {
+      this.patch(sessionId, changes);
+      await this.refreshContext(sessionId);
+    }
+    return this.require(sessionId);
   }
 
   async interrupt(sessionId: string): Promise<void> {
@@ -592,6 +756,31 @@ export class SessionManager {
         this.applyAutoTitle(sessionId, toPersist.reason);
         live.pendingPermissions.clear();
         this.setStatus(sessionId, toPersist.reason === 'error' ? 'error' : 'idle', live);
+        if (
+          toPersist.reason === 'completed' &&
+          toPersist.contextTokens !== undefined &&
+          toPersist.contextWindow &&
+          toPersist.contextWindow > 0
+        ) {
+          const threshold = this.options.autoCompactRatio?.() ?? 0;
+          const ratio = toPersist.contextTokens / toPersist.contextWindow;
+          if (
+            threshold > 0 &&
+            ratio >= threshold &&
+            !this.autoCompacting.has(sessionId) &&
+            this.lastAutoCompactSeq.get(sessionId) !== event.seq
+          ) {
+            this.autoCompacting.add(sessionId);
+            this.lastAutoCompactSeq.set(sessionId, event.seq);
+            setTimeout(() => {
+              void this.compact(sessionId, 'auto')
+                .catch((e: unknown) =>
+                  this.logger.warn('auto-compaction ignorée', { error: errMessage(e) }),
+                )
+                .finally(() => this.autoCompacting.delete(sessionId));
+            }, 0);
+          }
+        }
         break;
       default:
         break;

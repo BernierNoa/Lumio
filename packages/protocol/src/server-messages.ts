@@ -83,6 +83,8 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('session.setMode', Ok),
   reply('session.setModel', Ok),
   reply('session.setEffort', Ok),
+  reply('session.setTools', z.object({ session: SessionInfo })),
+  reply('session.continueFresh', z.object({ session: SessionInfo, summary: z.string() })),
   reply('agent.list', z.object({ agents: z.array(AgentInfo) })),
   reply('agent.create', z.object({ agent: AgentInfo })),
   reply('agent.update', z.object({ agent: AgentInfo })),

@@ -20,6 +20,7 @@ export function ContextMeter({ sessionId, provider }: { sessionId: string; provi
   const providers = useChat((s) => s.providers);
   const now = useChat((s) => s.now);
   const [open, setOpen] = useState(false);
+  const [pendingAction, setPendingAction] = useState<'compact' | 'fresh' | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const usage = contextUsage(events);
 
@@ -40,9 +41,9 @@ export function ContextMeter({ sessionId, provider }: { sessionId: string; provi
   if (!usage) return null;
   const pct = Math.round(usage.ratio * 100);
   const advice = usage.ratio >= COMPACT_ADVICE_RATIO;
-  const canCompact = capabilitiesOf(provider, providers).compact;
-  const busy = status === 'working' || status === 'waiting';
-  const cacheExpired = canCompact && !busy && isCacheExpiredAdvice(usage, now, provider);
+  const nativeCompact = capabilitiesOf(provider, providers).compact;
+  const busy = status === 'working' || status === 'waiting' || pendingAction !== null;
+  const cacheExpired = !busy && isCacheExpiredAdvice(usage, now, provider);
   const color =
     usage.ratio >= 0.85 ? 'bg-danger' : advice || cacheExpired ? 'bg-warn' : 'bg-accent';
   const cacheShare =
@@ -112,40 +113,56 @@ export function ContextMeter({ sessionId, provider }: { sessionId: string; provi
               </>
             )}
           </dl>
-          {canCompact ? (
-            <>
-              {cacheExpired && (
-                <p
-                  data-testid="cache-expired-notice"
-                  className="mt-3 rounded-lg border border-warn/40 bg-warn/10 p-2.5 leading-relaxed text-warn"
-                >
-                  Cache expiré (&gt; 5 min d’inactivité) : le prochain message renverra{' '}
-                  {formatTokens(usage.tokens)} tokens plein tarif. Compacter d’abord allège la note.
-                </p>
-              )}
-              <p className="mt-3 leading-relaxed text-fg-2">
-                {advice
-                  ? 'La conversation devient longue : la compacter la résume et allège chaque tour suivant.'
-                  : 'Compacter résume la conversation pour alléger les tours suivants.'}
-              </p>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setOpen(false);
-                  void controller.compact(sessionId);
-                }}
-                className="mt-3 h-8 w-full rounded-lg bg-accent-btn text-xs font-medium text-ink transition hover:brightness-110 disabled:opacity-40"
-                data-testid="compact-session"
-              >
-                {busy ? 'Disponible à la fin du tour' : 'Compacter la conversation'}
-              </button>
-            </>
-          ) : (
-            <p className="mt-3 leading-relaxed text-fg-2">
-              Compaction indisponible pour ce fournisseur.
+          {cacheExpired && (
+            <p
+              data-testid="cache-expired-notice"
+              className="mt-3 rounded-lg border border-warn/40 bg-warn/10 p-2.5 leading-relaxed text-warn"
+            >
+              Cache expiré (&gt; 5 min d’inactivité) : le prochain message renverra{' '}
+              {formatTokens(usage.tokens)} tokens plein tarif. Compacter d’abord allège la note.
             </p>
           )}
+          <p className="mt-3 leading-relaxed text-fg-2">
+            {advice
+              ? 'La conversation devient longue : la compacter la résume et allège chaque tour suivant.'
+              : nativeCompact
+                ? 'Compacter résume la conversation pour alléger les tours suivants.'
+                : 'Compacter génère un résumé et repart sur un contexte moteur neuf.'}
+          </p>
+          <div className="mt-3 flex flex-col gap-1.5">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setPendingAction('compact');
+                setOpen(false);
+                void controller.compact(sessionId).finally(() => setPendingAction(null));
+              }}
+              className="h-8 w-full rounded-lg bg-accent-btn text-xs font-medium text-ink transition hover:brightness-110 disabled:opacity-40"
+              data-testid="compact-session"
+            >
+              {pendingAction === 'compact'
+                ? 'Compaction…'
+                : busy
+                  ? 'Disponible à la fin du tour'
+                  : 'Compacter la conversation'}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setPendingAction('fresh');
+                setOpen(false);
+                void controller.continueFresh(sessionId).finally(() => setPendingAction(null));
+              }}
+              className="h-8 w-full rounded-lg border border-line-strong bg-panel-2 text-xs font-medium text-fg transition hover:bg-panel-3 disabled:opacity-40"
+              data-testid="continue-fresh-session"
+            >
+              {pendingAction === 'fresh'
+                ? 'Préparation du résumé…'
+                : 'Continuer dans une nouvelle session'}
+            </button>
+          </div>
         </div>
       )}
     </div>

@@ -194,13 +194,19 @@ export function ConversationView() {
   const choices = useMemo(() => groupModels(availableModels), [availableModels]);
   const [draftMode, setDraftMode] = useState<PermissionMode>(controller.draftMode);
   const draftEffort = useChat((s) => s.draftChatEffort);
+  const draftTools = useChat((s) => s.draftChatTools);
+  const draftBrowser = useChat((s) => s.draftChatBrowser);
   const effort = session ? session.effort : (draftEffort ?? settings.defaultChatEffort);
   const effortCtl = effortControl(choices, model, effort);
   const modelChoice = choiceOf(choices, model);
   const chatTools = settings.chatTools !== false;
   const mcpCount = useChat((s) => s.mcp.servers.filter((m) => m.enabled && m.enabledGlobal).length);
-  const browserAvailable =
-    useStore(browser.store, (b) => b.state.available) && settings.browserForAgent;
+  const browserPresent = useStore(browser.store, (b) => b.state.available);
+  const effectiveToolsOn =
+    (session ? session.toolsEnabled : draftTools) ?? chatTools;
+  const effectiveBrowserOn =
+    (session ? session.browserEnabled : draftBrowser) ??
+    (chatTools && settings.browserForAgent);
   const modelChangeDisabled = Boolean(session) && !caps.switchModelMidSession;
 
   const items = useMemo(() => buildTranscript(events ?? []), [events]);
@@ -232,23 +238,62 @@ export function ConversationView() {
         <h1 className="min-w-[8rem] flex-1 truncate text-sm font-medium" data-testid="conv-title">
           {session?.title ?? 'Nouveau chat'}
         </h1>
-        {chatTools && (mcpCount > 0 || browserAvailable) && (
+        {(mcpCount > 0 || (browserPresent && settings.browserForAgent)) && (
           <span
             data-testid="chat-tools-chip"
-            title="Outils disponibles dans cette conversation (réglage « Outils dans le Chat »)"
-            className="hidden items-center gap-2 rounded-full border border-line bg-panel px-2.5 py-1 text-[11px] text-fg-2 md:inline-flex"
+            className="hidden items-center gap-1 md:inline-flex"
           >
             {mcpCount > 0 && (
-              <span className="inline-flex items-center gap-1 [&_svg]:size-3">
+              <button
+                type="button"
+                aria-pressed={effectiveToolsOn}
+                data-testid="chat-toggle-mcp"
+                disabled={Boolean(working)}
+                title={
+                  effectiveToolsOn
+                    ? 'Serveurs MCP actifs dans cette conversation (cliquer pour couper et économiser des tokens)'
+                    : 'Serveurs MCP désactivés pour cette conversation (cliquer pour réactiver)'
+                }
+                onClick={() =>
+                  void controller.setSessionTools(session?.id ?? null, {
+                    toolsEnabled: !effectiveToolsOn,
+                  })
+                }
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition disabled:opacity-40 [&_svg]:size-3 ${
+                  effectiveToolsOn
+                    ? 'border-line bg-panel text-fg-2 hover:text-fg'
+                    : 'border-line/60 bg-transparent text-fg-2/50 line-through hover:text-fg-2'
+                }`}
+              >
                 <IconPlug />
                 {mcpCount} MCP
-              </span>
+              </button>
             )}
-            {browserAvailable && (
-              <span className="inline-flex items-center gap-1 [&_svg]:size-3">
+            {browserPresent && settings.browserForAgent && (
+              <button
+                type="button"
+                aria-pressed={effectiveBrowserOn}
+                data-testid="chat-toggle-browser"
+                disabled={Boolean(working)}
+                title={
+                  effectiveBrowserOn
+                    ? 'Navigateur intégré actif dans cette conversation (cliquer pour couper et économiser des tokens)'
+                    : 'Navigateur intégré désactivé pour cette conversation (cliquer pour réactiver)'
+                }
+                onClick={() =>
+                  void controller.setSessionTools(session?.id ?? null, {
+                    browserEnabled: !effectiveBrowserOn,
+                  })
+                }
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition disabled:opacity-40 [&_svg]:size-3 ${
+                  effectiveBrowserOn
+                    ? 'border-line bg-panel text-fg-2 hover:text-fg'
+                    : 'border-line/60 bg-transparent text-fg-2/50 line-through hover:text-fg-2'
+                }`}
+              >
                 <IconGlobe />
                 Navigateur
-              </span>
+              </button>
             )}
           </span>
         )}

@@ -113,6 +113,10 @@ export const SessionInfo = z.object({
   model: z.string().nullable(),
   /** Effort de réflexion choisi ; null = défaut du modèle. */
   effort: Effort.nullable().default(null),
+  /** Surcharge par session des outils MCP (null/absent = hérite du réglage global). */
+  toolsEnabled: z.boolean().nullable().optional(),
+  /** Surcharge par session du navigateur intégré (null/absent = hérite du réglage global). */
+  browserEnabled: z.boolean().nullable().optional(),
   permissionMode: PermissionMode,
   cwd: z.string(),
   branch: z.string().nullable(),
@@ -356,6 +360,11 @@ export const AppSettings = z.object({
    * des skills de Claude Code coûte ~2 400 tokens au premier tour de chaque session de code).
    */
   skillFilter: z.boolean(),
+  /**
+   * Compaction automatique lorsque le contexte d'une session atteint cette part de la fenêtre (0 = désactivée ;
+   * ex. 0.7 = 70 %). Fonctionne sur tous les fournisseurs (natif sur Claude, synthétique sur les autres).
+   */
+  autoCompactRatio: z.number().min(0).max(0.95).default(0),
   /** Thème visuel de l'interface (`system` suit la préférence clair/sombre du système). */
   theme: ThemeId,
 });
@@ -383,6 +392,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   browserForAgent: true,
   chatTools: true,
   skillFilter: true,
+  autoCompactRatio: 0,
   theme: 'neon',
 };
 

@@ -192,6 +192,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       },
       agents: { contextOf: (sessionId) => ref.agents?.contextOf(sessionId) },
       media,
+      autoCompactRatio: () => settings.get().autoCompactRatio,
     },
   );
   /** Le contexte d'un projet du Chat a changé : ses conversations au repos repartent avec le nouveau. */
@@ -226,9 +227,30 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         launch.secretValues.push(token);
       }
       if (!agent.mcp) return launch;
-    } else if (session.kind === 'chat' && !settings.get().chatTools)
-      // Chat : MCP et navigateur seulement si le réglage « Outils dans le Chat » est actif.
-      return { servers: {}, statuses: [], secretValues: [] };
+    } else {
+      const s = settings.get();
+      // Surcharge par session : `toolsEnabled` (MCP) et `browserEnabled` (navigateur), sinon défaut global.
+      const toolsOn = session.toolsEnabled ?? (session.kind === 'chat' ? s.chatTools : true);
+      if (!toolsOn) {
+        launch.servers = {};
+        launch.statuses = [];
+        launch.secretValues = [];
+      }
+      const browserOn =
+        session.browserEnabled ??
+        (session.kind === 'chat' ? s.chatTools && s.browserForAgent : s.browserForAgent);
+      if (!browserOn || !browser.available || !bound.url || launch.servers[BROWSER_MCP_NAME]) {
+        return launch;
+      }
+      launch.servers[BROWSER_MCP_NAME] = {
+        type: 'http',
+        url: bound.url,
+        headers: { Authorization: `Bearer ${browserToken}` },
+      };
+      launch.statuses.push({ name: BROWSER_MCP_NAME, status: 'pending' });
+      launch.secretValues.push(browserToken);
+      return launch;
+    }
     if (!browser.available || !bound.url || !settings.get().browserForAgent) return launch;
     if (launch.servers[BROWSER_MCP_NAME]) return launch;
     launch.servers[BROWSER_MCP_NAME] = {
@@ -422,6 +444,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           chatProjectId: m.chatProjectId,
           model: m.model,
           effort: m.effort,
+          toolsEnabled: m.toolsEnabled,
+          browserEnabled: m.browserEnabled,
           permissionMode: m.permissionMode,
         });
         return { type: 'reply', id: m.id, command: m.type, data: { session } };
@@ -579,6 +603,25 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       case 'session.setEffort':
         await manager.setEffort(m.sessionId, m.effort);
         return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'session.setTools':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: {
+            session: await manager.setTools(m.sessionId, {
+              toolsEnabled: m.toolsEnabled,
+              browserEnabled: m.browserEnabled,
+            }),
+          },
+        };
+      case 'session.continueFresh':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: await manager.continueFresh(m.sessionId),
+        };
       case 'permission.respond':
         manager.respondPermission(m.sessionId, m.requestId, m.decision, m.message);
         return { type: 'reply', id: m.id, command: m.type, data: {} };
@@ -785,7 +828,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           data: listDirs(m.path, options.homeDir ?? homedir()),
         };
       case 'session.compact':
-        manager.compact(m.sessionId);
+        await manager.compact(m.sessionId);
         return { type: 'reply', id: m.id, command: m.type, data: {} };
       case 'skills.list':
         return { type: 'reply', id: m.id, command: m.type, data: { skills: skills.list() } };

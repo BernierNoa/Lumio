@@ -127,6 +127,7 @@ export class AgentService {
     const row: AgentRow = {
       id: randomUUID(),
       ...draft,
+      freshSessionOnCron: draft.freshSessionOnCron ?? false,
       name: draft.name.trim(),
       role: draft.role.trim(),
       sessionId: null,
@@ -272,6 +273,32 @@ export class AgentService {
   ): Promise<{ agent: AgentInfo; session: SessionInfo }> {
     const r = this.row(id);
     const now = this.now();
+    // Mode économique cron : repart d'un contexte moteur neuf en ne gardant que le dernier compte rendu (~300 tok.).
+    if (trigger === 'schedule' && r.freshSessionOnCron && r.sessionId) {
+      const existing = this.manager.list().find((s) => s.id === r.sessionId);
+      if (existing && existing.status !== 'working' && existing.status !== 'waiting') {
+        const { events } = this.manager.get(existing.id);
+        let lastReport = '';
+        let lastTokens: number | undefined;
+        for (let i = events.length - 1; i >= 0; i--) {
+          const e = events[i]!;
+          if (!lastReport && e.type === 'message.completed' && e.text.trim()) {
+            lastReport = e.text.trim().slice(0, 1200);
+          }
+          if (lastTokens === undefined && e.type === 'turn.completed' && e.contextTokens) {
+            lastTokens = e.contextTokens;
+          }
+          if (lastReport && lastTokens !== undefined) break;
+        }
+        if (lastReport) {
+          await this.manager.resetWithSummary(
+            existing.id,
+            `Dernier compte rendu précédent :\n${lastReport}`,
+            { trigger: 'auto', ...(lastTokens ? { preTokens: lastTokens } : {}) },
+          );
+        }
+      }
+    }
     const head =
       trigger === 'schedule'
         ? `[Exécution planifiée — ${fmtDate(now)}]`

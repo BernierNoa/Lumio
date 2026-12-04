@@ -59,6 +59,10 @@ export const sessions = sqliteTable('sessions', {
   engine: text('engine', { enum: ['claude', 'codex', 'agy', 'ollama', 'fake'] }).notNull(),
   model: text('model'),
   effort: text('effort', { enum: ['low', 'medium', 'high', 'xhigh', 'max'] }),
+  toolsEnabled: integer('tools_enabled', { mode: 'boolean' }),
+  browserEnabled: integer('browser_enabled', { mode: 'boolean' }),
+  /** Résumé de contexte (compaction synthétique / continuation fraîche), interne au cœur. */
+  compactedSummary: text('compacted_summary'),
   permissionMode: text('permission_mode', { enum: ['default', 'acceptEdits', 'plan', 'auto'] }).notNull(),
   cwd: text('cwd').notNull(),
   branch: text('branch'),
@@ -87,6 +91,9 @@ export const agents = sqliteTable(
     talk: integer('talk', { mode: 'boolean' }).notNull().default(true),
     schedule: text('schedule'),
     scheduleEnabled: integer('schedule_enabled', { mode: 'boolean' }).notNull().default(false),
+    freshSessionOnCron: integer('fresh_session_on_cron', { mode: 'boolean' })
+      .notNull()
+      .default(false),
     sessionId: text('session_id').references(() => sessions.id, { onDelete: 'set null' }),
     lastRunAt: integer('last_run_at'),
     lastRunTrigger: text('last_run_trigger', { enum: ['manual', 'schedule', 'agent'] }),

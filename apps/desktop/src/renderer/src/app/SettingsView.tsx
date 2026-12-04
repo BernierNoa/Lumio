@@ -644,6 +644,25 @@ export function SettingsView() {
                     ))}
                   </select>
                 </Row>
+                <Row
+                  title="Compaction automatique"
+                  hint="Résume automatiquement une session dès que son contexte dépasse ce seuil (fonctionne sur tous les fournisseurs)."
+                >
+                  <select
+                    aria-label="Compaction automatique"
+                    data-testid="setting-auto-compact"
+                    value={String(settings.autoCompactRatio)}
+                    onChange={(e) =>
+                      void app.updateSettings({ autoCompactRatio: Number(e.target.value) })
+                    }
+                    className={selectCls}
+                  >
+                    <option value="0">Désactivée (manuelle)</option>
+                    <option value="0.6">À 60 % du contexte</option>
+                    <option value="0.7">À 70 % du contexte</option>
+                    <option value="0.8">À 80 % du contexte</option>
+                  </select>
+                </Row>
               </div>
             </>
           )}

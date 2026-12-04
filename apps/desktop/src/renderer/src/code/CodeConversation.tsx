@@ -2,6 +2,7 @@ import { Button, EffortBar, Select } from '@lumio/ui';
 import type { Effort, Provider } from '@lumio/protocol';
 import { choiceOf, effortControl, groupModels } from '../chat/effort';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useStore } from 'zustand';
 import { ErrorCard } from '../chat/ErrorCards';
 import { Message, Skeleton, Thinking } from '../chat/ConversationView';
 import { useChat, useRuntime } from '../chat/runtime';
@@ -16,7 +17,7 @@ import {
 import { CompactedDivider, ContextMeter } from '../chat/ContextMeter';
 import { EmptyState } from '../shell/EmptyState';
 import { DismissibleNotice } from '../shell/Notice';
-import { IconBranch, IconCode } from '../shell/icons';
+import { IconBranch, IconCode, IconGlobe, IconPlug } from '../shell/icons';
 import { McpIndicator } from '../mcp/McpIndicator';
 import { CodeComposer } from './CodeComposer';
 import { PermissionRequestCard } from './CodePermission';
@@ -38,7 +39,8 @@ export function CodeConversation({
   isActive = true,
   compact = false,
 }: CodeConversationProps) {
-  const { store, controller } = useRuntime();
+  const { store, controller, browser } = useRuntime();
+  const browserPresent = useStore(browser.store, (b) => b.state.available);
   const session = useChat((s) => (sessionId ? s.sessions[sessionId] : undefined));
   const project = useChat((s) => (session?.projectId ? s.projects[session.projectId] : undefined));
   const projects = useChat((s) => s.projects);
@@ -230,6 +232,70 @@ export function CodeConversation({
         })()}
         <ContextMeter sessionId={session.id} provider={session.provider} />
         <McpIndicator sessionId={session.id} projectId={session.projectId} />
+        {(() => {
+          const mcpOn = session.toolsEnabled ?? true;
+          const browserOn = session.browserEnabled ?? settings.browserForAgent;
+          return (
+            <span className="flex shrink-0 items-center gap-1">
+              {session.toolsEnabled === false ? (
+                <button
+                  type="button"
+                  aria-pressed={false}
+                  data-testid="code-toggle-mcp"
+                  disabled={Boolean(working)}
+                  title="Serveurs MCP coupés pour cette session (cliquer pour réactiver)"
+                  onClick={() => void controller.setSessionTools(session.id, { toolsEnabled: true })}
+                  className="inline-flex items-center gap-1 rounded-full border border-line/60 px-2 py-0.5 text-[11px] text-fg-2/60 line-through transition hover:text-fg disabled:opacity-40 [&_svg]:size-3"
+                >
+                  <IconPlug />
+                  MCP
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  aria-pressed={mcpOn}
+                  aria-label="Désactiver les serveurs MCP pour cette session"
+                  data-testid="code-toggle-mcp"
+                  disabled={Boolean(working)}
+                  title="Couper les serveurs MCP pour cette session (économie de tokens)"
+                  onClick={() => void controller.setSessionTools(session.id, { toolsEnabled: false })}
+                  className="inline-flex items-center gap-1 rounded-full border border-line px-1.5 py-0.5 text-[11px] text-fg-2 transition hover:border-line-strong hover:text-fg disabled:opacity-40 [&_svg]:size-3"
+                >
+                  <IconPlug />
+                </button>
+              )}
+              {browserPresent && settings.browserForAgent && (
+                <button
+                  type="button"
+                  aria-pressed={browserOn}
+                  aria-label={
+                    browserOn
+                      ? 'Désactiver le navigateur pour cette session'
+                      : 'Activer le navigateur pour cette session'
+                  }
+                  data-testid="code-toggle-browser"
+                  disabled={Boolean(working)}
+                  title={
+                    browserOn
+                      ? 'Navigateur actif dans cette session (cliquer pour couper et économiser des tokens)'
+                      : 'Navigateur coupé dans cette session (cliquer pour réactiver)'
+                  }
+                  onClick={() =>
+                    void controller.setSessionTools(session.id, { browserEnabled: !browserOn })
+                  }
+                  className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] transition disabled:opacity-40 [&_svg]:size-3 ${
+                    browserOn
+                      ? 'border-line text-fg-2 hover:border-line-strong hover:text-fg'
+                      : 'border-line/60 text-fg-2/50 line-through hover:text-fg-2'
+                  }`}
+                >
+                  <IconGlobe />
+                  {!compact && <span>Aperçu</span>}
+                </button>
+              )}
+            </span>
+          );
+        })()}
       </header>
       {capabilitiesOf(session.provider, providers).staticPermissionsOnly && (
         <DismissibleNotice

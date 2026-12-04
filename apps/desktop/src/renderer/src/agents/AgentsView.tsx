@@ -303,6 +303,7 @@ function AgentConfig({ agent }: { agent: AgentInfo }) {
       'talk',
       'schedule',
       'scheduleEnabled',
+      'freshSessionOnCron',
     ] as const;
     const p: Record<string, unknown> = {};
     for (const k of keys) if (form[k] !== agent[k]) p[k] = form[k];
@@ -426,33 +427,42 @@ function AgentConfig({ agent }: { agent: AgentInfo }) {
           hint="Lumio doit être ouvert (ou le cœur lancé sur un serveur) pour que l’agent se réveille."
         />
         {form.scheduleEnabled && (
-          <div className="grid grid-cols-2 gap-4">
-            <Field label="Fréquence">
-              <Select
-                ariaLabel="Fréquence"
-                value={custom ? 'custom' : (form.schedule ?? '')}
-                options={scheduleOptions}
-                onChange={(v) => {
-                  if (v === 'custom') setCustom(true);
-                  else {
-                    setCustom(false);
-                    set('schedule', v);
-                  }
-                }}
-              />
-            </Field>
-            {custom && (
-              <Field label="Expression cron" hint="min heure jour mois jour-semaine">
-                <Input
-                  value={form.schedule ?? ''}
-                  placeholder="*/30 9-18 * * 1-5"
-                  className={cronOk ? '' : 'border-danger'}
-                  data-testid="agent-cron"
-                  onChange={(e) => set('schedule', e.target.value || null)}
+          <>
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="Fréquence">
+                <Select
+                  ariaLabel="Fréquence"
+                  value={custom ? 'custom' : (form.schedule ?? '')}
+                  options={scheduleOptions}
+                  onChange={(v) => {
+                    if (v === 'custom') setCustom(true);
+                    else {
+                      setCustom(false);
+                      set('schedule', v);
+                    }
+                  }}
                 />
               </Field>
-            )}
-          </div>
+              {custom && (
+                <Field label="Expression cron" hint="min heure jour mois jour-semaine">
+                  <Input
+                    value={form.schedule ?? ''}
+                    placeholder="*/30 9-18 * * 1-5"
+                    className={cronOk ? '' : 'border-danger'}
+                    data-testid="agent-cron"
+                    onChange={(e) => set('schedule', e.target.value || null)}
+                  />
+                </Field>
+              )}
+            </div>
+            <Toggle
+              checked={form.freshSessionOnCron}
+              testId="agent-fresh-cron"
+              onChange={(v) => set('freshSessionOnCron', v)}
+              label="Contexte léger à chaque exécution planifiée"
+              hint="Garde tout l’historique affiché, mais ne renvoie au modèle que le résumé du dernier compte rendu (économise fortement les tokens)."
+            />
+          </>
         )}
         {form.scheduleEnabled && form.schedule && cronOk && (
           <p className="text-xs text-fg-2">

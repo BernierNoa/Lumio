@@ -117,6 +117,8 @@ export const AgentInfo = z.object({
   talk: z.boolean(),
   schedule: z.string().nullable(),
   scheduleEnabled: z.boolean(),
+  /** Si vrai, chaque exécution planifiée repart d'un contexte moteur neuf (seul le dernier compte rendu est gardé). */
+  freshSessionOnCron: z.boolean().default(false),
   /** Conversation de l'agent (créée à la première exécution). */
   sessionId: z.string().nullable(),
   lastRunAt: z.number().int().nullable(),
@@ -142,6 +144,7 @@ export const AgentDraft = z
     talk: z.boolean().default(true),
     schedule: CronExpr.nullable().default(null),
     scheduleEnabled: z.boolean().default(false),
+    freshSessionOnCron: z.boolean().default(false),
   })
   .strict();
 export type AgentDraft = z.infer<typeof AgentDraft>;
@@ -161,6 +164,7 @@ export const AgentPatch = z
     talk: z.boolean().optional(),
     schedule: CronExpr.nullable().optional(),
     scheduleEnabled: z.boolean().optional(),
+    freshSessionOnCron: z.boolean().optional(),
   })
   .strict();
 export type AgentPatch = z.infer<typeof AgentPatch>;

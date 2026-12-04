@@ -10,7 +10,9 @@ export type McpRow = typeof mcpServers.$inferSelect;
 export type McpBindingRow = typeof mcpBindings.$inferSelect;
 
 function toInfo(r: SessionRow): SessionInfo {
-  return { ...r };
+  const { compactedSummary, ...info } = r;
+  void compactedSummary;
+  return info;
 }
 
 /** Accès aux sessions et au journal d'événements. Aucun secret ne transite par ici. */
@@ -20,8 +22,33 @@ export class Repo {
 
   constructor(private readonly db: LumioDb) {}
 
-  insertSession(s: SessionInfo): void {
-    this.db.insert(sessions).values(s).run();
+  insertSession(s: SessionInfo, compactedSummary: string | null = null): void {
+    this.db
+      .insert(sessions)
+      .values({
+        ...s,
+        toolsEnabled: s.toolsEnabled ?? null,
+        browserEnabled: s.browserEnabled ?? null,
+        compactedSummary,
+      })
+      .run();
+  }
+
+  getCompactedSummary(id: string): string | null {
+    const r = this.db
+      .select({ compactedSummary: sessions.compactedSummary })
+      .from(sessions)
+      .where(eq(sessions.id, id))
+      .get();
+    return r?.compactedSummary ?? null;
+  }
+
+  setCompactedSummary(id: string, summary: string | null): void {
+    this.db
+      .update(sessions)
+      .set({ compactedSummary: summary, updatedAt: Date.now() })
+      .where(eq(sessions.id, id))
+      .run();
   }
 
   getSession(id: string): SessionInfo | undefined {

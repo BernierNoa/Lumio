@@ -145,7 +145,7 @@ describe('contexte et compaction (Claude)', () => {
   });
 
   it(
-    'session.compact : refusée sur une conversation vide ou un fournisseur sans compaction, sinon exécutée',
+    'session.compact : refusée sur une conversation vide, natif sur Claude et synthétique sur Codex',
     { timeout: 20_000 },
     async () => {
       const storage = openStorage(':memory:');
@@ -161,15 +161,16 @@ describe('contexte et compaction (Claude)', () => {
         provider: 'claude',
         permissionMode: 'default',
       });
-      expect(() => manager.compact(s.id)).toThrow(/vide/);
+      await expect(manager.compact(s.id)).rejects.toThrow(/vide/);
       manager.send(s.id, 'bonjour');
       await waitFor(() => rec.types(s.id).includes('turn.completed'), 5000, 'premier tour');
       const turn = rec.of(s.id).find((e) => e.type === 'turn.completed');
       expect(turn).toMatchObject({ contextTokens: 23_202, contextWindow: 200_000 });
-      manager.compact(s.id);
+      await manager.compact(s.id);
       await waitFor(() => rec.types(s.id).includes('context.compacted'), 5000, 'compaction');
       await waitFor(() => manager.get(s.id).session.status === 'idle', 5000, 'retour au repos');
 
+      // Sur Codex (sans `/compact` natif) : refusé si vide, puis compaction synthétique après un échange.
       const codex = manager.create({
         kind: 'code',
         engine: 'fake',
@@ -177,7 +178,11 @@ describe('contexte et compaction (Claude)', () => {
         provider: 'codex',
         permissionMode: 'default',
       });
-      expect(() => manager.compact(codex.id)).toThrow(/indisponible/);
+      await expect(manager.compact(codex.id)).rejects.toThrow(/vide/);
+      manager.send(codex.id, 'salut codex');
+      await waitFor(() => rec.types(codex.id).includes('turn.completed'), 5000, 'tour codex');
+      await manager.compact(codex.id);
+      expect(rec.types(codex.id)).toContain('context.compacted');
       await manager.shutdown();
       storage.close();
     },

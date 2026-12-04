@@ -133,6 +133,8 @@ export const clientCommands = [
     chatProjectId: Id.optional(),
     model: z.string().optional(),
     effort: Effort.optional(),
+    toolsEnabled: z.boolean().nullable().optional(),
+    browserEnabled: z.boolean().nullable().optional(),
     permissionMode: PermissionMode.default('default'),
   }),
   cmd('session.send', {
@@ -147,6 +149,14 @@ export const clientCommands = [
   cmd('session.setMode', { ...sessionId, mode: PermissionMode }),
   cmd('session.setModel', { ...sessionId, model: z.string().min(1) }),
   cmd('session.setEffort', { ...sessionId, effort: Effort.nullable() }),
+  /** Surcharge par session des outils MCP et/ou du navigateur intégré (`null` = hérite du réglage global). */
+  cmd('session.setTools', {
+    ...sessionId,
+    toolsEnabled: z.boolean().nullable().optional(),
+    browserEnabled: z.boolean().nullable().optional(),
+  }),
+  /** Crée une nouvelle session fraîche pré-remplie avec un résumé concis de la session courante. */
+  cmd('session.continueFresh', sessionId),
   cmd('permission.respond', {
     ...sessionId,
     requestId: Id,

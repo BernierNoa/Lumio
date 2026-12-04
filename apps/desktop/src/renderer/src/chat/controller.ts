@@ -79,7 +79,8 @@ export class ChatController {
     provider?: Provider,
     effort?: Effort | null,
   ): Promise<SessionInfo> {
-    const settings = this.store.getState().settings;
+    const state = this.store.getState();
+    const settings = state.settings;
     const prov = provider ?? settings.defaultChatProvider ?? 'claude';
     const eff = effort ?? settings.defaultChatEffort ?? undefined;
     const r = await this.client.request({
@@ -90,6 +91,8 @@ export class ChatController {
       permissionMode: this.draftMode, // explicite (le moteur choisit sinon son propre défaut)
       model,
       ...(eff ? { effort: eff } : {}),
+      ...(state.draftChatTools !== null ? { toolsEnabled: state.draftChatTools } : {}),
+      ...(state.draftChatBrowser !== null ? { browserEnabled: state.draftChatBrowser } : {}),
     });
     if (r.command !== 'session.create') throw new Error('Réponse inattendue');
     const session = r.data.session;
@@ -194,10 +197,52 @@ export class ChatController {
     }
   }
 
-  /** Résume la conversation (moins de tokens renvoyés à chaque tour suivant). */
+  /** Résume la conversation (natif sur Claude, synthétique sur Codex / Antigravity / Ollama). */
   async compact(sessionId: string): Promise<void> {
     try {
-      await this.client.request({ type: 'session.compact', sessionId });
+      await this.client.request({ type: 'session.compact', sessionId }, { timeoutMs: 60_000 });
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  /** Crée une nouvelle session neuve pré-remplie avec un résumé concis de la conversation courante. */
+  async continueFresh(sessionId: string): Promise<SessionInfo | null> {
+    try {
+      const r = await this.client.request(
+        { type: 'session.continueFresh', sessionId },
+        { timeoutMs: 60_000 },
+      );
+      if (r.command !== 'session.continueFresh') return null;
+      const created = r.data.session;
+      this.store.actions.upsertSession(created);
+      await this.client.loadHistory(created.id);
+      if (created.kind === 'chat') {
+        this.store.actions.select(created.id);
+      } else {
+        this.store.actions.openCodeSession(created.id, 'tab');
+      }
+      return created;
+    } catch (e) {
+      this.fail(e);
+      return null;
+    }
+  }
+
+  /** Active ou coupe les serveurs MCP et/ou le navigateur intégré pour cette session (ou le prochain chat). */
+  async setSessionTools(
+    sessionId: string | null,
+    patch: { toolsEnabled?: boolean | null; browserEnabled?: boolean | null },
+  ): Promise<void> {
+    if (!sessionId) {
+      if (patch.toolsEnabled !== undefined) this.store.actions.setDraftChatTools(patch.toolsEnabled);
+      if (patch.browserEnabled !== undefined)
+        this.store.actions.setDraftChatBrowser(patch.browserEnabled);
+      return;
+    }
+    try {
+      const r = await this.client.request({ type: 'session.setTools', sessionId, ...patch });
+      if (r.command === 'session.setTools') this.store.actions.upsertSession(r.data.session);
     } catch (e) {
       this.fail(e);
     }

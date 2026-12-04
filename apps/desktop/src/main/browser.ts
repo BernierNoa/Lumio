@@ -38,8 +38,9 @@ export interface BrowserWebContents {
   capturePage(): Promise<{
     isEmpty(): boolean;
     getSize(): { width: number; height: number };
-    resize(o: { width: number }): { toPNG(): Buffer };
+    resize(o: { width: number }): { toPNG(): Buffer; toJPEG?(quality: number): Buffer };
     toPNG(): Buffer;
+    toJPEG?(quality: number): Buffer;
   }>;
   on(event: string, listener: (...args: never[]) => void): unknown;
   setWindowOpenHandler(handler: (d: { url: string }) => { action: 'deny' }): void;
@@ -67,7 +68,39 @@ export interface BrowserControllerOptions {
 }
 
 const CONSOLE_LIMIT = 200;
-const SCREENSHOT_MAX_WIDTH = 1280;
+const CONSOLE_RETURN_LIMIT = 60;
+const SCREENSHOT_MAX_WIDTH = 1024;
+const SCREENSHOT_JPEG_QUALITY = 80;
+
+/**
+ * Regroupe les lignes de console consécutives identiques (`ligne (×N)`) et ne conserve que les
+ * `limit` dernières entrées pour éviter de saturer le contexte de l'agent avec des logs en boucle.
+ */
+export function dedupeConsoleLines(
+  lines: readonly string[],
+  limit: number = CONSOLE_RETURN_LIMIT,
+): string[] {
+  const out: string[] = [];
+  let prev: string | null = null;
+  let count = 0;
+  const flush = () => {
+    if (prev === null) return;
+    out.push(count > 1 ? `${prev} (×${count})` : prev);
+    prev = null;
+    count = 0;
+  };
+  for (const line of lines) {
+    if (line === prev) {
+      count += 1;
+    } else {
+      flush();
+      prev = line;
+      count = 1;
+    }
+  }
+  flush();
+  return out.length > limit ? out.slice(-limit) : out;
+}
 
 const KEY_CODES: Record<BrowserKey, string> = {
   Enter: 'Enter',
@@ -219,7 +252,7 @@ export class BrowserController {
       case 'screenshot':
         return { ok: true, image: await this.screenshot(), state: this.state() };
       case 'console':
-        return { ok: true, console: [...this.consoleLines] };
+        return { ok: true, console: dedupeConsoleLines(this.consoleLines) };
       case 'clearData':
         await this.ensure().clearData();
         this.consoleLines.length = 0;
@@ -311,11 +344,10 @@ export class BrowserController {
     const img = await this.wc.capturePage();
     if (img.isEmpty()) throw new BrowserError('Capture vide : la page n’est pas encore affichée.');
     const { width } = img.getSize();
-    const png =
-      width > SCREENSHOT_MAX_WIDTH
-        ? img.resize({ width: SCREENSHOT_MAX_WIDTH }).toPNG()
-        : img.toPNG();
-    return png.toString('base64');
+    const target = width > SCREENSHOT_MAX_WIDTH ? img.resize({ width: SCREENSHOT_MAX_WIDTH }) : img;
+    // JPEG qualité 80 : 3× à 5× plus léger que PNG pour les captures web (repli PNG si absent en test).
+    const buf = target.toJPEG ? target.toJPEG(SCREENSHOT_JPEG_QUALITY) : target.toPNG();
+    return buf.toString('base64');
   }
 
   private settle(): Promise<void> {

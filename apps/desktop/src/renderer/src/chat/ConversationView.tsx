@@ -194,7 +194,7 @@ export function ConversationView() {
   const choices = useMemo(() => groupModels(availableModels), [availableModels]);
   const [draftMode, setDraftMode] = useState<PermissionMode>(controller.draftMode);
   const draftEffort = useChat((s) => s.draftChatEffort);
-  const effort = session ? session.effort : draftEffort;
+  const effort = session ? session.effort : (draftEffort ?? settings.defaultChatEffort);
   const effortCtl = effortControl(choices, model, effort);
   const modelChoice = choiceOf(choices, model);
   const chatTools = settings.chatTools !== false;

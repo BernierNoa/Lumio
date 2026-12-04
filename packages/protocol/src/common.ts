@@ -334,9 +334,13 @@ export const AppSettings = z.object({
   /** Fournisseur et modèle par défaut pour les nouvelles conversations Chat. */
   defaultChatProvider: Provider,
   defaultChatModel: z.string(),
+  /** Effort par défaut des nouvelles conversations Chat (null = défaut du modèle). */
+  defaultChatEffort: Effort.nullable().default(null),
   /** Fournisseur et modèle par défaut pour les nouvelles sessions Code. */
   defaultCodeProvider: Provider,
   defaultCodeModel: z.string(),
+  /** Effort par défaut des nouvelles sessions Code (null = défaut du modèle). */
+  defaultCodeEffort: Effort.nullable().default(null),
   /** Fournisseurs activés dans l'interface. */
   enabledProviders: EnabledProviders,
   /** Listes de modèles configurables par fournisseur (utilisées quand la liste est statique). */
@@ -364,8 +368,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   includeAccountConnectors: false,
   defaultChatProvider: 'claude',
   defaultChatModel: 'claude-sonnet-5-5',
+  defaultChatEffort: null,
   defaultCodeProvider: 'claude',
   defaultCodeModel: 'claude-sonnet-5-5',
+  defaultCodeEffort: null,
   enabledProviders: { claude: true, codex: true, agy: true, ollama: true },
   customModels: {
     claude: DEFAULT_MODELS_BY_PROVIDER.claude.map((m) => m.id),

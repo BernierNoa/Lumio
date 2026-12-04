@@ -13,10 +13,13 @@ import {
   type DragEvent,
 } from 'react';
 import { IconClose, IconFileText } from '../shell/icons';
+import { formatTokens } from './context';
 import {
+  estimateMediaTokens,
   extractMediaFiles,
   formatBytes,
   normalizeMediaName,
+  optimizeImageFile,
   validateMediaFile,
 } from './media';
 import { useRuntime } from './runtime';
@@ -26,6 +29,9 @@ export interface PendingMedia {
   name: string;
   mediaType: MediaType;
   size: number;
+  originalSize?: number;
+  width?: number;
+  height?: number;
   previewUrl?: string;
   status: 'uploading' | 'ready' | 'error';
   ref?: MediaRef;
@@ -100,11 +106,33 @@ export function useMediaAttachments(
           status: 'uploading',
         };
         setItems((prev) => [...prev, entry]);
-        void upload(file, name, v.mediaType)
+        void optimizeImageFile(file, v.mediaType)
+          .then((opt) => {
+            const finalName =
+              opt.mediaType === v.mediaType ? name : normalizeMediaName(opt.file.name, opt.mediaType);
+            setItems((prev) =>
+              prev.map((it) =>
+                it.localId === localId
+                  ? {
+                      ...it,
+                      name: finalName,
+                      mediaType: opt.mediaType,
+                      size: opt.file.size,
+                      originalSize: opt.originalSize,
+                      ...(opt.width !== undefined ? { width: opt.width } : {}),
+                      ...(opt.height !== undefined ? { height: opt.height } : {}),
+                    }
+                  : it,
+              ),
+            );
+            return upload(opt.file, finalName, opt.mediaType);
+          })
           .then((ref) => {
             setItems((prev) =>
               prev.map((it) =>
-                it.localId === localId ? { ...it, status: 'ready', ref, name: ref.name } : it,
+                it.localId === localId
+                  ? { ...it, status: 'ready', ref, name: ref.name, size: ref.size }
+                  : it,
               ),
             );
           })
@@ -199,12 +227,42 @@ export function MediaTray({
   onRemove: (localId: string) => void;
 }) {
   if (items.length === 0 && !notice) return null;
+  const readyTokens = items.reduce((sum, it) => {
+    if (it.status !== 'ready') return sum;
+    return (
+      sum +
+      estimateMediaTokens({
+        kind: isImageMediaType(it.mediaType) ? 'image' : 'pdf',
+        size: it.size,
+        pages: it.ref?.pages,
+        estimatedTokens: it.ref?.estimatedTokens,
+        width: it.width,
+        height: it.height,
+      })
+    );
+  }, 0);
+  const readyCount = items.filter((it) => it.status === 'ready').length;
   return (
     <div className="flex flex-col gap-1.5 px-1 pt-1" data-testid="media-tray">
       {items.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {items.map((it) => {
             const isImg = isImageMediaType(it.mediaType);
+            const est =
+              it.status === 'ready'
+                ? estimateMediaTokens({
+                    kind: isImg ? 'image' : 'pdf',
+                    size: it.size,
+                    pages: it.ref?.pages,
+                    estimatedTokens: it.ref?.estimatedTokens,
+                    width: it.width,
+                    height: it.height,
+                  })
+                : null;
+            const savedPct =
+              it.originalSize && it.originalSize > it.size
+                ? Math.round((1 - it.size / it.originalSize) * 100)
+                : 0;
             return (
               <div
                 key={it.localId}
@@ -215,7 +273,10 @@ export function MediaTray({
                     ? 'border-danger/60 bg-danger/10 text-danger'
                     : 'border-line-strong bg-panel-2 text-fg'
                 }`}
-                title={it.error ?? `${it.name} (${formatBytes(it.size)})`}
+                title={
+                  it.error ??
+                  `${it.name} (${formatBytes(it.size)}${savedPct >= 10 ? `, −${savedPct} % optimisé` : ''}${est ? `, ~${formatTokens(est)} tok.` : ''})`
+                }
               >
                 {isImg && it.previewUrl ? (
                   <img
@@ -230,16 +291,18 @@ export function MediaTray({
                     <IconFileText />
                   </span>
                 )}
-                <div className="flex max-w-[160px] flex-col">
+                <div className="flex max-w-[180px] flex-col">
                   <span className="truncate font-medium">{it.name}</span>
                   <span className="text-[11px] text-fg-2">
                     {it.status === 'uploading'
                       ? 'Envoi…'
                       : it.status === 'error'
                         ? (it.error ?? 'Échec')
-                        : it.ref?.pages
-                          ? `${it.ref.pages} page${it.ref.pages > 1 ? 's' : ''} · ${formatBytes(it.size)}`
-                          : formatBytes(it.size)}
+                        : `${
+                            it.ref?.pages
+                              ? `${it.ref.pages} page${it.ref.pages > 1 ? 's' : ''} · `
+                              : ''
+                          }${formatBytes(it.size)}${est ? ` · ~${formatTokens(est)} tok.` : ''}`}
                   </span>
                 </div>
                 <button
@@ -254,6 +317,16 @@ export function MediaTray({
             );
           })}
         </div>
+      )}
+      {readyCount > 0 && readyTokens > 0 && (
+        <p
+          data-testid="media-tokens-estimate"
+          className={`text-[11px] tabular-nums ${readyTokens >= 15_000 ? 'text-warn' : 'text-fg-2'}`}
+        >
+          ≈ {formatTokens(readyTokens)} tokens estimés pour{' '}
+          {readyCount > 1 ? `${readyCount} pièces jointes` : 'cette pièce jointe'}
+          {readyTokens >= 15_000 ? ' (volumineux)' : ''}
+        </p>
       )}
       {notice && (
         <p className="text-xs text-warn" role="status" data-testid="media-notice">

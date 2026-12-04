@@ -93,6 +93,144 @@ export function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1).replace('.', ',')} Mo`;
 }
 
+/** Dimension maximale (px) d'une image envoyée au modèle : évite de payer des tuiles vision 4K inutiles. */
+export const IMAGE_MAX_EDGE = 1568;
+/** Au-delà, un PNG est recompressé en WebP/JPEG si le fichier obtenu est plus léger. */
+export const IMAGE_REENCODE_MIN_BYTES = 350 * 1024;
+export const IMAGE_QUALITY = 0.85;
+
+/** Calcule les dimensions cibles en conservant le ratio (jamais d'agrandissement). */
+export function fitImageDimensions(
+  width: number,
+  height: number,
+  maxEdge: number = IMAGE_MAX_EDGE,
+): { width: number; height: number; resized: boolean } {
+  const w = Math.max(1, Math.round(width));
+  const h = Math.max(1, Math.round(height));
+  const longest = Math.max(w, h);
+  if (longest <= maxEdge) return { width: w, height: h, resized: false };
+  const scale = maxEdge / longest;
+  return {
+    width: Math.max(1, Math.round(w * scale)),
+    height: Math.max(1, Math.round(h * scale)),
+    resized: true,
+  };
+}
+
+/** Estimation des tokens vision d'une image (formule Anthropic : ~(w × h) / 750 après redimensionnement). */
+export function estimateImageTokens(width: number, height: number): number {
+  const fit = fitImageDimensions(width, height, IMAGE_MAX_EDGE);
+  return Math.max(1, Math.ceil((fit.width * fit.height) / 750));
+}
+
+/** Estimation indicative des tokens consommés par une pièce jointe (image ou PDF). */
+export function estimateMediaTokens(item: {
+  kind: 'image' | 'pdf';
+  size: number;
+  pages?: number;
+  estimatedTokens?: number;
+  width?: number;
+  height?: number;
+}): number {
+  if (item.estimatedTokens !== undefined && item.estimatedTokens >= 0) return item.estimatedTokens;
+  if (item.kind === 'image') {
+    if (item.width && item.height) return estimateImageTokens(item.width, item.height);
+    // Repli sans dimensions connues : ~1 100 tokens pour une capture standard.
+    return Math.min(2000, Math.max(250, Math.round(item.size / 180)));
+  }
+  if (item.pages) return item.pages * 650;
+  return Math.max(200, Math.round(item.size / 160));
+}
+
+function swapImageExt(name: string, target: ImageMediaType): string {
+  const ext = EXT_BY_IMAGE_MIME[target];
+  return /\.(png|jpe?g|webp|gif)$/i.test(name)
+    ? name.replace(/\.(png|jpe?g|webp|gif)$/i, `.${ext}`)
+    : `${name}.${ext}`;
+}
+
+async function encodeCanvas(
+  canvas: HTMLCanvasElement,
+  mime: ImageMediaType,
+  quality: number,
+): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob((b) => resolve(b), mime, quality);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+/**
+ * Optimise une image avant upload (PNG/JPEG/WebP, hors GIF) :
+ * - redimensionne si un côté dépasse 1568 px ;
+ * - recompresse un PNG lourd (≥ 350 Ko) en WebP (ou JPEG en repli) qualité 0.85 ;
+ * - renvoie toujours le fichier original si le décodage échoue ou si la compression n'apporte rien.
+ */
+export async function optimizeImageFile(
+  file: File,
+  mediaType: MediaType,
+): Promise<{
+  file: File;
+  mediaType: MediaType;
+  width?: number;
+  height?: number;
+  originalSize: number;
+}> {
+  const originalSize = file.size;
+  if (!isImageMediaType(mediaType) || mediaType === 'image/gif') {
+    return { file, mediaType, originalSize };
+  }
+  if (typeof createImageBitmap !== 'function' || typeof document === 'undefined') {
+    return { file, mediaType, originalSize };
+  }
+  let bitmap: ImageBitmap | null = null;
+  try {
+    bitmap = await createImageBitmap(file);
+    const fit = fitImageDimensions(bitmap.width, bitmap.height, IMAGE_MAX_EDGE);
+    const shouldReencode =
+      fit.resized || (mediaType === 'image/png' && file.size >= IMAGE_REENCODE_MIN_BYTES);
+    if (!shouldReencode) {
+      return { file, mediaType, width: bitmap.width, height: bitmap.height, originalSize };
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = fit.width;
+    canvas.height = fit.height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return { file, mediaType, width: bitmap.width, height: bitmap.height, originalSize };
+    }
+    ctx.drawImage(bitmap, 0, 0, fit.width, fit.height);
+    const targetMime: ImageMediaType = mediaType === 'image/jpeg' ? 'image/jpeg' : 'image/webp';
+    let blob = await encodeCanvas(canvas, targetMime, IMAGE_QUALITY);
+    let finalMime: ImageMediaType = targetMime;
+    if (!blob || (targetMime === 'image/webp' && blob.type !== 'image/webp')) {
+      blob = await encodeCanvas(canvas, 'image/jpeg', IMAGE_QUALITY);
+      finalMime = 'image/jpeg';
+    }
+    if (!blob || (!fit.resized && blob.size >= file.size)) {
+      return { file, mediaType, width: bitmap.width, height: bitmap.height, originalSize };
+    }
+    const nextFile = new File([blob], swapImageExt(file.name, finalMime), {
+      type: finalMime,
+      lastModified: file.lastModified,
+    });
+    return {
+      file: nextFile,
+      mediaType: finalMime,
+      width: fit.width,
+      height: fit.height,
+      originalSize,
+    };
+  } catch {
+    return { file, mediaType, originalSize };
+  } finally {
+    bitmap?.close();
+  }
+}
+
 /** Encode un Blob/File en base64 pur (sans préfixe `data:...;base64,`, compatible navigateur et Node). */
 export async function fileToBase64(file: Blob): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer());

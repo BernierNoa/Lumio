@@ -50,6 +50,8 @@ export const MediaRef = z.object({
   url: z.string().regex(/^\/media\/[0-9a-f]{48}$/),
   /** Nombre de pages (PDF uniquement, si connu). */
   pages: z.number().int().positive().optional(),
+  /** Estimation du poids en tokens (ex. texte extrait d'un PDF), pour affichage avant envoi. */
+  estimatedTokens: z.number().int().nonnegative().optional(),
 });
 export type MediaRef = z.infer<typeof MediaRef>;
 

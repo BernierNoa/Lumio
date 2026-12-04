@@ -1,4 +1,4 @@
-import type { Provider } from '@lumio/protocol';
+import type { Effort, Provider } from '@lumio/protocol';
 import { Button } from '@lumio/ui';
 import { updateLabel, useUpdateState } from './update';
 import {
@@ -29,6 +29,12 @@ const SECTIONS = [
 type SectionId = (typeof SECTIONS)[number]['id'];
 
 const MODES = ['default', 'acceptEdits', 'auto', 'plan'] as const;
+const EFFORT_CHOICES: ReadonlyArray<{ value: '' | Effort; label: string }> = [
+  { value: '', label: 'Défaut du modèle' },
+  { value: 'low', label: 'Faible (économique)' },
+  { value: 'medium', label: 'Moyen' },
+  { value: 'high', label: 'Élevé' },
+];
 
 function Row({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) {
   return (
@@ -590,6 +596,50 @@ export function SettingsView() {
                     {MODES.map((m) => (
                       <option key={m} value={m}>
                         {modeLabel(m)}
+                      </option>
+                    ))}
+                  </select>
+                </Row>
+                <Row
+                  title="Effort par défaut (Chat)"
+                  hint="Réduit les tokens de réflexion sur les questions simples : « Faible » consomme nettement moins de quota."
+                >
+                  <select
+                    aria-label="Effort par défaut (Chat)"
+                    data-testid="setting-chat-effort"
+                    value={settings.defaultChatEffort ?? ''}
+                    onChange={(e) =>
+                      void app.updateSettings({
+                        defaultChatEffort: (e.target.value || null) as Effort | null,
+                      })
+                    }
+                    className={selectCls}
+                  >
+                    {EFFORT_CHOICES.map((opt) => (
+                      <option key={opt.value || 'default'} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </Row>
+                <Row
+                  title="Effort par défaut (Code)"
+                  hint="Appliqué aux nouvelles sessions de code (modifiable à chaud sur la barre d’effort de chaque session)."
+                >
+                  <select
+                    aria-label="Effort par défaut (Code)"
+                    data-testid="setting-code-effort"
+                    value={settings.defaultCodeEffort ?? ''}
+                    onChange={(e) =>
+                      void app.updateSettings({
+                        defaultCodeEffort: (e.target.value || null) as Effort | null,
+                      })
+                    }
+                    className={selectCls}
+                  >
+                    {EFFORT_CHOICES.map((opt) => (
+                      <option key={opt.value || 'default'} value={opt.value}>
+                        {opt.label}
                       </option>
                     ))}
                   </select>

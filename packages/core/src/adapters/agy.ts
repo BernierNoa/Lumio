@@ -16,6 +16,11 @@ import { AgyEventMapper, agyConversationIdOf } from './agy-mapper';
 /** Relances automatiques après un outil en erreur, par message de l'utilisateur. */
 export const AGY_MAX_AUTO_CONTINUE = 2;
 
+/** Empreinte normalisée d'une erreur d'outil : évite de brûler une relance sur le même échec répété. */
+export function agyErrorSignature(tool: string, reason: string): string {
+  return `${tool.trim().toLowerCase()}::${reason.trim().toLowerCase().slice(0, 120)}`;
+}
+
 export interface AgyAdapterOptions {
   /** Binaire Antigravity CLI (défaut : `agy`). */
   binary?: string;
@@ -56,6 +61,8 @@ class AgySession implements AdapterSession {
   private textSinceError = false;
   private denial = '';
   private autoRetries = 0;
+  /** Empreintes d'erreurs déjà relancées pour le message en cours (évite de payer 2 fois le même échec). */
+  private seenErrors = new Set<string>();
 
   constructor(
     private readonly opts: AgyAdapterOptions,
@@ -164,6 +171,7 @@ class AgySession implements AdapterSession {
         } else if (drafts.some((d) => d.type === 'turn.completed')) {
           this.resetTurn();
           this.autoRetries = 0;
+          this.seenErrors.clear();
         }
         for (const draft of drafts) {
           this.sink.emit(draft);
@@ -221,32 +229,47 @@ class AgySession implements AdapterSession {
     this.denial = '';
   }
 
-  /** Le tour s'est arrêté sur un outil en erreur sans que le modèle ait pu réagir : on le relance (2 fois max). */
-  private shouldContinue(): boolean {
-    return (
-      !this.interrupted &&
-      !this.closed &&
-      this.turnErrors.length > 0 &&
-      !this.textSinceError &&
-      this.autoRetries < AGY_MAX_AUTO_CONTINUE
-    );
-  }
-
-  private continueAfterError(): void {
-    this.autoRetries += 1;
-    const last = this.turnErrors[this.turnErrors.length - 1]!;
+  private lastFailureReason(): { tool: string; reason: string } | null {
+    const last = this.turnErrors[this.turnErrors.length - 1];
+    if (!last) return null;
     const reason = redactSecrets(
       this.denial || (last.output && last.output !== 'error' ? last.output : 'erreur sans détail'),
       this.start.secretValues ?? [],
-    ).slice(0, 800);
+    ).slice(0, 400);
+    return { tool: last.tool, reason };
+  }
+
+  /**
+   * Le tour s'est arrêté sur un outil en erreur sans que le modèle ait pu réagir : on le relance (2 fois max),
+   * mais jamais deux fois sur la même erreur identique (économie de tokens).
+   */
+  private shouldContinue(): boolean {
+    if (
+      this.interrupted ||
+      this.closed ||
+      this.turnErrors.length === 0 ||
+      this.textSinceError ||
+      this.autoRetries >= AGY_MAX_AUTO_CONTINUE
+    ) {
+      return false;
+    }
+    const fail = this.lastFailureReason();
+    if (!fail) return false;
+    return !this.seenErrors.has(agyErrorSignature(fail.tool, fail.reason));
+  }
+
+  private continueAfterError(): void {
+    const fail = this.lastFailureReason();
+    if (!fail) return;
+    this.autoRetries += 1;
+    this.seenErrors.add(agyErrorSignature(fail.tool, fail.reason));
     const noShell = this.start.restrictTools
-      ? ' Tu n’as ni terminal ni accès aux fichiers ici : utilise les outils MCP disponibles.'
+      ? ' Aucun terminal ni fichier ici : utilise uniquement les outils MCP disponibles.'
       : '';
     this.resetTurn();
     const text =
-      `[Lumio] L’outil « ${last.tool} » a échoué : ${reason}\n` +
-      `Ne t’arrête pas : analyse cette erreur, contourne-la (autre outil ou autre approche, ` +
-      `sans réessayer un outil refusé) et termine la tâche.${noShell}`;
+      `[Lumio] L’outil « ${fail.tool} » a échoué : ${fail.reason}\n` +
+      `Contourne cette erreur avec une autre approche sans réessayer l’outil refusé.${noShell}`;
     const payload = JSON.stringify({ event: 'user', message: { role: 'user', content: text } });
     this.child?.stdin?.write(`${payload}\n`);
   }
@@ -269,6 +292,7 @@ class AgySession implements AdapterSession {
     }
     this.resetTurn();
     this.autoRetries = 0;
+    this.seenErrors.clear();
     const prefixParts: string[] = [];
     for (const m of media ?? []) {
       if (m.kind === 'image') {

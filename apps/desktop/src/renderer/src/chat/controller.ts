@@ -79,7 +79,9 @@ export class ChatController {
     provider?: Provider,
     effort?: Effort | null,
   ): Promise<SessionInfo> {
-    const prov = provider ?? this.store.getState().settings.defaultChatProvider ?? 'claude';
+    const settings = this.store.getState().settings;
+    const prov = provider ?? settings.defaultChatProvider ?? 'claude';
+    const eff = effort ?? settings.defaultChatEffort ?? undefined;
     const r = await this.client.request({
       type: 'session.create',
       kind: 'chat',
@@ -87,7 +89,7 @@ export class ChatController {
       engine: this.engine() === 'fake' ? 'fake' : prov,
       permissionMode: this.draftMode, // explicite (le moteur choisit sinon son propre défaut)
       model,
-      ...(effort ? { effort } : {}),
+      ...(eff ? { effort: eff } : {}),
     });
     if (r.command !== 'session.create') throw new Error('Réponse inattendue');
     const session = r.data.session;
@@ -291,6 +293,7 @@ export class ChatController {
       const prov = provider ?? s.defaultCodeProvider ?? 'claude';
       const chosenModel =
         model ?? (prov === s.defaultCodeProvider ? s.defaultCodeModel : undefined);
+      const chosenEffort = s.defaultCodeEffort ?? undefined;
       const r = await this.client.request({
         type: 'session.create',
         kind: 'code',
@@ -298,6 +301,7 @@ export class ChatController {
         engine: this.engine() === 'fake' ? 'fake' : prov,
         projectId,
         ...(chosenModel ? { model: chosenModel } : {}),
+        ...(chosenEffort ? { effort: chosenEffort } : {}),
         permissionMode: mode,
       });
       if (r.command !== 'session.create') return null;

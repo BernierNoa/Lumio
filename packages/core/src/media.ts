@@ -3,6 +3,7 @@ import {
   PDF_MAX_BYTES,
   PDF_MEDIA_TYPE,
   ProtocolError,
+  estimateTokens,
   isImageMediaType,
   type MediaRef,
   type MediaType,
@@ -120,10 +121,16 @@ export class MediaStore {
 
     let pages: number | undefined;
     let extractedText: string | undefined;
+    let estimatedTokens: number | undefined;
     if (isPdf) {
       const extracted = await extractPdf(data);
       pages = extracted.pages;
       extractedText = extracted.text;
+      estimatedTokens = extractedText.trim()
+        ? estimateTokens(extractedText)
+        : pages
+          ? pages * 650
+          : undefined;
     }
 
     const id = randomBytes(24).toString('hex');
@@ -136,6 +143,7 @@ export class MediaStore {
       size: data.length,
       url: `/media/${id}`,
       ...(pages === undefined ? {} : { pages }),
+      ...(estimatedTokens === undefined ? {} : { estimatedTokens }),
     };
 
     let filePath: string | undefined;

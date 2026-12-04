@@ -21,6 +21,11 @@ type ToolResult = {
 const describe = (r: BrowserReply) =>
   r.state ? `Page : « ${r.state.title || 'sans titre'} » (${r.state.url || 'about:blank'})` : '';
 
+/** Déduit le type MIME d'une capture encodée en base64 (JPEG commence par `0xFF 0xD8` → `/9j/`). */
+export function detectImageMime(base64: string): 'image/jpeg' | 'image/png' {
+  return base64.startsWith('/9j/') ? 'image/jpeg' : 'image/png';
+}
+
 /** Outils du navigateur intégré, exposés à l'agent. Une erreur devient un résultat lisible (`isError`), jamais une exception. */
 export async function createBrowserMcpServer(backend: BrowserBackend): Promise<McpServer> {
   // Import différé : le SDK MCP ne sert qu'à la première requête de l'agent.
@@ -100,16 +105,19 @@ export async function createBrowserMcpServer(backend: BrowserBackend): Promise<M
   server.registerTool(
     'browser_screenshot',
     {
-      description: 'Capture d’écran de la page courante (PNG, 1280 px de large au plus).',
+      description: 'Capture d’écran de la page courante (JPEG/PNG, 1024 px de large au plus).',
       inputSchema: {},
     },
     () =>
-      run({ op: 'screenshot' }, (r) => ({
-        content: [
-          { type: 'image', data: r.image ?? '', mimeType: 'image/png' },
-          { type: 'text', text: describe(r) },
-        ],
-      })),
+      run({ op: 'screenshot' }, (r) => {
+        const data = r.image ?? '';
+        return {
+          content: [
+            { type: 'image', data, mimeType: detectImageMime(data) },
+            { type: 'text', text: describe(r) },
+          ],
+        };
+      }),
   );
   server.registerTool(
     'browser_console',

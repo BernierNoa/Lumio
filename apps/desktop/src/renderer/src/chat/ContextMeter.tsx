@@ -2,7 +2,12 @@ import type { Provider } from '@lumio/protocol';
 import { useEffect, useRef, useState } from 'react';
 import { capabilitiesOf } from '../app/providers-ui';
 import { useChat, useRuntime } from './runtime';
-import { COMPACT_ADVICE_RATIO, contextUsage, formatTokens } from './context';
+import {
+  COMPACT_ADVICE_RATIO,
+  contextUsage,
+  formatTokens,
+  isCacheExpiredAdvice,
+} from './context';
 
 /**
  * Jauge de contexte d'une session : part de la fenêtre du modèle utilisée par la conversation (ce qui est renvoyé
@@ -13,6 +18,7 @@ export function ContextMeter({ sessionId, provider }: { sessionId: string; provi
   const events = useChat((s) => s.events[sessionId]);
   const status = useChat((s) => s.sessions[sessionId]?.status);
   const providers = useChat((s) => s.providers);
+  const now = useChat((s) => s.now);
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const usage = contextUsage(events);
@@ -36,7 +42,9 @@ export function ContextMeter({ sessionId, provider }: { sessionId: string; provi
   const advice = usage.ratio >= COMPACT_ADVICE_RATIO;
   const canCompact = capabilitiesOf(provider, providers).compact;
   const busy = status === 'working' || status === 'waiting';
-  const color = usage.ratio >= 0.85 ? 'bg-danger' : advice ? 'bg-warn' : 'bg-accent';
+  const cacheExpired = canCompact && !busy && isCacheExpiredAdvice(usage, now, provider);
+  const color =
+    usage.ratio >= 0.85 ? 'bg-danger' : advice || cacheExpired ? 'bg-warn' : 'bg-accent';
   const cacheShare =
     usage.cacheRead + usage.freshInput > 0
       ? Math.round((usage.cacheRead / (usage.cacheRead + usage.freshInput)) * 100)
@@ -48,10 +56,16 @@ export function ContextMeter({ sessionId, provider }: { sessionId: string; provi
         type="button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        aria-label={`Contexte utilisé : ${pct} % (${formatTokens(usage.tokens)} tokens)`}
-        className={`flex h-7 items-center gap-2 rounded-lg px-2 text-xs transition hover:bg-panel-3 ${advice ? 'text-warn' : 'text-fg-2'}`}
+        aria-label={`Contexte utilisé : ${pct} % (${formatTokens(usage.tokens)} tokens)${cacheExpired ? ' — cache expiré' : ''}`}
+        title={
+          cacheExpired
+            ? 'Cache d’entrée expiré (> 5 min) : compacter avant d’envoyer économise des tokens'
+            : undefined
+        }
+        className={`flex h-7 items-center gap-2 rounded-lg px-2 text-xs transition hover:bg-panel-3 ${advice || cacheExpired ? 'text-warn' : 'text-fg-2'}`}
         data-testid="context-meter"
         data-ratio={pct}
+        data-cache-expired={cacheExpired || undefined}
       >
         <span
           aria-hidden
@@ -100,6 +114,15 @@ export function ContextMeter({ sessionId, provider }: { sessionId: string; provi
           </dl>
           {canCompact ? (
             <>
+              {cacheExpired && (
+                <p
+                  data-testid="cache-expired-notice"
+                  className="mt-3 rounded-lg border border-warn/40 bg-warn/10 p-2.5 leading-relaxed text-warn"
+                >
+                  Cache expiré (&gt; 5 min d’inactivité) : le prochain message renverra{' '}
+                  {formatTokens(usage.tokens)} tokens plein tarif. Compacter d’abord allège la note.
+                </p>
+              )}
               <p className="mt-3 leading-relaxed text-fg-2">
                 {advice
                   ? 'La conversation devient longue : la compacter la résume et allège chaque tour suivant.'

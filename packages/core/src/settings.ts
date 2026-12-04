@@ -24,7 +24,8 @@ export class SettingsService {
     const out: Record<string, unknown> = { ...DEFAULT_SETTINGS };
     for (const [k, v] of Object.entries(stored)) {
       const field = AppSettings.shape[k as keyof AppSettings];
-      if (field && field.safeParse(v).success) out[k] = v;
+      const parsed = field?.safeParse(v);
+      if (parsed?.success) out[k] = parsed.data;
     }
     return out as AppSettings;
   }

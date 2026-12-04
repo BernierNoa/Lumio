@@ -17,6 +17,7 @@ export const PROVIDER_LABEL: Record<Provider, string> = {
   claude: 'Claude',
   codex: 'ChatGPT (Codex)',
   agy: 'Gemini (Antigravity)',
+  ollama: 'Ollama (Local)',
 };
 
 const WINDOW_LABEL: Record<string, string> = {

@@ -1,7 +1,12 @@
 import type { Provider } from '@lumio/protocol';
 import { Button } from '@lumio/ui';
 import { updateLabel, useUpdateState } from './update';
-import { PROVIDER_INFO, PROVIDERS, modelsForProvider } from './providers-ui';
+import {
+  PROVIDER_INFO,
+  availableProviders,
+  capabilitiesOf,
+  modelsForProvider,
+} from './providers-ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { MODELS } from '../chat/controller';
 import { useChat, useRuntime } from '../chat/runtime';
@@ -82,6 +87,44 @@ export function SettingsView() {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [copied, setCopied] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
+  const [ollamaUrlDraft, setOllamaUrlDraft] = useState(settings.ollamaUrl);
+  const [ollamaUrlError, setOllamaUrlError] = useState<string | null>(null);
+  const [refreshingOllama, setRefreshingOllama] = useState(false);
+  // Brouillon réinitialisé quand l'adresse enregistrée change (pendant le rendu, pas dans un effet).
+  const [syncedOllamaUrl, setSyncedOllamaUrl] = useState(settings.ollamaUrl);
+  if (syncedOllamaUrl !== settings.ollamaUrl) {
+    setSyncedOllamaUrl(settings.ollamaUrl);
+    setOllamaUrlDraft(settings.ollamaUrl);
+    setOllamaUrlError(null);
+  }
+
+  const visibleProviders = availableProviders(providers);
+  const effectiveChatProvider = visibleProviders.includes(settings.defaultChatProvider)
+    ? settings.defaultChatProvider
+    : (visibleProviders[0] ?? 'claude');
+  const effectiveCodeProvider = visibleProviders.includes(settings.defaultCodeProvider)
+    ? settings.defaultCodeProvider
+    : (visibleProviders[0] ?? 'claude');
+
+  const saveOllamaUrl = async () => {
+    const trimmed = ollamaUrlDraft.trim();
+    let valid: boolean;
+    try {
+      const parsed = new URL(trimmed);
+      valid = (parsed.protocol === 'http:' || parsed.protocol === 'https:') && Boolean(parsed.host);
+    } catch {
+      valid = false;
+    }
+    if (!valid) {
+      setOllamaUrlError('Adresse invalide (exemple : http://127.0.0.1:11434).');
+      return;
+    }
+    setOllamaUrlError(null);
+    if (trimmed !== settings.ollamaUrl) {
+      await app.updateSettings({ ollamaUrl: trimmed });
+    }
+    await app.checkProviders();
+  };
 
   useEffect(() => {
     void window.lumio.appInfo().then(setInfo, () => undefined);
@@ -254,8 +297,11 @@ export function SettingsView() {
                 </Button>
               </div>
               <p className="mt-1 text-xs text-fg-2">
-                Chaque fournisseur est piloté par son CLI officiel avec ton abonnement personnel.
-                Aucun jeton OAuth n’est lu ni stocké par Lumio.
+                Chaque fournisseur cloud est piloté par son CLI officiel avec ton abonnement
+                personnel. Aucun jeton OAuth n’est lu ni stocké par Lumio.
+                {visibleProviders.includes('ollama')
+                  ? ' Ollama exécute tes modèles 100 % en local sur ce PC.'
+                  : ''}
               </p>
 
               <div className="mt-4 rounded-xl border border-line px-5">
@@ -267,7 +313,7 @@ export function SettingsView() {
                     <select
                       aria-label="Fournisseur par défaut Chat"
                       data-testid="default-chat-provider"
-                      value={settings.defaultChatProvider}
+                      value={effectiveChatProvider}
                       onChange={(e) => {
                         const prov = e.target.value as Provider;
                         const ms = modelsForProvider(prov, providers, settings);
@@ -278,7 +324,7 @@ export function SettingsView() {
                       }}
                       className={selectCls}
                     >
-                      {PROVIDERS.map((pr) => (
+                      {visibleProviders.map((pr) => (
                         <option key={pr} value={pr}>
                           {PROVIDER_INFO[pr].name}
                         </option>
@@ -293,7 +339,7 @@ export function SettingsView() {
                       }
                       className={selectCls}
                     >
-                      {modelsForProvider(settings.defaultChatProvider, providers, settings).map(
+                      {modelsForProvider(effectiveChatProvider, providers, settings).map(
                         (m) => (
                           <option key={m.id} value={m.id}>
                             {m.label}
@@ -312,7 +358,7 @@ export function SettingsView() {
                     <select
                       aria-label="Fournisseur par défaut Code"
                       data-testid="default-code-provider"
-                      value={settings.defaultCodeProvider}
+                      value={effectiveCodeProvider}
                       onChange={(e) => {
                         const prov = e.target.value as Provider;
                         const ms = modelsForProvider(prov, providers, settings);
@@ -323,7 +369,7 @@ export function SettingsView() {
                       }}
                       className={selectCls}
                     >
-                      {PROVIDERS.map((pr) => (
+                      {visibleProviders.map((pr) => (
                         <option key={pr} value={pr}>
                           {PROVIDER_INFO[pr].name}
                         </option>
@@ -338,7 +384,7 @@ export function SettingsView() {
                       }
                       className={selectCls}
                     >
-                      {modelsForProvider(settings.defaultCodeProvider, providers, settings).map(
+                      {modelsForProvider(effectiveCodeProvider, providers, settings).map(
                         (m) => (
                           <option key={m.id} value={m.id}>
                             {m.label}
@@ -351,19 +397,24 @@ export function SettingsView() {
               </div>
 
               <div className="mt-5 space-y-3">
-                {PROVIDERS.map((pr) => {
+                {visibleProviders.map((pr) => {
                   const info = PROVIDER_INFO[pr];
                   const st = providers.find((x) => x.provider === pr);
+                  const caps = capabilitiesOf(pr, providers);
                   const enabled = settings.enabledProviders?.[pr] !== false;
                   const stateText =
                     st?.state === 'ok'
                       ? `Connecté${st.version ? ` · v${st.version}` : ''}`
                       : st?.state === 'not_found'
-                        ? 'CLI introuvable'
+                        ? pr === 'ollama'
+                          ? 'Ollama arrêté ou introuvable'
+                          : 'CLI introuvable'
                         : st?.state === 'not_logged_in'
                           ? 'Non connecté'
                           : st?.state === 'error'
-                            ? 'Erreur de vérification'
+                            ? pr === 'ollama'
+                              ? 'Aucun modèle installé'
+                              : 'Erreur de vérification'
                             : 'Vérification…';
                   const tone =
                     st?.state === 'ok'
@@ -371,6 +422,10 @@ export function SettingsView() {
                       : st?.state === 'not_found'
                         ? 'text-fg-2'
                         : 'text-warn';
+                  const hintCommand =
+                    pr === 'ollama' && st?.state === 'error'
+                      ? 'ollama pull llama3.2'
+                      : info.loginCommand;
                   return (
                     <div
                       key={pr}
@@ -390,9 +445,9 @@ export function SettingsView() {
                           <p className="mt-1 text-xs text-fg-2">{info.limitNote}</p>
                           {st && st.state !== 'ok' && (
                             <p className="mt-1 text-xs text-fg-2">
-                              Connexion :{' '}
+                              {pr === 'ollama' ? 'Démarrage : ' : 'Connexion : '}
                               <code className="rounded bg-panel-2 px-1.5 py-0.5 font-mono text-[11px] text-fg">
-                                {info.loginCommand}
+                                {hintCommand}
                               </code>
                             </p>
                           )}
@@ -408,7 +463,65 @@ export function SettingsView() {
                           }
                         />
                       </div>
-                      {!st?.capabilities.dynamicModels && (
+                      {pr === 'ollama' && (
+                        <div className="mt-3 space-y-2 border-t border-line pt-3">
+                          <label className="block text-xs text-fg-2">
+                            Adresse du serveur Ollama local
+                            <div className="mt-1 flex items-center gap-2">
+                              <input
+                                type="url"
+                                data-testid="ollama-url"
+                                value={ollamaUrlDraft}
+                                onChange={(e) => {
+                                  setOllamaUrlDraft(e.target.value);
+                                  if (ollamaUrlError) setOllamaUrlError(null);
+                                }}
+                                onBlur={() => void saveOllamaUrl()}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.preventDefault();
+                                    void saveOllamaUrl();
+                                  }
+                                }}
+                                placeholder="http://127.0.0.1:11434"
+                                className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-panel-2 px-2.5 font-mono text-xs text-fg"
+                              />
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                data-testid="refresh-ollama-models"
+                                disabled={refreshingOllama}
+                                onClick={() => {
+                                  setRefreshingOllama(true);
+                                  void saveOllamaUrl()
+                                    .then(() => app.refreshModels('ollama'))
+                                    .finally(() => setRefreshingOllama(false));
+                                }}
+                              >
+                                {refreshingOllama ? 'Actualisation…' : 'Rafraîchir'}
+                              </Button>
+                            </div>
+                          </label>
+                          {ollamaUrlError && (
+                            <p role="alert" className="text-xs text-danger">
+                              {ollamaUrlError}
+                            </p>
+                          )}
+                          {st?.state === 'ok' && st.models.length > 0 && (
+                            <p className="text-xs text-fg-2" data-testid="ollama-models-count">
+                              {st.models.length}{' '}
+                              {st.models.length > 1
+                                ? 'modèles locaux détectés'
+                                : 'modèle local détecté'}{' '}
+                              :{' '}
+                              <span className="font-mono text-fg">
+                                {st.models.map((m) => m.label).join(', ')}
+                              </span>
+                            </p>
+                          )}
+                        </div>
+                      )}
+                      {!caps.dynamicModels && (
                         <label className="mt-3 block text-xs text-fg-2">
                           Modèles configurés (un par ligne ou séparés par des virgules)
                           <input

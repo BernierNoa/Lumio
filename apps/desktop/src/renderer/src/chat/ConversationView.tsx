@@ -164,7 +164,10 @@ export function ConversationView() {
   const coreState = useChat((s) => s.core?.state);
   const settings = useChat((s) => s.settings);
   const providers = useChat((s) => s.providers);
-  const enabledProviders = useMemo(() => enabledProviderList(settings), [settings]);
+  const enabledProviders = useMemo(
+    () => enabledProviderList(settings, providers),
+    [settings, providers],
+  );
   const pickedProvider = useChat((s) => s.draftChatProvider);
   const setDraftProvider = store.actions.setDraftChatProvider;
   const draftProvider: Provider =

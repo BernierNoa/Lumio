@@ -8,6 +8,7 @@ import {
   type Provider,
 } from '@lumio/protocol';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { availableProviders, PROVIDER_INFO } from '../app/providers-ui';
 import { StatusBanners } from '../chat/ChatView';
 import { ConversationView } from '../chat/ConversationView';
 import { formatWhen } from '../chat/groups';
@@ -18,12 +19,6 @@ import { describeCron } from './agents-controller';
 import { useAgents } from './hooks';
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-const PROVIDERS: Array<{ value: Provider; label: string }> = [
-  { value: 'claude', label: 'Claude' },
-  { value: 'codex', label: 'Codex' },
-  { value: 'agy', label: 'Antigravity' },
-];
 
 /** Modèles d'agents proposés à la création : un point de départ, tout reste modifiable. */
 const TEMPLATES: Array<{ title: string; draft: AgentDraftInput }> = [
@@ -64,6 +59,28 @@ const STATUS: Record<string, { dot: string; label: string }> = {
   error: { dot: 'bg-danger', label: 'erreur' },
   idle: { dot: 'bg-fg-2/40', label: 'au repos' },
 };
+
+function AgentProviderSelect({
+  value,
+  onChange,
+}: {
+  value: Provider;
+  onChange: (p: Provider) => void;
+}) {
+  const providers = useChat((s) => s.providers);
+  const options = availableProviders(providers).map((p) => ({
+    value: p,
+    label: PROVIDER_INFO[p].name,
+  }));
+  return (
+    <Select
+      ariaLabel="Fournisseur"
+      value={value}
+      options={options}
+      onChange={(v) => onChange(v as Provider)}
+    />
+  );
+}
 
 function Modal({
   title,
@@ -328,11 +345,9 @@ function AgentConfig({ agent }: { agent: AgentInfo }) {
         <h3 className="text-sm font-semibold">Moteur et outils</h3>
         <div className="grid grid-cols-2 gap-4">
           <Field label="Fournisseur" hint="changer repart d’une conversation neuve">
-            <Select
-              ariaLabel="Fournisseur"
+            <AgentProviderSelect
               value={form.provider}
-              options={PROVIDERS}
-              onChange={(v) => set('provider', v as Provider)}
+              onChange={(v) => set('provider', v)}
             />
           </Field>
           <Field label="Modèle" hint="vide = modèle par défaut">

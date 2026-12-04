@@ -49,6 +49,8 @@ export interface AdapterStartOptions {
   skills?: readonly string[];
   /** Dossier des médias persistés (`<dataDir>/media`) : ajouté aux dossiers lisibles (ex. Antigravity `--add-dir`). */
   mediaDir?: string;
+  /** Historique des messages rejoués depuis SQLite (pour les moteurs sans état serveur comme Ollama). */
+  history?: ReadonlyArray<{ role: 'user' | 'assistant'; text: string }>;
 }
 
 /** Canal par lequel un adaptateur remonte ce qui se passe, sans jamais connaître le stockage ni le WebSocket. */
@@ -116,10 +118,24 @@ export const AGY_CAPABILITIES: AdapterCapabilities = {
   compact: false,
 };
 
+export const OLLAMA_CAPABILITIES: AdapterCapabilities = {
+  dynamicPermissions: false,
+  staticPermissionsOnly: true,
+  interrupt: true,
+  resume: true,
+  mcpInjection: false,
+  streamingInput: true,
+  dynamicModels: true,
+  chatNoTools: true,
+  switchModelMidSession: true,
+  compact: false,
+};
+
 export const CAPABILITIES_BY_PROVIDER: Record<Provider, AdapterCapabilities> = {
   claude: CLAUDE_CAPABILITIES,
   codex: CODEX_CAPABILITIES,
   agy: AGY_CAPABILITIES,
+  ollama: OLLAMA_CAPABILITIES,
 };
 
 export interface AgentAdapter {

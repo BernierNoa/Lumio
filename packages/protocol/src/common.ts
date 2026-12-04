@@ -3,12 +3,12 @@ import { z } from 'zod';
 export const SessionKind = z.enum(['chat', 'code']);
 export type SessionKind = z.infer<typeof SessionKind>;
 
-/** Fournisseur d'agent choisi par l'utilisateur (Claude / Anthropic, ChatGPT / OpenAI, Gemini / Google). */
-export const Provider = z.enum(['claude', 'codex', 'agy']);
+/** Fournisseur d'agent choisi par l'utilisateur (Claude, ChatGPT, Gemini, ou Ollama local). */
+export const Provider = z.enum(['claude', 'codex', 'agy', 'ollama']);
 export type Provider = z.infer<typeof Provider>;
 
 /** `fake` n'existe que pour les tests et le CLI de démonstration. */
-export const Engine = z.enum(['claude', 'codex', 'agy', 'fake']);
+export const Engine = z.enum(['claude', 'codex', 'agy', 'ollama', 'fake']);
 export type Engine = z.infer<typeof Engine>;
 
 /** Capacités déclarées par chaque adaptateur ; le cœur et l'UI s'y adaptent sans rien simuler en silence. */
@@ -79,6 +79,11 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<Provider, readonly ProviderModel
     { id: 'gemini-4-neon-high', label: 'Gemini 4 Neon (High)' },
     { id: 'gemini-3.8-flash-medium', label: 'Gemini 3.8 Flash (Medium)' },
     { id: 'gemini-3.8-flash-low', label: 'Gemini 3.8 Flash (Low)' },
+  ],
+  ollama: [
+    { id: 'llama3.2', label: 'Llama 3.2' },
+    { id: 'qwen2.5-coder:7b', label: 'Qwen 2.5 Coder (7B)' },
+    { id: 'mistral', label: 'Mistral' },
   ],
 };
 
@@ -292,13 +297,29 @@ export const EnabledProviders = z.object({
   claude: z.boolean(),
   codex: z.boolean(),
   agy: z.boolean(),
+  ollama: z.boolean().default(true),
 });
 
 export const CustomModelsByProvider = z.object({
   claude: z.array(z.string().min(1).max(120)).max(50),
   codex: z.array(z.string().min(1).max(120)).max(50),
   agy: z.array(z.string().min(1).max(120)).max(50),
+  ollama: z.array(z.string().min(1).max(120)).max(50).default([]),
 });
+
+export const OllamaUrl = z
+  .string()
+  .trim()
+  .min(1)
+  .max(256)
+  .refine((v) => {
+    try {
+      const u = new URL(v);
+      return u.protocol === 'http:' || u.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, 'URL Ollama http(s) invalide');
 
 export const ThemeId = z.enum(['system', 'neon', 'obsidian', 'mocha', 'nord', 'daylight', 'paper']);
 export type ThemeId = z.infer<typeof ThemeId>;
@@ -320,6 +341,8 @@ export const AppSettings = z.object({
   enabledProviders: EnabledProviders,
   /** Listes de modèles configurables par fournisseur (utilisées quand la liste est statique). */
   customModels: CustomModelsByProvider,
+  /** Adresse du serveur Ollama local (uniquement sur ce PC, ignoré en mode --server). */
+  ollamaUrl: OllamaUrl,
   /** Navigateur intégré proposé à l'agent (MCP `lumio_browser`) dans les sessions de code. */
   browserForAgent: z.boolean(),
   /** Le Chat a accès aux serveurs MCP activés (portée globale) et au navigateur intégré. */
@@ -343,12 +366,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultChatModel: 'claude-sonnet-5-5',
   defaultCodeProvider: 'claude',
   defaultCodeModel: 'claude-sonnet-5-5',
-  enabledProviders: { claude: true, codex: true, agy: true },
+  enabledProviders: { claude: true, codex: true, agy: true, ollama: true },
   customModels: {
     claude: DEFAULT_MODELS_BY_PROVIDER.claude.map((m) => m.id),
     codex: DEFAULT_MODELS_BY_PROVIDER.codex.map((m) => m.id),
     agy: DEFAULT_MODELS_BY_PROVIDER.agy.map((m) => m.id),
+    ollama: [],
   },
+  ollamaUrl: 'http://127.0.0.1:11434',
   browserForAgent: true,
   chatTools: true,
   skillFilter: true,

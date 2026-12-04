@@ -9,7 +9,7 @@ import type {
 import { Button } from '@lumio/ui';
 import { useEffect } from 'react';
 import { useStore } from 'zustand';
-import { PROVIDER_INFO } from '../app/providers-ui';
+import { PROVIDER_INFO, availableProviders } from '../app/providers-ui';
 import { useChat, useRuntime } from '../chat/runtime';
 import { navigate } from '../router';
 import {
@@ -51,6 +51,7 @@ const MISSING_LIMIT_HINT: Record<Provider, string> = {
   claude: 'Annoncée par Claude dès qu’un tour s’exécute.',
   codex: 'Lue depuis les sessions Codex locales (~/.codex/sessions).',
   agy: 'Clique sur « Vérifier les quotas » pour interroger agy (/usage).',
+  ollama: 'Modèles locaux sans limite d’abonnement.',
 };
 
 function WindowGauge({
@@ -244,15 +245,17 @@ function TokenMetricsRow({ t }: { t: UsageTotals }) {
 
 function ProviderBreakdown({
   rows,
+  providers,
   activeProvider,
   onSelectProvider,
 }: {
   rows: Array<UsageTotals & { provider: Provider }>;
+  providers: readonly Provider[];
   activeProvider: Provider | null;
   onSelectProvider: (p: Provider | null) => void;
 }) {
   const byMap = new Map(rows.map((r) => [r.provider, r]));
-  const items = ALL_PROVIDERS.map((p) => byMap.get(p) ?? { ...EMPTY_TOTALS, provider: p }).sort(
+  const items = providers.map((p) => byMap.get(p) ?? { ...EMPTY_TOTALS, provider: p }).sort(
     (a, b) => allTokens(b) - allTokens(a) || b.turns - a.turns,
   );
   const max = Math.max(1, ...items.map(allTokens));
@@ -456,7 +459,14 @@ export function UsageView() {
     summary?.limits ?? [],
     summary?.byProvider ?? [],
   );
-  const disconnectedClis = providers.filter((p) => p.state !== 'ok' && !activeClis.includes(p.provider));
+  const disconnectedClis = providers.filter(
+    (p) =>
+      ALL_PROVIDERS.includes(p.provider) && p.state !== 'ok' && !activeClis.includes(p.provider),
+  );
+  const hasOllama =
+    availableProviders(providers).includes('ollama') ||
+    (summary?.byProvider.some((r) => r.provider === 'ollama') ?? false);
+  const breakdownProviders: Provider[] = hasOllama ? [...ALL_PROVIDERS, 'ollama'] : [...ALL_PROVIDERS];
   const rollingMap = new Map((summary?.rollingByProvider ?? []).map((r) => [r.provider, r]));
   const statusMap = new Map(providers.map((p) => [p.provider, p]));
   const cacheRate = t ? cacheHitRate(t) : null;
@@ -597,7 +607,7 @@ export function UsageView() {
             >
               Tous les CLI
             </button>
-            {ALL_PROVIDERS.map((p) => (
+            {breakdownProviders.map((p) => (
               <button
                 key={p}
                 type="button"
@@ -671,6 +681,7 @@ export function UsageView() {
           <div className="mt-4 grid gap-4 lg:grid-cols-2">
             <ProviderBreakdown
               rows={summary.byProvider}
+              providers={breakdownProviders}
               activeProvider={provider}
               onSelectProvider={(p) => void usage.refresh(days, p)}
             />

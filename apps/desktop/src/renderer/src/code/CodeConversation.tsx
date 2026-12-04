@@ -106,7 +106,9 @@ export function CodeConversation() {
           </span>
         )}
         {/* Le CLI se choisit tant que la session n'a encore rien échangé. */}
-        {(events ?? []).length === 0 && !working && enabledProviderList(settings).length > 1 ? (
+        {(events ?? []).length === 0 &&
+        !working &&
+        enabledProviderList(settings, providers).length > 1 ? (
           <Select
             value={session.provider}
             ariaLabel="CLI de la session"
@@ -119,7 +121,7 @@ export function CodeConversation() {
                 className={`size-2 rounded-full ${PROVIDER_INFO[session.provider].dotClass}`}
               />
             }
-            options={enabledProviderList(settings).map((p) => ({
+            options={enabledProviderList(settings, providers).map((p) => ({
               value: p,
               label: PROVIDER_INFO[p].name,
             }))}

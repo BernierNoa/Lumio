@@ -185,8 +185,12 @@ function ProvidersStatusList() {
           p.state === 'ok'
             ? `Connecté${p.version ? ` (${p.version})` : ''}`
             : p.state === 'not_found'
-              ? 'Non installé'
-              : 'Non connecté';
+              ? p.provider === 'ollama'
+                ? 'Arrêté / non installé'
+                : 'Non installé'
+              : p.provider === 'ollama' && p.state === 'error'
+                ? 'Aucun modèle installé'
+                : 'Non connecté';
         const tone =
           p.state === 'ok' ? 'text-ok' : p.state === 'not_found' ? 'text-fg-2' : 'text-warn';
         return (

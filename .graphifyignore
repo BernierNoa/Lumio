@@ -1,0 +1,5 @@
+pnpm-lock.yaml
+*.lock
+*.min.js
+*.map
+spikes/results/

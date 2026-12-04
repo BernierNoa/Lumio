@@ -336,6 +336,40 @@ describe('vérification d’état des CLI (sans lire de jeton)', () => {
       ['codex', 'not_logged_in'],
       ['agy', 'ok'],
     ]);
+
+    const allWithOllama = await checkAllProviders({
+      includeOllama: true,
+      ollamaUrl: 'http://127.0.0.1:11434',
+      claudeCheck: async () => ({ state: 'ok', version: '2.1.329' }),
+      runner: async (bin, args) => {
+        if (bin.includes('codex')) {
+          return args[0] === '--version'
+            ? { stdout: 'codex-cli 0.171.0\n', code: 0 }
+            : { stdout: 'Logged in using ChatGPT\n', code: 0 };
+        }
+        return args[0] === '--version'
+          ? { stdout: '1.5.15\n', code: 0 }
+          : { stdout: 'gemini-3.8-flash-low\tGemini 3.8 Flash (Low)\n', code: 0 };
+      },
+      fetchFn: async (input) => {
+        const url = String(input);
+        if (url.endsWith('/api/version')) {
+          return new Response(JSON.stringify({ version: '0.6.5' }), { status: 200 });
+        }
+        return new Response(
+          JSON.stringify({
+            models: [{ name: 'llama3.2:latest', details: { parameter_size: '3.2B' } }],
+          }),
+          { status: 200 },
+        );
+      },
+    });
+    expect(allWithOllama.map((p) => [p.provider, p.state])).toEqual([
+      ['claude', 'ok'],
+      ['codex', 'ok'],
+      ['agy', 'ok'],
+      ['ollama', 'ok'],
+    ]);
   });
 });
 

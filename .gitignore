@@ -12,3 +12,6 @@ packages/core/native/
 apps/desktop/build/core/
 apps/desktop/build/server/
 apps/desktop/release/
+
+# graphify
+graphify-out/

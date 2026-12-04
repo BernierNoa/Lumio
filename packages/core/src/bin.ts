@@ -17,13 +17,15 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { AGY_CAPABILITIES, CLAUDE_CAPABILITIES, CODEX_CAPABILITIES } from './adapter';
-import { AgyAdapter } from './adapters/agy';
-import { ClaudeAdapter, preloadClaudeSdk } from './adapters/claude';
-import { CodexAdapter } from './adapters/codex';
+import {
+  AGY_CAPABILITIES,
+  CLAUDE_CAPABILITIES,
+  CODEX_CAPABILITIES,
+  OLLAMA_CAPABILITIES,
+} from './adapter';
+import { preloadClaudeSdk } from './adapters/claude';
 import { FakeAdapter } from './adapters/fake';
-import { DEFAULT_MODELS_BY_PROVIDER } from '@lumio/protocol';
-import { CORE_SHUTDOWN } from '@lumio/protocol';
+import { CORE_SHUTDOWN, DEFAULT_MODELS_BY_PROVIDER } from '@lumio/protocol';
 import {
   FileSecretStore,
   MemorySecretStore,
@@ -126,6 +128,15 @@ const fakeAgy = isFake
       delayMs: fakeDelay,
     })
   : undefined;
+const fakeOllama =
+  isFake && !values.server
+    ? new FakeAdapter({
+        engine: 'ollama',
+        capabilities: OLLAMA_CAPABILITIES,
+        fixture: process.env['LUMIO_FAKE_FIXTURE'] ?? join(fixturesBase, 'fake-chat.jsonl'),
+        delayMs: fakeDelay,
+      })
+    : undefined;
 
 // Dans Electron (utilityProcess), les secrets sont demandés au processus principal (safeStorage) par le canal
 // privé du parent ; ailleurs (CLI, tests) ils restent en mémoire et ne sont jamais écrits.
@@ -182,6 +193,7 @@ const core = await startCore({
   ...(process.env['LUMIO_CLAUDE_HOME'] ? { homeDir: process.env['LUMIO_CLAUDE_HOME'] } : {}),
   token,
   dataDir,
+  serverMode: Boolean(values.server),
   ...(isFake
     ? {
         providersCheck: () => {
@@ -212,13 +224,29 @@ const core = await startCore({
               capabilities: AGY_CAPABILITIES,
               models: [...DEFAULT_MODELS_BY_PROVIDER.agy],
             },
+            ...(values.server
+              ? []
+              : [
+                  {
+                    provider: 'ollama' as const,
+                    state: othersState,
+                    version: '0.6.0-fake',
+                    loginCommand: 'ollama serve',
+                    capabilities: OLLAMA_CAPABILITIES,
+                    models: [...DEFAULT_MODELS_BY_PROVIDER.ollama],
+                  },
+                ]),
           ]);
+        },
+        adapters: {
+          claude: fake!,
+          codex: fakeCodex!,
+          agy: fakeAgy!,
+          ...(fakeOllama ? { ollama: fakeOllama } : {}),
+          fake: fake!,
         },
       }
     : {}),
-  adapters: isFake
-    ? { claude: fake!, codex: fakeCodex!, agy: fakeAgy!, fake: fake! }
-    : { claude: new ClaudeAdapter(), codex: new CodexAdapter(), agy: new AgyAdapter() },
   ...(values.host ? { host: values.host } : {}),
   ...(values.port ? { port: Number(values.port) } : {}),
 });

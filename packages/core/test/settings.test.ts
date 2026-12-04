@@ -91,6 +91,21 @@ describe('réglages globaux et surcharges par projet', () => {
     expect(settings.update({ theme: 'system' }).theme).toBe('system');
     repo.setSetting('theme', 'inexistant'); // valeur invalide : repli sur le défaut
     expect(settings.get().theme).toBe(DEFAULT_SETTINGS.theme);
+    expect(settings.update({ ollamaUrl: 'http://127.0.0.1:11435' }).ollamaUrl).toBe(
+      'http://127.0.0.1:11435',
+    );
+    repo.setSetting('ollamaUrl', 'not-a-url');
+    expect(settings.get().ollamaUrl).toBe(DEFAULT_SETTINGS.ollamaUrl);
+    // Rétrocompatibilité : une base antérieure sans clé `ollama` reçoit les défauts Zod
+    repo.setSetting('enabledProviders', { claude: true, codex: false, agy: true });
+    expect(settings.get().enabledProviders).toEqual({
+      claude: true,
+      codex: false,
+      agy: true,
+      ollama: true,
+    });
+    repo.setSetting('customModels', { claude: ['claude-sonnet-5-5'], codex: ['gpt-5.4'], agy: [] });
+    expect(settings.get().customModels.ollama).toEqual([]);
   });
 
   it('effectif = surcharge du projet, sinon global (dans les deux sens)', () => {
@@ -275,6 +290,7 @@ describe('classification des erreurs', () => {
   it('binaire absent sans nom : le moteur de la session', () => {
     expect(classifyError('ENOENT', 'agy')).toBe('agy_not_found');
     expect(classifyError('ENOENT', 'claude')).toBe('claude_not_found');
+    expect(classifyError('ECONNREFUSED 127.0.0.1:11434', 'ollama')).toBe('ollama_unavailable');
   });
 });
 

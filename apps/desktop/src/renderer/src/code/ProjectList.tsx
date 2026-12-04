@@ -385,7 +385,10 @@ export function ProjectList() {
   const { controller } = useRuntime();
   const settings = useChat((s) => s.settings);
   const providers = useChat((s) => s.providers);
-  const enabledProviders = useMemo(() => enabledProviderList(settings), [settings]);
+  const enabledProviders = useMemo(
+    () => enabledProviderList(settings, providers),
+    [settings, providers],
+  );
   const [pickedProvider, setPickedProvider] = useState<Provider | null>(null);
   // Par défaut : le fournisseur choisi dans les réglages s'il est connecté, sinon le premier CLI connecté.
   const isReady = (p: Provider) =>

@@ -6,8 +6,9 @@ import {
   type ProviderModelInfo,
   type ProviderStatus,
 } from '@lumio/protocol';
+import { activeMachine } from '../remote/machine';
 
-export const PROVIDERS: readonly Provider[] = ['claude', 'codex', 'agy'];
+export const PROVIDERS: readonly Provider[] = ['claude', 'codex', 'agy', 'ollama'];
 
 export const PROVIDER_INFO: Record<
   Provider,
@@ -45,6 +46,15 @@ export const PROVIDER_INFO: Record<
     loginCommand: 'agy',
     limitNote:
       'Permissions statiques en mode headless, liste de modèles dynamique, changement de modèle fixe par session.',
+  },
+  ollama: {
+    name: 'Ollama',
+    vendor: 'Local',
+    short: 'Ollama',
+    dotClass: 'bg-warn',
+    loginCommand: 'ollama serve',
+    limitNote:
+      'Modèles 100 % locaux sans abonnement ni quota, liste dynamique. Disponible uniquement en local (pas sur serveur distant).',
   },
 };
 
@@ -85,6 +95,18 @@ export const FALLBACK_CAPABILITIES: Record<Provider, AdapterCapabilities> = {
     switchModelMidSession: false,
     compact: false,
   },
+  ollama: {
+    dynamicPermissions: false,
+    staticPermissionsOnly: true,
+    interrupt: true,
+    resume: true,
+    mcpInjection: false,
+    streamingInput: true,
+    dynamicModels: true,
+    chatNoTools: true,
+    switchModelMidSession: true,
+    compact: false,
+  },
 };
 
 export function capabilitiesOf(
@@ -94,6 +116,21 @@ export function capabilitiesOf(
   return (
     providers.find((p) => p.provider === provider)?.capabilities ?? FALLBACK_CAPABILITIES[provider]
   );
+}
+
+/**
+ * Fournisseurs disponibles sur la machine affichée : Ollama est strictement réservé au PC local
+ * (jamais proposé lorsque l'interface est branchée sur un serveur Lumio distant `--server`).
+ */
+export function availableProviders(providers?: readonly ProviderStatus[]): Provider[] {
+  const isRemote = Boolean(activeMachine());
+  const coreOmittedOllama =
+    Boolean(providers && providers.length > 0) &&
+    !providers!.some((p) => p.provider === 'ollama');
+  if (isRemote || coreOmittedOllama) {
+    return PROVIDERS.filter((p) => p !== 'ollama');
+  }
+  return [...PROVIDERS];
 }
 
 export function modelsForProvider(
@@ -114,8 +151,11 @@ export function modelsForProvider(
   return [...DEFAULT_MODELS_BY_PROVIDER[provider]];
 }
 
-export function enabledProviderList(settings: AppSettings): Provider[] {
-  const list = PROVIDERS.filter((p) => settings.enabledProviders?.[p] !== false);
+export function enabledProviderList(
+  settings: AppSettings,
+  providers?: readonly ProviderStatus[],
+): Provider[] {
+  const list = availableProviders(providers).filter((p) => settings.enabledProviders?.[p] !== false);
   return list.length > 0 ? list : ['claude'];
 }
 

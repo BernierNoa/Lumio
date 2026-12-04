@@ -9,13 +9,20 @@ export type ErrorClass =
   | 'claude_not_found'
   | 'codex_not_found'
   | 'agy_not_found'
+  | 'ollama_unavailable'
   | 'rate_limit'
   | 'network';
 
 export function classifyError(
   message: string,
-  provider?: 'claude' | 'codex' | 'agy',
+  provider?: 'claude' | 'codex' | 'agy' | 'ollama',
 ): ErrorClass | undefined {
+  if (
+    provider === 'ollama' &&
+    /ECONNREFUSED|fetch failed|unable to connect|ollama|not found|11434/i.test(message)
+  ) {
+    return 'ollama_unavailable';
+  }
   // Binaire absent : on nomme le bon moteur (le message brut porte le nom du binaire lancé).
   const spawned = /spawn (\S+) ENOENT/i.exec(message)?.[1]?.toLowerCase();
   if (spawned || /ENOENT|command not found/i.test(message)) {

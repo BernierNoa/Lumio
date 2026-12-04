@@ -23,6 +23,7 @@ import type { AgentAdapter } from './adapter';
 import { AgyAdapter } from './adapters/agy';
 import { ClaudeAdapter } from './adapters/claude';
 import { CodexAdapter } from './adapters/codex';
+import { OllamaAdapter } from './adapters/ollama';
 import { ArtifactStore, createArtifactHandler } from './artifacts';
 import { MediaStore, createMediaHandler, decodeBase64Strict } from './media';
 import { extractPdf } from './pdf';
@@ -90,6 +91,8 @@ export interface CoreOptions {
   disableAgentScheduler?: boolean;
   /** Serveurs distants (cœur LOCAL de l'app seulement) ; absent : commandes `remote.*` refusées. */
   remote?: RemoteManager;
+  /** Mode serveur distant (`lumio-core --server`) : désactive strictement les fonctionnalités locales comme Ollama. */
+  serverMode?: boolean;
 }
 
 export interface CoreHandle {
@@ -158,13 +161,22 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const chatProjects = new ChatProjectService(storage.db);
   const media = new MediaStore(options.dataDir);
   const ref: { mcp?: McpRegistry; agents?: AgentService } = {};
+  const rawAdapters: Partial<Record<Engine, AgentAdapter>> = options.adapters ?? {
+    claude: new ClaudeAdapter(),
+    codex: new CodexAdapter(),
+    agy: new AgyAdapter(),
+    ...(options.serverMode
+      ? {}
+      : { ollama: new OllamaAdapter({ baseUrl: () => settings.get().ollamaUrl }) }),
+  };
+  const adapters: Partial<Record<Engine, AgentAdapter>> = options.serverMode
+    ? (Object.fromEntries(
+        Object.entries(rawAdapters).filter(([k]) => k !== 'ollama'),
+      ) as Partial<Record<Engine, AgentAdapter>>)
+    : rawAdapters;
   const manager = new SessionManager(
     repo,
-    options.adapters ?? {
-      claude: new ClaudeAdapter(),
-      codex: new CodexAdapter(),
-      agy: new AgyAdapter(),
-    },
+    adapters,
     logger,
     {
       ...(chatsDir ? { chatsDir } : {}),
@@ -235,11 +247,6 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     ...(options.mcpTestTimeoutMs ? { testTimeoutMs: options.mcpTestTimeoutMs } : {}),
   });
   ref.mcp = mcp;
-  const adapters = options.adapters ?? {
-    claude: new ClaudeAdapter(),
-    codex: new CodexAdapter(),
-    agy: new AgyAdapter(),
-  };
   const gitOf = (projectId: string) => new ProjectGit(projects.pathOf(projectId));
   const agents = new AgentService(storage.db, manager, {
     engineFor: (provider) => (adapters[provider] ? provider : 'fake'),
@@ -399,6 +406,12 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
             : m.provider && m.engine === 'claude'
               ? m.provider
               : m.engine;
+        if (options.serverMode && (provider === 'ollama' || engine === 'ollama')) {
+          throw new ProtocolError(
+            'unsupported_capability',
+            'Ollama est disponible uniquement en local (pas sur un serveur distant).',
+          );
+        }
         const session = manager.create({
           kind: m.kind,
           provider,
@@ -416,6 +429,12 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       case 'agent.list':
         return { type: 'reply', id: m.id, command: m.type, data: { agents: agents.list() } };
       case 'agent.create':
+        if (options.serverMode && m.draft.provider === 'ollama') {
+          throw new ProtocolError(
+            'unsupported_capability',
+            'Ollama est disponible uniquement en local (pas sur un serveur distant).',
+          );
+        }
         return {
           type: 'reply',
           id: m.id,
@@ -423,6 +442,12 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           data: { agent: agents.create(m.draft) },
         };
       case 'agent.update':
+        if (options.serverMode && m.patch.provider === 'ollama') {
+          throw new ProtocolError(
+            'unsupported_capability',
+            'Ollama est disponible uniquement en local (pas sur un serveur distant).',
+          );
+        }
         return {
           type: 'reply',
           id: m.id,
@@ -812,21 +837,30 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           command: m.type,
           data: { check: await (options.claudeCheck ?? checkClaude)() },
         };
-      case 'providers.status':
+      case 'providers.status': {
+        const list = await (options.providersCheck
+          ? options.providersCheck()
+          : checkAllProviders({
+              settings: settings.get(),
+              includeOllama: !options.serverMode,
+              ...(options.claudeCheck ? { claudeCheck: options.claudeCheck } : {}),
+            }));
         return {
           type: 'reply',
           id: m.id,
           command: m.type,
           data: {
-            providers: await (options.providersCheck
-              ? options.providersCheck()
-              : checkAllProviders({
-                  settings: settings.get(),
-                  ...(options.claudeCheck ? { claudeCheck: options.claudeCheck } : {}),
-                })),
+            providers: options.serverMode ? list.filter((p) => p.provider !== 'ollama') : list,
           },
         };
+      }
       case 'providers.models':
+        if (m.provider === 'ollama' && options.serverMode) {
+          throw new ProtocolError(
+            'unsupported_capability',
+            'Ollama est disponible uniquement en local (pas sur un serveur distant).',
+          );
+        }
         return {
           type: 'reply',
           id: m.id,

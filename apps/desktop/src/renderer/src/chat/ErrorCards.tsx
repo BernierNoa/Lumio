@@ -85,6 +85,19 @@ export function ErrorCard({
       </Card>
     );
   }
+  if (item.code === 'ollama_unavailable') {
+    return (
+      <Card role="alert" className="border-danger/50" data-testid="error-ollama">
+        <h3 className="text-sm font-semibold text-danger">Ollama local indisponible</h3>
+        <p className="mt-1 text-sm text-fg-2">
+          Lumio n’arrive pas à joindre ton serveur Ollama local ou le modèle demandé n’est pas
+          installé. Démarre Ollama (ou télécharge le modèle), puis renvoie ton message :
+        </p>
+        <CopyCommand command="ollama serve" />
+        <p className="mt-2 font-mono text-xs text-fg-2">{item.message}</p>
+      </Card>
+    );
+  }
   if (item.code === 'agy_not_found' || item.code === 'codex_not_found') {
     const agy = item.code === 'agy_not_found';
     return (

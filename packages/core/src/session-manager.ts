@@ -228,8 +228,23 @@ export class SessionManager {
         ? (this.options.agents?.contextOf(session.id) ??
           this.options.chatProjects?.contextOf(session.chatProjectId))
         : undefined;
-    const systemPromptAppend = context && session.provider === 'claude' ? context : undefined;
+    const systemPromptAppend =
+      context && (session.provider === 'claude' || session.provider === 'ollama')
+        ? context
+        : undefined;
     if (context && !systemPromptAppend) live.contextPrefix = context;
+    const history =
+      session.provider === 'ollama'
+        ? this.repo
+            .replay(sessionId)
+            .flatMap((e): Array<{ role: 'user' | 'assistant'; text: string }> =>
+              e.type === 'message.user'
+                ? [{ role: 'user', text: e.text }]
+                : e.type === 'message.completed'
+                  ? [{ role: 'assistant', text: e.text }]
+                  : [],
+            )
+        : undefined;
     try {
       live.adapterSession = adapter.start(
         {
@@ -240,6 +255,7 @@ export class SessionManager {
           resume: session.engineSessionId,
           restrictTools: session.kind === 'chat',
           ...(systemPromptAppend ? { systemPromptAppend } : {}),
+          ...(history?.length ? { history } : {}),
           useClaudeSettings: this.effectiveClaude(session).useClaudeSettings,
           includeConnectors: this.effectiveClaude(session).includeConnectors,
           ...(mcp && Object.keys(mcp.servers).length

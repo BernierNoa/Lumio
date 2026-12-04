@@ -19,6 +19,12 @@
 - Laisser l'agent piloter le terminal intégré, ni choisir lui-même un dossier hors projet.
 - Se mettre à jour toute seule ni envoyer de télémétrie.
 
+## Interface web
+
+Cœur `--web` sur 127.0.0.1 derrière un reverse proxy HTTPS ; mot de passe scrypt, cookie `HttpOnly; SameSite=Strict`,
+jeton WebSocket dérivé de la session (jamais le jeton maître), contrôle d'`Origin`, limitation des tentatives :
+[web.md](web.md).
+
 ## Navigateur intégré
 
 Profil isolé `persist:lumio-browser`, pages sans Node (`sandbox`, `contextIsolation`), seulement `http(s)`, permissions

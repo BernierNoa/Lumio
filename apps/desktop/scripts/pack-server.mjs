@@ -26,6 +26,11 @@ mkdirSync(join(out, 'server'), { recursive: true });
 for (const f of ['install.sh', 'start.sh'])
   cpSync(join(desktop, 'server', f), join(out, 'server', f));
 if (!existsSync(join(out, 'dist', 'bin.js'))) throw new Error('dist/bin.js absent');
+// Interface web (`--web`) : construite par `build:web`, servie par le cœur depuis `<cœur>/web`.
+execFileSync('pnpm', ['run', 'build:web'], { cwd: desktop, stdio: 'inherit' });
+const webOut = join(desktop, 'out', 'web');
+if (!existsSync(join(webOut, 'index.html'))) throw new Error('out/web/index.html absent');
+cpSync(webOut, join(out, 'web'), { recursive: true });
 
 // Modules natifs : refuser une glibc requise trop récente (le paquet doit tourner sur des serveurs courants).
 const MAX_GLIBC = '2.35';

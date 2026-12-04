@@ -1,3 +1,4 @@
+import { isWeb } from '../host/web-host';
 import type {
   DirListing,
   HostKeyDetails,
@@ -73,6 +74,8 @@ export class RemoteController {
   }
 
   async refresh(): Promise<void> {
+    // Interface web : le cœur `--server` ne gère pas d'autres serveurs.
+    if (isWeb()) return;
     try {
       const r = await this.local.request({ type: 'remote.list' });
       if (r.command !== 'remote.list') return;

@@ -13,6 +13,8 @@ declare global {
   interface Window {
     /** API exposée par le preload : amorçage du core uniquement. */
     lumio: {
+      /** Interface web (`host/web-host.ts`) : absent sous Electron. */
+      web?: true;
       platform: NodeJS.Platform;
       electron: string;
       pickFolder(): Promise<string | null>;

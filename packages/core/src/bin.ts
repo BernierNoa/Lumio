@@ -44,6 +44,28 @@ if (process.argv.includes('--self-test')) {
   process.exit(await runSelfTest());
 }
 
+// `lumio-core web-password [--data-dir <dossier>]` : définit le mot de passe de l'interface web (lu sur stdin).
+if (process.argv[2] === 'web-password') {
+  const { writeWebPassword } = await import('./web');
+  const { values: v } = parseArgs({
+    args: process.argv.slice(3),
+    options: { 'data-dir': { type: 'string' } },
+  });
+  const dir = v['data-dir'] ?? join(homedir(), '.lumio');
+  mkdirSync(dir, { recursive: true });
+  const chunks: Buffer[] = [];
+  for await (const c of process.stdin as AsyncIterable<Buffer>) chunks.push(c);
+  const password = Buffer.concat(chunks).toString('utf8').replace(/\r?\n$/, '');
+  try {
+    writeWebPassword(dir, password);
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : String(e));
+    process.exit(1);
+  }
+  console.log('Mot de passe de l’interface web enregistré (sessions ouvertes déconnectées).');
+  process.exit(0);
+}
+
 const { values } = parseArgs({
   options: {
     'data-dir': { type: 'string' },
@@ -53,13 +75,21 @@ const { values } = parseArgs({
     server: { type: 'boolean' },
     /** Fichier écrit une fois le port ouvert : `{"pid":…,"port":…}`. */
     'state-file': { type: 'string' },
+    /** Interface web : sert l'interface et accepte les navigateurs authentifiés (voir docs/web.md). */
+    web: { type: 'boolean' },
+    'web-root': { type: 'string' },
+    /** Origine publique exacte (reverse proxy HTTPS), ex. https://lumio.exemple.fr */
+    'public-origin': { type: 'string' },
     help: { type: 'boolean', short: 'h' },
   },
 });
 
 if (values.help) {
   console.log(
-    'lumio-core [--data-dir <dossier>] [--port <n>] [--host 127.0.0.1] [--server] [--state-file <fichier>]\nJeton : variable LUMIO_CORE_TOKEN, sinon <dataDir>/token',
+    'lumio-core [--data-dir <dossier>] [--port <n>] [--host 127.0.0.1] [--server] [--state-file <fichier>]\n' +
+      '           [--web --public-origin https://… [--web-root <dossier>]]\n' +
+      'lumio-core web-password [--data-dir <dossier>]   (mot de passe lu sur stdin)\n' +
+      'Jeton : variable LUMIO_CORE_TOKEN, sinon <dataDir>/token',
   );
   process.exit(0);
 }
@@ -175,6 +205,31 @@ const remote = values.server
       }),
     });
 
+// Interface web : à côté du cœur empaqueté (`<cœur>/web`), sinon le build du dépôt (développement).
+const webRoot =
+  values['web-root'] ??
+  [
+    fileURLToPath(new URL('../web', import.meta.url)),
+    fileURLToPath(new URL('../../../apps/desktop/out/web', import.meta.url)),
+  ].find((d) => existsSync(join(d, 'index.html')));
+if (values.web && !values['public-origin']) {
+  console.error('--web exige --public-origin (ex. https://lumio.exemple.fr)');
+  process.exit(2);
+}
+if (values.web && !webRoot) {
+  console.error('Interface web introuvable : construis-la (pnpm build:web) ou passe --web-root');
+  process.exit(2);
+}
+const web =
+  values.web && webRoot && values['public-origin']
+    ? {
+        root: webRoot,
+        publicOrigin: values['public-origin'],
+        engine: isFake ? ('fake' as const) : ('claude' as const),
+        version: process.env['LUMIO_APP_VERSION'] ?? CORE_VERSION,
+      }
+    : undefined;
+
 const core = await startCore({
   ...(claudeStateFile
     ? {
@@ -194,6 +249,7 @@ const core = await startCore({
   token,
   dataDir,
   serverMode: Boolean(values.server),
+  ...(web ? { web } : {}),
   ...(isFake
     ? {
         providersCheck: () => {

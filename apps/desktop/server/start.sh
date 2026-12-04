@@ -36,8 +36,18 @@ for d in "$HOME/.local/bin" "$HOME/bin" "$HOME/.npm-global/bin" "$HOME/.bun/bin"
   case ":$PATH:" in *":$d:"*) ;; *) [ -d "$d" ] && PATH="$d:$PATH" ;; esac
 done
 export PATH
+# Interface web (docs/web.md) : `$DATA/web.env` contient LUMIO_PUBLIC_ORIGIN=https://… et LUMIO_WEB_PORT=<port fixe,
+# celui du reverse proxy>. Lu ligne à ligne, jamais exécuté.
+web_var() { sed -n "s|^$1=\([A-Za-z0-9:/._-]*\)\$|\1|p" "$DATA/web.env" 2>/dev/null | tail -n 1; }
+set --
+if [ -f "$DATA/web.env" ]; then
+  ORIGIN=$(web_var LUMIO_PUBLIC_ORIGIN)
+  PORT=$(web_var LUMIO_WEB_PORT)
+  if [ -n "$ORIGIN" ]; then set -- --web --public-origin "$ORIGIN"; fi
+  if [ -n "$PORT" ]; then set -- "$@" --port "$PORT"; fi
+fi
 PATH="$(dirname "$NODE"):$PATH" nohup $DETACH "$NODE" "$DIR/dist/bin.js" --server --data-dir "$DATA" \
-  --state-file "$STATE" >> "$DATA/server.log" 2>&1 < /dev/null &
+  --state-file "$STATE" "$@" >> "$DATA/server.log" 2>&1 < /dev/null &
 i=0
 while [ ! -s "$STATE" ] && [ "$i" -lt 100 ]; do sleep 0.2; i=$((i + 1)); done
 [ -s "$STATE" ] || { tail -n 5 "$DATA/server.log" >&2; exit 1; }

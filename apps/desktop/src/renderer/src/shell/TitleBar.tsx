@@ -1,3 +1,4 @@
+import { isWeb } from '../host/web-host';
 import { Logo } from '@lumio/ui';
 import { MachineSwitcher } from '../remote/MachineSwitcher';
 
@@ -16,11 +17,11 @@ export function TitleBar() {
         className="flex items-center"
         style={{
           width: 'env(titlebar-area-width, 100%)',
-          paddingLeft: window.lumio?.platform === 'darwin' ? 80 : 18,
+          paddingLeft: !isWeb() && window.lumio?.platform === 'darwin' ? 80 : 18,
         }}
       >
         <Logo size={18} className="text-sm" />
-        <MachineSwitcher />
+        {!isWeb() && <MachineSwitcher />}
       </div>
     </header>
   );

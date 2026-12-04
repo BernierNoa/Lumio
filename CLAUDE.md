@@ -8,6 +8,7 @@ Le plan de référence est dans PLAN.md : suivre la phase en cours, ne pas antic
 - Le renderer ne communique avec @lumio/core que par WebSocket ; pas d'IPC métier. Exception documentée : la mise en page de la vue native du navigateur intégré (`lumio:browser-bounds`, `lumio:browser-open-external`) ; ses actions passent par le core.
 - @lumio/core ne doit importer aucun module Electron.
 - Serveurs distants (`docs/remote.md`) : gérés par le cœur LOCAL (`remote.*`) ; un cœur lancé avec `--server` ne gère jamais d'autres serveurs. Le cœur distant n'écoute que sur 127.0.0.1 (tunnel SSH).
+- Interface web (`docs/web.md`) : seul un cœur lancé avec `--web` sert l'interface, toujours sur 127.0.0.1 derrière un reverse proxy HTTPS. Le navigateur n'obtient jamais le jeton maître (jeton WS dérivé de la session + cookie + `Origin`). Dans le renderer, tester `isWeb()` (`host/web-host.ts`) plutôt que de supposer Electron.
 - Tout message WS et tout événement d'agent est défini et validé dans @lumio/protocol (zod).
 - Jamais de jeton OAuth Claude/Google lu ou réutilisé par notre code ; on passe par le SDK/CLI officiel.
 - Secrets uniquement via safeStorage, jamais en clair dans SQLite ni dans les logs.

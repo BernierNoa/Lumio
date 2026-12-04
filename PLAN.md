@@ -213,6 +213,10 @@ Onglet **Quotas** (`usage.summary`) : tokens (entrée, sortie, cache), tours et 
 
 Onglet **Agents** : IA nommées avec rôle, instructions, mission et contexte (prompt système), conversation dédiée (session de chat en mode `auto`, masquée du Chat), accès aux MCP globaux, échanges entre agents par le MCP interne `lumio_agents` (`list_agents`, `ask_agent`, jeton HMAC par session, profondeur 3), planification cron (5 champs, heure locale, vérifiée par le cœur toutes les 20 s). Migration `0009_agents.sql`, commandes `agent.*`, service `packages/core/src/agents.ts`. Limites : `docs/known-limits.md`.
 
+### Phase 16 — Interface web — ✅ fait (tests unitaires, e2e Chromium avec moteur factice le 2026-12-04 ; à valider : derrière Caddy sur un vrai domaine, téléphone)
+
+Le cœur `--server` sert aussi l'interface à un navigateur (`--web --public-origin https://…`, `packages/core/src/web.ts`) : fichiers statiques (`build:web`, embarqués dans le paquet serveur), mot de passe scrypt (`lumio-core web-password`), cookie de session, jeton WS dérivé, contrôle d'`Origin`. Le renderer s'amorce sans preload (`host/web-host.ts`, page de connexion) ; navigateur intégré et serveurs masqués. `start.sh` lit `data/web.env`. Doc : `docs/web.md`, exemple `deploy/web/Caddyfile`.
+
 ## 8. Définition du MVP terminé
 
 - [~] L'installateur Windows s'installe et l'app démarre sans terminal ouvert (construit + smoke Linux ; à valider sous Windows).

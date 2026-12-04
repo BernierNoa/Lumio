@@ -52,4 +52,4 @@ Le cœur démarre aussi seul : `node packages/core/dist/bin.js --data-dir <dossi
 
 ## Documentation
 
-[Fournisseurs](docs/providers.md) · [Spikes fournisseurs](docs/spikes-providers.md) · [Sécurité](docs/security.md) · [Navigateur](docs/browser.md) · [Secrets MCP](docs/mcp-secrets.md) · [Limites connues](docs/known-limits.md) · [Checklist MVP](docs/mvp-checklist.md) · [Spikes](docs/spikes.md)
+[Fournisseurs](docs/providers.md) · [Interface web](docs/web.md) · [Spikes fournisseurs](docs/spikes-providers.md) · [Sécurité](docs/security.md) · [Navigateur](docs/browser.md) · [Secrets MCP](docs/mcp-secrets.md) · [Limites connues](docs/known-limits.md) · [Checklist MVP](docs/mvp-checklist.md) · [Spikes](docs/spikes.md)

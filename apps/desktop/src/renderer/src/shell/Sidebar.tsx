@@ -1,3 +1,4 @@
+import { isWeb } from '../host/web-host';
 import { SidebarItem, Tooltip } from '@lumio/ui';
 import type { KeyboardEvent } from 'react';
 import { useChat } from '../chat/runtime';
@@ -32,6 +33,9 @@ const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> = [
   { id: 'servers', label: 'Serveurs', icon: <IconServer /> },
   { id: 'settings', label: 'Réglages', icon: <IconSettings /> },
 ];
+
+/** Interface web : pas de navigateur intégré (vue native d'Electron) ni de gestion de serveurs. */
+const WEB_HIDDEN = new Set<Route>(['browser', 'servers']);
 
 /** Navigation au clavier : ↑/↓ entre les entrées actives, Début/Fin aux extrémités (Réglages en bas du rail). */
 function onNavKey(e: KeyboardEvent<HTMLElement>): void {
@@ -115,7 +119,9 @@ export function Sidebar({ route }: { route: Route }) {
       onKeyDown={onNavKey}
       className={`flex shrink-0 flex-col items-center gap-1.5 border-r border-line bg-panel-2 px-2 py-3 transition-[width] duration-150 ${expanded ? 'w-[196px]' : 'w-[60px]'}`}
     >
-      {ACTIVE.filter((it) => it.id !== 'settings').map(item)}
+      {ACTIVE.filter((it) => it.id !== 'settings' && !(isWeb() && WEB_HIDDEN.has(it.id))).map(
+        item,
+      )}
       <div className="mt-auto flex flex-col items-center gap-1.5">
         {import.meta.env.DEV && (
           <Tooltip content="Design (dev)" side="right">

@@ -1,0 +1,9 @@
+# Interface web de Lumio (docs/web.md) : HTTPS automatique (Let's Encrypt) devant le cœur, qui reste sur 127.0.0.1.
+# Remplacer le domaine et le port (LUMIO_WEB_PORT de ~/.lumio-server/data/web.env), puis :
+#   sudo cp Caddyfile /etc/caddy/Caddyfile && sudo systemctl reload caddy
+lumio.exemple.fr {
+	encode gzip
+	# Relaie HTTP et WebSocket ; Caddy remplace X-Forwarded-For par l'adresse du client (limitation des tentatives).
+	reverse_proxy 127.0.0.1:8417
+	header Strict-Transport-Security "max-age=31536000"
+}

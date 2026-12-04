@@ -114,6 +114,8 @@ export class SessionManager {
       media?: MediaStore;
       /** Seuil de compaction automatique (0 = désactivée ; ex. 0.7 = 70 % de la fenêtre). */
       autoCompactRatio?: () => number;
+      /** En mode Chat vocal, ajoute une brève consigne de concision orale au message envoyé au modèle. */
+      voiceConcisePrompt?: () => boolean;
     } = {},
   ) {}
 
@@ -328,6 +330,7 @@ export class SessionManager {
     input: string,
     attachments: readonly string[] = [],
     mediaIds: readonly string[] = [],
+    opts?: { voiceMode?: boolean },
   ): void {
     const session = this.require(sessionId);
     if (session.status === 'working' || session.status === 'waiting') {
@@ -389,7 +392,11 @@ export class SessionManager {
       ...(m.filePath === undefined ? {} : { filePath: m.filePath }),
       ...(m.extractedText === undefined ? {} : { extractedText: m.extractedText }),
     }));
-    const fullText = prefix ? `${prefix}\n\n---\n\n${text}` : text;
+    const voiceHint =
+      opts?.voiceMode && this.options.voiceConcisePrompt?.()
+        ? '[Mode chat vocal : réponds de manière naturelle, directe et concise comme à l’oral, sans tableaux ni gros blocs de code sauf si demandé.]\n\n'
+        : '';
+    const fullText = prefix ? `${prefix}\n\n---\n\n${voiceHint}${text}` : `${voiceHint}${text}`;
     try {
       live.adapterSession.send(fullText, adapterMedia.length ? adapterMedia : undefined);
     } catch (e) {

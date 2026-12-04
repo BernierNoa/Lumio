@@ -26,6 +26,7 @@ import { CodexAdapter } from './adapters/codex';
 import { OllamaAdapter } from './adapters/ollama';
 import { ArtifactStore, createArtifactHandler } from './artifacts';
 import { MediaStore, createMediaHandler, decodeBase64Strict } from './media';
+import { createWebHandler, type WebOptions } from './web';
 import { extractPdf } from './pdf';
 import { BROWSER_MCP_NAME, BROWSER_MCP_PATH, createBrowserMcpHandler } from './browser/mcp-server';
 import { NoBrowser, type BrowserBackend, type BrowserCall } from './browser/remote-browser';
@@ -51,6 +52,7 @@ import { listDirs } from './fs-list';
 import { SkillsService } from './skills';
 import { ChatProjectService } from './chat-projects';
 import { AgentService } from './agents';
+import { FakeVoiceService, LocalVoiceService, type VoiceServiceLike } from './voice';
 import {
   AGENTS_MCP_NAME,
   AGENTS_MCP_PATH,
@@ -93,6 +95,10 @@ export interface CoreOptions {
   remote?: RemoteManager;
   /** Mode serveur distant (`lumio-core --server`) : désactive strictement les fonctionnalités locales comme Ollama. */
   serverMode?: boolean;
+  /** Interface web (`--web`) : fichiers de l'interface + authentification du navigateur (voir `web.ts`). */
+  web?: WebOptions;
+  /** Service voix injectable (tests) ; défaut : LocalVoiceService (ou FakeVoiceService en mode fake). */
+  voice?: VoiceServiceLike;
 }
 
 export interface CoreHandle {
@@ -160,6 +166,9 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const skills = new SkillsService(options.dataDir, options.homeDir ?? homedir());
   const chatProjects = new ChatProjectService(storage.db);
   const media = new MediaStore(options.dataDir);
+  const voice: VoiceServiceLike =
+    options.voice ??
+    (isFakeOnly ? new FakeVoiceService() : new LocalVoiceService(options.dataDir, logger));
   const ref: { mcp?: McpRegistry; agents?: AgentService } = {};
   const rawAdapters: Partial<Record<Engine, AgentAdapter>> = options.adapters ?? {
     claude: new ClaudeAdapter(),
@@ -193,6 +202,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       agents: { contextOf: (sessionId) => ref.agents?.contextOf(sessionId) },
       media,
       autoCompactRatio: () => settings.get().autoCompactRatio,
+      voiceConcisePrompt: () => settings.get().voiceConcisePrompt,
     },
   );
   /** Le contexte d'un projet du Chat a changé : ses conversations au repos repartent avec le nouveau. */
@@ -281,16 +291,20 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const artifacts = new ArtifactStore();
   const artifactPage = createArtifactHandler(artifacts);
   const mediaPage = createMediaHandler(media);
+  const web = options.web
+    ? createWebHandler({ ...options.web, dataDir: options.dataDir, logger })
+    : undefined;
   const http = createServer((req, res) => {
     if (browserMcp(req, res) || agentsMcp(req, res) || artifactPage(req, res) || mediaPage(req, res))
       return;
+    if (web?.handle(req, res)) return;
     res.writeHead(426, { 'content-type': 'text/plain' });
     res.end('WebSocket requis');
   });
   const wss = new WebSocketServer({ noServer: true, maxPayload: 24 * 1024 * 1024 });
 
   http.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
-    if (!tokenMatches(options.token, tokenOf(req))) {
+    if (!tokenMatches(options.token, tokenOf(req)) && !web?.authorizeUpgrade(req)) {
       logger.warn('connexion refusée : jeton absent ou invalide');
       socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       socket.destroy();
@@ -350,6 +364,9 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           ? { type: 'chatProject.updated', project: change.project }
           : { type: 'chatProject.removed', chatProjectId: change.chatProjectId },
       );
+  });
+  const unsubscribeVoiceProgress = voice.subscribeProgress((progress) => {
+    for (const ws of wss.clients) send(ws, { type: 'voice.downloadProgress', progress });
   });
   const unsubscribeSettings = settings.subscribe((next) => {
     for (const ws of wss.clients) send(ws, { type: 'settings.updated', settings: next });
@@ -574,7 +591,13 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         };
       case 'session.send':
         await manager.prepareMcp(m.sessionId);
-        manager.send(m.sessionId, m.text, m.attachments, m.media);
+        manager.send(
+          m.sessionId,
+          m.text,
+          m.attachments,
+          m.media,
+          m.voiceMode ? { voiceMode: true } : undefined,
+        );
         return { type: 'reply', id: m.id, command: m.type, data: {} };
       case 'session.interrupt':
         await manager.interrupt(m.sessionId);
@@ -999,6 +1022,40 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           command: m.type,
           data: { hits: search.query(m.query, m.limit) },
         };
+      case 'voice.status':
+        return { type: 'reply', id: m.id, command: m.type, data: { status: voice.status() } };
+      case 'voice.synthesize': {
+        const cur = settings.get();
+        const data = await voice.synthesize({
+          text: m.text,
+          voiceId: m.voiceId ?? cur.voiceId,
+          speed: m.speed ?? cur.voiceSpeed,
+        });
+        return { type: 'reply', id: m.id, command: m.type, data };
+      }
+      case 'voice.transcribe': {
+        const cur = settings.get();
+        const data = await voice.transcribe({
+          audioBase64: m.audioBase64,
+          language: m.language ?? cur.voiceLanguage,
+          model: m.model ?? cur.voiceSttModel,
+        });
+        return { type: 'reply', id: m.id, command: m.type, data };
+      }
+      case 'voice.download':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { status: await voice.download(m.target, m.itemId) },
+        };
+      case 'voice.removeModel':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { status: voice.removeModel(m.target, m.itemId) },
+        };
     }
   }
 
@@ -1030,6 +1087,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       unsubscribeMcp();
       unsubscribeSettings();
       unsubscribeChatProjects();
+      unsubscribeVoiceProgress();
       unsubscribeAgents();
       agents.stopScheduler();
       for (const ws of wss.clients) ws.terminate();

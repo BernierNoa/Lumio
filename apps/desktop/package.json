@@ -1,12 +1,13 @@
 {
   "name": "@lumio/desktop",
-  "version": "0.2.7",
+  "version": "0.3.0",
   "private": true,
   "type": "module",
   "main": "./out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
     "build": "electron-vite build",
+    "build:web": "vite build --config vite.web.config.ts",
     "preview": "electron-vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "pty-smoke": "electron scripts/pty-smoke.cjs",

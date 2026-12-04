@@ -10,8 +10,15 @@ import { BrowserSurface } from '../../browser/BrowserSurface';
 const tabClass = (on: boolean) =>
   `h-7 rounded-md px-3 text-sm transition ${on ? 'bg-panel-3 text-accent' : 'text-fg-2 hover:text-fg'}`;
 
-/** Panneau du bas de l'onglet Code : Diff / Terminal / Aperçu (placeholder), redimensionnable, Ctrl+J pour le masquer. */
-export function BottomPanel({ projectId }: { projectId: string | null }) {
+/** Panneau du bas de l'onglet Code : Diff / Terminal / Aperçu, redimensionnable, Ctrl+J pour le masquer. */
+export function BottomPanel({
+  projectId,
+  projectName,
+}: {
+  projectId: string | null;
+  /** Affiché en badge lorsque plusieurs projets sont ouverts côte à côte. */
+  projectName?: string;
+}) {
   const { panel, browser } = useRuntime();
   const agentBrowsing = useStore(browser.store, (s) => s.agentActive);
   const { open, height, tab, viewMode } = useChat((s) => s.panel);
@@ -69,6 +76,14 @@ export function BottomPanel({ projectId }: { projectId: string | null }) {
           <IconChevron />
           Diff · Terminal
         </button>
+        {projectName && (
+          <span
+            className="truncate rounded border border-line bg-panel-2 px-1.5 py-0.5 text-[11px] text-fg-2"
+            data-testid="panel-project-name"
+          >
+            {projectName}
+          </span>
+        )}
         {count ? <span className="font-mono">{count} modif.</span> : null}
       </div>
     );
@@ -139,6 +154,14 @@ export function BottomPanel({ projectId }: { projectId: string | null }) {
             ) : null}
           </button>
         </div>
+        {projectName && (
+          <span
+            className="truncate rounded border border-line bg-panel-2 px-1.5 py-0.5 text-[11px] text-fg-2"
+            data-testid="panel-project-name"
+          >
+            {projectName}
+          </span>
+        )}
         <div className="ml-auto flex items-center gap-2 text-xs">
           {tab === 'diff' && projectId && state === 'repo' && (
             <>

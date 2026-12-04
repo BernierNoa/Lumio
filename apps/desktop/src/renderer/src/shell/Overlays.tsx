@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { applyTheme } from '../app/theme';
 import { useChat, useRuntime } from '../chat/runtime';
 import { navigate, type Route } from '../router';
+import { toggleCodeProjects } from '../code/CodeView';
+import { activeCodePane } from '../code/workspace-logic';
 import { toggleRail } from './rail-state';
 import {
   SHORTCUTS,
@@ -80,6 +82,46 @@ function useCommands(): PaletteCommand[] {
         label: 'Afficher / masquer Diff et Terminal',
         keys: 'Ctrl+J',
         run: () => panel.toggle(),
+      },
+      {
+        id: 'code-split',
+        label: 'Scinder la vue Code côte à côte',
+        keywords: 'code volet split onglet parallele',
+        keys: 'Ctrl+\\',
+        run: () => {
+          navigate('code');
+          store.actions.splitCodePane();
+        },
+      },
+      {
+        id: 'code-close-tab',
+        label: 'Fermer l’onglet de code actif',
+        keywords: 'code onglet fermer tab',
+        keys: 'Ctrl+Maj+W',
+        run: () => {
+          const pane = activeCodePane(store.getState().codeWorkspace);
+          if (pane.activeSessionId) store.actions.closeCodeTab(pane.id, pane.activeSessionId);
+          else if (store.getState().codeWorkspace.panes.length > 1)
+            store.actions.closeCodePane(pane.id);
+        },
+      },
+      {
+        id: 'code-close-pane',
+        label: 'Fermer le volet de code actif',
+        keywords: 'code split volet fermer',
+        run: () => {
+          const pane = activeCodePane(store.getState().codeWorkspace);
+          store.actions.closeCodePane(pane.id);
+        },
+      },
+      {
+        id: 'code-toggle-projects',
+        label: 'Afficher / masquer la liste des projets (Code)',
+        keywords: 'code projets sidebar colonne',
+        run: () => {
+          navigate('code');
+          toggleCodeProjects();
+        },
       },
       {
         id: 'open-settings',

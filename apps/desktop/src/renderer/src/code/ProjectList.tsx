@@ -9,9 +9,11 @@ import {
   IconBranch,
   IconChevron,
   IconFolder,
+  IconPanelLeft,
   IconPencil,
   IconPlus,
   IconSettings,
+  IconSplit,
   IconTrash,
 } from '../shell/icons';
 import { INDICATOR_LABEL, indicatorOf, type SessionIndicator } from './attention';
@@ -27,10 +29,13 @@ const DOT: Record<SessionIndicator, string> = {
 function SessionRow({
   session,
   selected,
+  paneBadge,
   attention,
 }: {
   session: SessionInfo;
   selected: boolean;
+  /** Numéro du volet (1..3) quand la session est visible en mode multi-volets côte à côte. */
+  paneBadge: number | null;
   attention: boolean;
 }) {
   const { controller } = useRuntime();
@@ -68,13 +73,27 @@ function SessionRow({
       ) : (
         <button
           type="button"
-          onClick={() => void controller.selectCode(session.id)}
+          onClick={(e) =>
+            void controller.selectCode(session.id, {
+              mode: e.ctrlKey || e.metaKey ? 'split' : 'tab',
+            })
+          }
+          onAuxClick={(e) => {
+            if (e.button === 1) {
+              e.preventDefault();
+              void controller.selectCode(session.id, { mode: 'split' });
+            }
+          }}
           aria-current={selected ? 'true' : undefined}
           data-testid="code-session"
           data-indicator={indicator}
           data-attention={attention || undefined}
           className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-left transition ${
-            selected ? 'bg-panel-3 shadow-[inset_2px_0_0_var(--accent)]' : 'hover:bg-panel-3'
+            selected
+              ? 'bg-panel-3 shadow-[inset_2px_0_0_var(--accent)]'
+              : paneBadge !== null
+                ? 'bg-panel-2/70 shadow-[inset_2px_0_0_var(--color-line-strong)] hover:bg-panel-3'
+                : 'hover:bg-panel-3'
           } ${archived ? 'opacity-60' : ''}`}
         >
           <span
@@ -89,6 +108,17 @@ function SessionRow({
               {attention ? 'Attend ta réponse' : INDICATOR_LABEL[indicator]}
             </span>
           </span>
+          {paneBadge !== null && (
+            <span
+              aria-label={`Volet ${paneBadge}`}
+              title={`Ouverte dans le volet ${paneBadge}`}
+              className={`shrink-0 rounded px-1 font-mono text-[10px] ${
+                selected ? 'bg-accent/20 text-accent' : 'bg-panel-3 text-fg-2'
+              }`}
+            >
+              {paneBadge}
+            </span>
+          )}
           {attention && (
             <span className="size-2 shrink-0 rounded-full bg-warn" aria-label="À valider" />
           )}
@@ -96,6 +126,16 @@ function SessionRow({
       )}
       {!editing && (
         <div className="absolute top-1 right-1 hidden gap-0.5 rounded-md bg-panel-3 group-focus-within/row:flex group-hover/row:flex">
+          <button
+            type="button"
+            aria-label={`Ouvrir « ${session.title} » côte à côte`}
+            title="Ouvrir côte à côte (Ctrl+Clic)"
+            data-testid="open-split"
+            onClick={() => void controller.selectCode(session.id, { mode: 'split' })}
+            className="rounded-md p-1.5 text-fg-2 hover:text-accent"
+          >
+            <IconSplit />
+          </button>
           <button
             type="button"
             aria-label={`Renommer « ${session.title} »`}
@@ -263,7 +303,13 @@ function ProjectBlock({
 }) {
   const { controller } = useRuntime();
   const selectedCodeId = useChat((s) => s.selectedCodeId);
+  const workspace = useChat((s) => s.codeWorkspace);
   const attention = useChat((s) => s.attention);
+  const paneBadgeOf = (sid: string): number | null => {
+    if (workspace.panes.length <= 1) return null;
+    const idx = workspace.panes.findIndex((p) => p.activeSessionId === sid);
+    return idx === -1 ? null : idx + 1;
+  };
   const [open, setOpen] = useState(true);
   const [showArchived, setShowArchived] = useState(false);
   const [settings, setSettings] = useState(false);
@@ -345,6 +391,7 @@ function ProjectBlock({
                   key={s.id}
                   session={s}
                   selected={s.id === selectedCodeId}
+                  paneBadge={paneBadgeOf(s.id)}
                   attention={Boolean(attention[s.id])}
                 />
               ))}
@@ -367,6 +414,7 @@ function ProjectBlock({
                       key={s.id}
                       session={s}
                       selected={s.id === selectedCodeId}
+                      paneBadge={paneBadgeOf(s.id)}
                       attention={false}
                     />
                   ))}
@@ -381,7 +429,7 @@ function ProjectBlock({
   );
 }
 
-export function ProjectList() {
+export function ProjectList({ onCollapse }: { onCollapse?: () => void } = {}) {
   const { controller } = useRuntime();
   const settings = useChat((s) => s.settings);
   const providers = useChat((s) => s.providers);
@@ -439,16 +487,30 @@ export function ProjectList() {
     >
       <div className="flex items-center justify-between gap-2 p-3">
         <h2 className="text-sm font-semibold">Projets</h2>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => void controller.addProject()}
-          data-testid="add-project"
-          disabled={link !== 'open'}
-        >
-          <IconPlus />
-          Ajouter
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => void controller.addProject()}
+            data-testid="add-project"
+            disabled={link !== 'open'}
+          >
+            <IconPlus />
+            Ajouter
+          </Button>
+          {onCollapse && (
+            <button
+              type="button"
+              onClick={onCollapse}
+              aria-label="Masquer la liste des projets"
+              title="Masquer la liste des projets"
+              data-testid="projects-collapse"
+              className="flex size-7 items-center justify-center rounded-md text-fg-2 transition hover:bg-panel-3 hover:text-fg"
+            >
+              <IconPanelLeft />
+            </button>
+          )}
+        </div>
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto pb-3">
         {!listLoaded ? (

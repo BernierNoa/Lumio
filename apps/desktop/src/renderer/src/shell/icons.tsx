@@ -205,3 +205,15 @@ export const IconFileText = () => (
     <path d="M14 2v6h6M8 13h8M8 17h6" />
   </Svg>
 );
+export const IconSplit = () => (
+  <Svg>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M12 4v16" />
+  </Svg>
+);
+export const IconPanelLeft = () => (
+  <Svg>
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M9 4v16" />
+  </Svg>
+);

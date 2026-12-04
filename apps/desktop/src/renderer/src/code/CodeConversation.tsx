@@ -1,8 +1,7 @@
-import { EffortBar, Select } from '@lumio/ui';
+import { Button, EffortBar, Select } from '@lumio/ui';
 import type { Effort, Provider } from '@lumio/protocol';
 import { choiceOf, effortControl, groupModels } from '../chat/effort';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
-import { StatusBanners } from '../chat/ChatView';
 import { ErrorCard } from '../chat/ErrorCards';
 import { Message, Skeleton, Thinking } from '../chat/ConversationView';
 import { useChat, useRuntime } from '../chat/runtime';
@@ -24,13 +23,28 @@ import { PermissionRequestCard } from './CodePermission';
 import { ToolCard } from './ToolCard';
 import { withSummaries } from './tools';
 
-export function CodeConversation() {
-  const { controller } = useRuntime();
-  const selectedId = useChat((s) => s.selectedCodeId);
-  const session = useChat((s) => (s.selectedCodeId ? s.sessions[s.selectedCodeId] : undefined));
+export interface CodeConversationProps {
+  sessionId: string | null;
+  paneId?: string;
+  /** Seul le volet actif intercepte Échap et prend le focus au changement de session. */
+  isActive?: boolean;
+  /** En-tête et marges plus compacts quand plusieurs volets sont affichés côte à côte. */
+  compact?: boolean;
+}
+
+export function CodeConversation({
+  sessionId,
+  paneId,
+  isActive = true,
+  compact = false,
+}: CodeConversationProps) {
+  const { store, controller } = useRuntime();
+  const session = useChat((s) => (sessionId ? s.sessions[sessionId] : undefined));
   const project = useChat((s) => (session?.projectId ? s.projects[session.projectId] : undefined));
-  const events = useChat((s) => (s.selectedCodeId ? s.events[s.selectedCodeId] : undefined));
-  const loaded = useChat((s) => (s.selectedCodeId ? Boolean(s.loaded[s.selectedCodeId]) : true));
+  const projects = useChat((s) => s.projects);
+  const events = useChat((s) => (sessionId ? s.events[sessionId] : undefined));
+  const loaded = useChat((s) => (sessionId ? Boolean(s.loaded[sessionId]) : true));
+  const draft = useChat((s) => (sessionId ? (s.codeDrafts[sessionId] ?? '') : ''));
   const link = useChat((s) => s.link);
   const coreState = useChat((s) => s.core?.state);
   const settings = useChat((s) => s.settings);
@@ -46,16 +60,16 @@ export function CodeConversation() {
   const thinking = isThinking(items, session?.status);
   const waitingPerm = session?.status === 'waiting';
 
-  // Échap interrompt le tour en cours (une liste d'auto-complétion ouverte garde la main sur Échap).
+  // Échap interrompt uniquement le tour du volet actif (une liste d'auto-complétion ouverte garde la main sur Échap).
   useEffect(() => {
-    if (!session || !working) return;
+    if (!isActive || !session || !working) return;
     const id = session.id;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !e.defaultPrevented) void controller.interrupt(id);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [controller, session, working]);
+  }, [controller, isActive, session, working]);
 
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -65,18 +79,42 @@ export function CodeConversation() {
   }, [entries, thinking]);
   useLayoutEffect(() => {
     stick.current = true;
-  }, [selectedId]);
+  }, [sessionId]);
 
   if (!session) {
+    const firstProject = Object.values(projects)
+      .sort((a, b) => a.createdAt - b.createdAt)
+      .find((p) => p.available);
     return (
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg" aria-label="Session de code">
-        <StatusBanners />
+      <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg" aria-label="Session de code">
         <EmptyState
           icon={<IconCode />}
-          title="Choisis ou crée une session"
-          text="Ajoute un dossier comme projet, puis lance une session : Lumio lit, édite et exécute des commandes dans ce dossier avec le CLI de ton choix (Claude, ChatGPT, Gemini), avec ta validation à chaque étape sensible."
+          title={compact ? 'Volet vide' : 'Choisis ou crée une session'}
+          text={
+            compact
+              ? 'Clique sur une session dans la liste de gauche, glisse un onglet ici, ou crée une nouvelle session dans ce volet.'
+              : 'Ajoute un dossier comme projet, puis lance une session : Lumio lit, édite et exécute des commandes dans ce dossier avec le CLI de ton choix (Claude, ChatGPT, Gemini), avec ta validation à chaque étape sensible.'
+          }
+          action={
+            compact && firstProject && link === 'open' ? (
+              <Button
+                variant="ghost"
+                onClick={() =>
+                  void controller.newCodeSession(
+                    firstProject.id,
+                    undefined,
+                    undefined,
+                    undefined,
+                    paneId ? { targetPaneId: paneId } : undefined,
+                  )
+                }
+              >
+                Nouvelle session ({firstProject.name})
+              </Button>
+            ) : undefined
+          }
         />
-      </main>
+      </section>
     );
   }
 
@@ -84,21 +122,32 @@ export function CodeConversation() {
   const archived = session.archivedAt !== null;
 
   return (
-    <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg" aria-label="Session de code">
-      <StatusBanners />
-      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-2">
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg" aria-label="Session de code">
+      <header
+        className={`flex shrink-0 flex-wrap items-center border-b border-line ${
+          compact
+            ? 'min-h-10 gap-x-2 gap-y-1 px-3 py-1.5'
+            : 'min-h-12 gap-x-3 gap-y-1.5 px-4 py-2'
+        }`}
+      >
         <h1
-          className="min-w-[8rem] flex-1 truncate text-sm font-semibold tracking-tight"
+          className="min-w-[6rem] flex-1 truncate text-sm font-semibold tracking-tight"
           data-testid="code-title"
         >
           {session.title}
         </h1>
         {project && (
-          <span className="hidden truncate text-xs text-fg-2 2xl:inline">{project.name}</span>
+          <span
+            className={`truncate text-xs text-fg-2 ${compact ? 'hidden xl:inline' : 'hidden 2xl:inline'}`}
+          >
+            {project.name}
+          </span>
         )}
-        <span className="hidden rounded border border-line px-1.5 py-0.5 text-[11px] text-fg-2 2xl:inline">
-          Local
-        </span>
+        {!compact && (
+          <span className="hidden rounded border border-line px-1.5 py-0.5 text-[11px] text-fg-2 2xl:inline">
+            Local
+          </span>
+        )}
         {session.branch && (
           <span className="flex items-center gap-1 text-xs text-fg-2" data-testid="session-branch">
             <IconBranch />
@@ -211,7 +260,9 @@ export function CodeConversation() {
           />
         ) : (
           <div
-            className="cv-children mx-auto flex max-w-3xl flex-col gap-4 px-6 py-6"
+            className={`cv-children mx-auto flex max-w-3xl flex-col gap-4 ${
+              compact ? 'px-4 py-4' : 'px-6 py-6'
+            }`}
             data-testid="code-transcript"
           >
             {entries.map((entry) => {
@@ -282,7 +333,10 @@ export function CodeConversation() {
           archived ? 'Session archivée : désarchive-la pour continuer' : 'Cœur indisponible'
         }
         working={Boolean(working)}
-        focusKey={selectedId}
+        focusKey={session.id}
+        value={draft}
+        onChange={(v) => store.actions.setCodeDraft(session.id, v)}
+        autoFocus={isActive}
         listFiles={(pid, q) => controller.listFiles(pid, q)}
         onMode={(m) => void controller.setMode(session.id, m)}
         onUploadMedia={(file, name, mediaType) => controller.uploadMedia(file, name, mediaType)}
@@ -291,6 +345,6 @@ export function CodeConversation() {
         }
         onStop={() => void controller.interrupt(session.id)}
       />
-    </main>
+    </section>
   );
 }

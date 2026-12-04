@@ -16,6 +16,24 @@ import {
   type SessionInfo,
 } from '@lumio/protocol';
 import { createStore } from 'zustand/vanilla';
+import {
+  activeCodeSessionId,
+  closePaneInWorkspace,
+  closeTabInWorkspace,
+  createEmptyWorkspace,
+  cycleTabInWorkspace,
+  deselectActivePane,
+  findSessionPane,
+  focusPaneInWorkspace,
+  moveTabInWorkspace,
+  normalizeRatios,
+  openInWorkspace,
+  pruneWorkspace,
+  replaceSessionInWorkspace,
+  splitEmptyPane,
+  visibleCodeSessionIds,
+  type CodeWorkspace,
+} from './code/workspace-logic';
 
 export type LinkState = 'connecting' | 'open' | 'closed';
 
@@ -118,8 +136,12 @@ export interface ChatState {
   projects: Record<string, ProjectInfo>;
   /** Onglet affiché (sert à décider des notifications). */
   tab: string;
-  /** Sélection propre à l'onglet Code (indépendante de celle du Chat). */
+  /** Sélection propre à l'onglet Code : toujours synchronisée sur la session active du volet actif. */
   selectedCodeId: string | null;
+  /** Onglets et volets côte à côte de l'onglet Code (1 à 3 colonnes). */
+  codeWorkspace: CodeWorkspace;
+  /** Brouillons de saisie du composer Code, conservés par sessionId lors des changements d'onglet. */
+  codeDrafts: Record<string, string>;
   /** Sessions de code qui attendent ta réponse sans être affichées. */
   attention: Record<string, true>;
   /** Journal d'événements des sessions ouvertes, strictement ordonné par seq. */
@@ -164,6 +186,8 @@ const initial = (): ChatState => ({
   projects: {},
   tab: 'chat',
   selectedCodeId: null,
+  codeWorkspace: createEmptyWorkspace(),
+  codeDrafts: {},
   attention: {},
   events: {},
   loaded: {},
@@ -179,6 +203,44 @@ function omit<T>(obj: Record<string, T>, key: string): Record<string, T> {
   const copy = { ...obj };
   delete copy[key];
   return copy;
+}
+
+/**
+ * Met à jour `codeWorkspace`, synchronise `selectedCodeId` sur le volet actif,
+ * efface les alertes `attention` des sessions devenues visibles et remet celles des sessions
+ * qui quittent l'écran alors qu'elles attendent toujours une validation.
+ */
+function applyWorkspace(
+  s: ChatState,
+  nextWs: CodeWorkspace,
+): Pick<ChatState, 'codeWorkspace' | 'selectedCodeId' | 'attention'> {
+  const prevVisible = visibleCodeSessionIds(s.codeWorkspace);
+  const nextVisible = visibleCodeSessionIds(nextWs);
+  let attention = s.attention;
+  let attentionChanged = false;
+  for (const id of nextVisible) {
+    if (attention[id]) {
+      if (!attentionChanged) {
+        attention = { ...attention };
+        attentionChanged = true;
+      }
+      delete attention[id];
+    }
+  }
+  for (const id of prevVisible) {
+    if (!nextVisible.has(id) && s.sessions[id]?.status === 'waiting' && !attention[id]) {
+      if (!attentionChanged) {
+        attention = { ...attention };
+        attentionChanged = true;
+      }
+      attention[id] = true;
+    }
+  }
+  return {
+    codeWorkspace: nextWs,
+    selectedCodeId: activeCodeSessionId(nextWs),
+    attention,
+  };
 }
 
 /** Fusionne en gardant l'ordre strict par seq et en ignorant les doublons. */
@@ -217,12 +279,14 @@ export function createChatStore() {
     setSessions(list: readonly SessionInfo[]) {
       const sessions: Record<string, SessionInfo> = {};
       for (const s of list) sessions[s.id] = s;
-      const { selectedId, selectedCodeId } = get();
+      const { selectedId, codeWorkspace } = get();
+      const nextWs = pruneWorkspace(codeWorkspace, sessions);
       set({
         sessions,
         listLoaded: true,
         selectedId: selectedId && sessions[selectedId] ? selectedId : null,
-        selectedCodeId: selectedCodeId && sessions[selectedCodeId] ? selectedCodeId : null,
+        codeWorkspace: nextWs,
+        selectedCodeId: activeCodeSessionId(nextWs),
       });
     },
     setProjects(list: readonly ProjectInfo[]) {
@@ -367,17 +431,68 @@ export function createChatStore() {
         ),
       }));
     },
+    setCodeWorkspace(ws: CodeWorkspace) {
+      set({ codeWorkspace: ws, selectedCodeId: activeCodeSessionId(ws) });
+    },
+    openCodeSession(
+      sessionId: string,
+      mode: 'tab' | 'split' = 'tab',
+      targetPaneId?: string,
+    ) {
+      set((s) =>
+        applyWorkspace(
+          s,
+          openInWorkspace(s.codeWorkspace, sessionId, { mode, ...(targetPaneId ? { targetPaneId } : {}) }),
+        ),
+      );
+    },
+    focusCodePane(paneId: string) {
+      set((s) => applyWorkspace(s, focusPaneInWorkspace(s.codeWorkspace, paneId)));
+    },
+    closeCodeTab(paneId: string, sessionId: string) {
+      set((s) => applyWorkspace(s, closeTabInWorkspace(s.codeWorkspace, paneId, sessionId)));
+    },
+    closeCodePane(paneId: string) {
+      set((s) => applyWorkspace(s, closePaneInWorkspace(s.codeWorkspace, paneId)));
+    },
+    splitCodePane() {
+      set((s) => applyWorkspace(s, splitEmptyPane(s.codeWorkspace)));
+    },
+    cycleCodeTab(delta: 1 | -1) {
+      set((s) => applyWorkspace(s, cycleTabInWorkspace(s.codeWorkspace, delta)));
+    },
+    moveCodeTab(sessionId: string, fromPaneId: string, toPaneId: string, toIndex?: number) {
+      set((s) =>
+        applyWorkspace(
+          s,
+          moveTabInWorkspace(s.codeWorkspace, sessionId, fromPaneId, toPaneId, toIndex),
+        ),
+      );
+    },
+    replaceCodeSession(oldId: string, newId: string) {
+      set((s) => applyWorkspace(s, replaceSessionInWorkspace(s.codeWorkspace, oldId, newId)));
+    },
+    setCodePaneRatios(ratios: readonly number[]) {
+      set((s) => ({
+        codeWorkspace: {
+          ...s.codeWorkspace,
+          ratios: normalizeRatios(ratios, s.codeWorkspace.panes.length),
+        },
+      }));
+    },
+    setCodeDraft(sessionId: string, text: string) {
+      set((s) => ({
+        codeDrafts: text
+          ? { ...s.codeDrafts, [sessionId]: text }
+          : omit(s.codeDrafts, sessionId),
+      }));
+    },
     selectCode(sessionId: string | null) {
       set((s) => {
-        // Si on quitte une session qui attend encore ta réponse, elle reste signalée dans la liste.
-        const prev = s.selectedCodeId;
-        const leaving =
-          prev && prev !== sessionId && s.sessions[prev]?.status === 'waiting' ? prev : null;
-        const attention = sessionId ? omit(s.attention, sessionId) : s.attention;
-        return {
-          selectedCodeId: sessionId,
-          attention: leaving ? { ...attention, [leaving]: true as const } : attention,
-        };
+        const nextWs = sessionId
+          ? openInWorkspace(s.codeWorkspace, sessionId, { mode: 'tab' })
+          : deselectActivePane(s.codeWorkspace);
+        return applyWorkspace(s, nextWs);
       });
     },
     setAttention(sessionId: string, on: boolean) {
@@ -391,15 +506,23 @@ export function createChatStore() {
       set((s) => ({ sessions: { ...s.sessions, [session.id]: session } }));
     },
     removeSession(sessionId: string) {
-      set((s) => ({
-        sessions: omit(s.sessions, sessionId),
-        events: omit(s.events, sessionId),
-        loaded: omit(s.loaded, sessionId),
-        stale: omit(s.stale, sessionId),
-        attention: omit(s.attention, sessionId),
-        selectedId: s.selectedId === sessionId ? null : s.selectedId,
-        selectedCodeId: s.selectedCodeId === sessionId ? null : s.selectedCodeId,
-      }));
+      set((s) => {
+        const pane = findSessionPane(s.codeWorkspace, sessionId);
+        const nextWs = pane
+          ? closeTabInWorkspace(s.codeWorkspace, pane.id, sessionId)
+          : s.codeWorkspace;
+        return {
+          sessions: omit(s.sessions, sessionId),
+          events: omit(s.events, sessionId),
+          loaded: omit(s.loaded, sessionId),
+          stale: omit(s.stale, sessionId),
+          attention: omit(s.attention, sessionId),
+          codeDrafts: omit(s.codeDrafts, sessionId),
+          selectedId: s.selectedId === sessionId ? null : s.selectedId,
+          codeWorkspace: nextWs,
+          selectedCodeId: activeCodeSessionId(nextWs),
+        };
+      });
     },
     /** Historique complet (ou à partir d'un seq) d'une session, avec sa fiche à jour. */
     setHistory(session: SessionInfo, events: readonly AgentEvent[]) {

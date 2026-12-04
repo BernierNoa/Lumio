@@ -7,13 +7,22 @@ import type { SessionInfo } from '@lumio/protocol';
 export function newlyWaiting(
   prev: Record<string, SessionInfo>,
   next: Record<string, SessionInfo>,
-  ctx: { selectedCodeId: string | null; onCodeTab: boolean; windowFocused: boolean },
+  ctx: {
+    selectedCodeId?: string | null;
+    /** Sessions actuellement visibles à l'écran (tous les volets côte à côte). */
+    visibleCodeIds?: ReadonlySet<string>;
+    onCodeTab: boolean;
+    windowFocused: boolean;
+  },
 ): SessionInfo[] {
   const out: SessionInfo[] = [];
   for (const s of Object.values(next)) {
     if (s.kind !== 'code' || s.status !== 'waiting') continue;
     if (prev[s.id]?.status === 'waiting') continue;
-    const watching = ctx.onCodeTab && ctx.windowFocused && ctx.selectedCodeId === s.id;
+    const visible = ctx.visibleCodeIds
+      ? ctx.visibleCodeIds.has(s.id)
+      : ctx.selectedCodeId === s.id;
+    const watching = ctx.onCodeTab && ctx.windowFocused && visible;
     if (!watching) out.push(s);
   }
   return out;

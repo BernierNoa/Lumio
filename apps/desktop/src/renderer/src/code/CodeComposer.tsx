@@ -13,6 +13,11 @@ export interface CodeComposerProps {
   disabledReason?: string;
   working: boolean;
   focusKey: string | null;
+  /** Brouillon contrôlé (conservé par session lors des changements d'onglet). */
+  value?: string;
+  onChange?: (text: string) => void;
+  /** Évite de voler le focus depuis un autre volet en vue côte à côte. */
+  autoFocus?: boolean;
   listFiles: (projectId: string, query: string) => Promise<string[]>;
   onMode: (mode: PermissionMode) => void;
   onSend: (text: string, attachments: string[], mediaIds: string[]) => void;
@@ -27,18 +32,26 @@ const rejectUpload = () => Promise.reject(new Error('Envoi de pièces jointes in
  * `@` ouvre l'auto-complétion des fichiers du projet (listés par le core). Le mode est toujours affiché.
  */
 export function CodeComposer(p: CodeComposerProps) {
-  const [text, setText] = useState('');
+  const [localText, setLocalText] = useState('');
+  const text = p.value ?? localText;
+  const setText = (next: string) => {
+    if (p.onChange) p.onChange(next);
+    else setLocalText(next);
+  };
   const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [active, setActive] = useState(0);
   const known = useRef(new Set<string>());
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const lastFocusKey = useRef<string | null | undefined>(undefined);
   const media = useMediaAttachments(p.onUploadMedia ?? rejectUpload, p.focusKey);
 
   useEffect(() => {
-    ref.current?.focus();
-  }, [p.focusKey]);
+    if (lastFocusKey.current === p.focusKey) return;
+    lastFocusKey.current = p.focusKey;
+    if (p.autoFocus !== false) ref.current?.focus();
+  }, [p.focusKey, p.autoFocus]);
 
   useEffect(() => {
     const el = ref.current;

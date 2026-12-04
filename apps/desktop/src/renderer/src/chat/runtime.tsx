@@ -4,6 +4,11 @@ import { useStore } from 'zustand';
 import { CoreClient } from '../core/client';
 import { createChatStore, type ChatState, type ChatStore } from '../store';
 import { newlyWaiting } from '../code/attention';
+import {
+  loadCodeWorkspace,
+  saveCodeWorkspace,
+  visibleCodeSessionIds,
+} from '../code/workspace-logic';
 import { ChatController } from './controller';
 import { PanelController } from '../code/panel-controller';
 import { AppController } from '../app/app-controller';
@@ -83,6 +88,7 @@ async function whenOpen(store: ChatStore): Promise<void> {
 export function createRuntime(): Runtime {
   const store = createChatStore();
   const machine = activeMachine();
+  store.actions.setCodeWorkspace(loadCodeWorkspace(machine));
   let engine: CoreConnection['engine'] = 'claude';
   // Interface sur un serveur distant : un second client parle au cœur local (gestion des serveurs, tunnel).
   const localStore = machine ? createChatStore() : store;
@@ -154,9 +160,22 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
 
     // Une session de code non affichée qui attend ta réponse : pastille dans la liste + notification système.
     const stopWatch = runtime.store.subscribe((state, prev) => {
+      if (state.codeWorkspace !== prev.codeWorkspace) {
+        saveCodeWorkspace(activeMachine(), state.codeWorkspace);
+      }
+      if (
+        state.link === 'open' &&
+        state.listLoaded &&
+        (state.codeWorkspace !== prev.codeWorkspace ||
+          !prev.listLoaded ||
+          prev.link !== 'open')
+      ) {
+        void runtime.controller.ensureVisibleCodeHistories();
+      }
       if (state.sessions === prev.sessions) return;
       const waiting = newlyWaiting(prev.sessions, state.sessions, {
         selectedCodeId: state.selectedCodeId,
+        visibleCodeIds: visibleCodeSessionIds(state.codeWorkspace),
         onCodeTab: state.tab === 'code',
         windowFocused: document.hasFocus(),
       });

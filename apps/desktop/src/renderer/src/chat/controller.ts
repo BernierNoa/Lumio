@@ -10,6 +10,7 @@ import type {
 } from '@lumio/protocol';
 import type { CoreClient } from '../core/client';
 import type { ChatStore } from '../store';
+import { visibleCodeSessionIds } from '../code/workspace-logic';
 import { fileToBase64 } from './media';
 
 export const MODELS = [
@@ -242,9 +243,16 @@ export class ChatController {
     }
   }
 
-  async selectCode(sessionId: string | null): Promise<void> {
-    this.store.actions.selectCode(sessionId);
-    if (sessionId && !this.store.getState().loaded[sessionId]) {
+  async selectCode(
+    sessionId: string | null,
+    opts?: { mode?: 'tab' | 'split'; targetPaneId?: string },
+  ): Promise<void> {
+    if (sessionId === null) {
+      this.store.actions.selectCode(null);
+      return;
+    }
+    this.store.actions.openCodeSession(sessionId, opts?.mode ?? 'tab', opts?.targetPaneId);
+    if (!this.store.getState().loaded[sessionId]) {
       try {
         await this.client.loadHistory(sessionId);
       } catch (e) {
@@ -253,12 +261,30 @@ export class ChatController {
     }
   }
 
+  /** Charge l'historique de toutes les sessions de code visibles (restauration multi-volets ou changement d'onglet). */
+  async ensureVisibleCodeHistories(): Promise<void> {
+    const state = this.store.getState();
+    const visible = [...visibleCodeSessionIds(state.codeWorkspace)];
+    await Promise.all(
+      visible.map(async (id) => {
+        const cur = this.store.getState();
+        if (!cur.sessions[id] || cur.loaded[id]) return;
+        try {
+          await this.client.loadHistory(id);
+        } catch (e) {
+          this.fail(e);
+        }
+      }),
+    );
+  }
+
   /** Nouvelle session de code dans un projet : le core fixe le cwd (dossier du projet) et la branche. */
   async newCodeSession(
     projectId: string,
     mode: PermissionMode = this.store.getState().settings.defaultPermissionMode,
     provider?: Provider,
     model?: string,
+    opts?: { split?: boolean; targetPaneId?: string; open?: boolean },
   ): Promise<SessionInfo | null> {
     try {
       const s = this.store.getState().settings;
@@ -276,7 +302,13 @@ export class ChatController {
       });
       if (r.command !== 'session.create') return null;
       this.store.actions.setHistory(r.data.session, []);
-      this.store.actions.selectCode(r.data.session.id);
+      if (opts?.open !== false) {
+        this.store.actions.openCodeSession(
+          r.data.session.id,
+          opts?.split ? 'split' : 'tab',
+          opts?.targetPaneId,
+        );
+      }
       return r.data.session;
     } catch (e) {
       this.fail(e);
@@ -287,15 +319,20 @@ export class ChatController {
   /**
    * Change le CLI (ou le modèle, pour un CLI qui le fixe par session) d'une session de code pas encore
    * lancée : le fournisseur est fixé à la création,
-   * on recrée donc une session vide (même projet, même mode) et on supprime l'ancienne.
+   * on recrée donc une session vide (même projet, même mode) et on remplace l'ancienne à la même position d'onglet.
    */
   async switchCodeProvider(sessionId: string, provider: Provider, model?: string): Promise<void> {
     const old = this.store.getState().sessions[sessionId];
     if (!old?.projectId) return;
     if (old.provider === provider && (!model || model === old.model)) return;
     if ((this.store.getState().events[sessionId] ?? []).length > 0) return;
-    const created = await this.newCodeSession(old.projectId, old.permissionMode, provider, model);
-    if (created) await this.remove(sessionId);
+    const created = await this.newCodeSession(old.projectId, old.permissionMode, provider, model, {
+      open: false,
+    });
+    if (created) {
+      this.store.actions.replaceCodeSession(sessionId, created.id);
+      await this.remove(sessionId);
+    }
   }
 
   async sendCode(

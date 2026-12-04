@@ -89,6 +89,11 @@ export const SHORTCUTS: ShortcutDef[] = [
   { id: 'interrupt', group: 'Conversation', label: 'Interrompre l’agent', keys: 'Échap' },
   { id: 'panel', group: 'Panneau', label: 'Afficher / masquer Diff et Terminal', keys: 'Ctrl+J' },
   { id: 'copy-term', group: 'Panneau', label: 'Copier dans le terminal', keys: 'Ctrl+Maj+C' },
+  { id: 'code-split', group: 'Panneau', label: 'Scinder la vue Code côte à côte', keys: 'Ctrl+\\' },
+  { id: 'code-close-tab', group: 'Panneau', label: 'Fermer l’onglet de code actif', keys: 'Ctrl+Maj+W' },
+  { id: 'code-next-tab', group: 'Panneau', label: 'Onglet de code suivant', keys: 'Ctrl+Tab' },
+  { id: 'code-prev-tab', group: 'Panneau', label: 'Onglet de code précédent', keys: 'Ctrl+Maj+Tab' },
+  { id: 'code-focus-pane', group: 'Panneau', label: 'Focaliser le volet 1, 2 ou 3', keys: 'Alt+1…3' },
 ];
 
 /** `e` correspond-il au raccourci global `def` ? (Ctrl ou ⌘, sans Alt ; Maj seulement si demandé.) */

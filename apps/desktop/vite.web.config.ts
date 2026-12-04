@@ -13,7 +13,7 @@ const CSP_WEB =
 
 export default defineConfig({
   root: fileURLToPath(new URL('./src/renderer', import.meta.url)),
-  base: '/',
+  base: './',
   plugins: [
     react(),
     tailwindcss(),

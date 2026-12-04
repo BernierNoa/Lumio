@@ -6,6 +6,8 @@
  * - Session = cookie aléatoire `HttpOnly; SameSite=Strict` (+ `Secure` en HTTPS), en mémoire, expiration glissante.
  * - Le navigateur ne reçoit JAMAIS le jeton maître du cœur : `/api/web/bootstrap` renvoie un jeton WebSocket dérivé
  *   de la session (HMAC). L'upgrade exige cookie + jeton dérivé + `Origin` = `publicOrigin` (anti-CSWSH).
+ * - Option `proxySecret` : le proxy a déjà authentifié l'utilisateur (Authelia…) et le prouve par l'en-tête
+ *   `X-Lumio-Proxy-Auth`. La session est alors ouverte sans mot de passe et ne vaut que tant que l'en-tête suit.
  */
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { chmodSync, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -16,6 +18,8 @@ import type { Logger } from './logger';
 
 export const WEB_AUTH_FILE = 'web-auth.json';
 export const WEB_SESSION_COOKIE = 'lumio_session';
+export const WEB_PROXY_AUTH_HEADER = 'x-lumio-proxy-auth';
+const PROXY_STAMP = 'proxy';
 
 export interface WebOptions {
   /** Dossier des fichiers construits de l'interface (`apps/desktop/out/web`). */
@@ -25,6 +29,8 @@ export interface WebOptions {
   /** Moteur annoncé à l'interface (`fake` en développement). */
   engine: Engine;
   version: string;
+  /** Secret partagé avec le reverse proxy (≥ 32 caractères) : sa présence dans `X-Lumio-Proxy-Auth` vaut connexion. */
+  proxySecret?: string;
   /** Durée de vie d'une session inactive (ms). Défaut : 7 jours. */
   sessionTtlMs?: number;
   /** Échecs de connexion tolérés par client et par fenêtre. Défaut : 10 / 15 min. */
@@ -199,6 +205,14 @@ export function createWebHandler(
   const secret = randomBytes(32);
   const csp = webCsp(origin);
   const { logger } = options;
+  const proxySecret = options.proxySecret?.trim();
+  if (proxySecret !== undefined && proxySecret.length < 32) {
+    throw new Error('Secret du proxy trop court (32 caractères minimum)');
+  }
+  const proxyOk = (req: IncomingMessage): boolean => {
+    const given = req.headers[WEB_PROXY_AUTH_HEADER];
+    return Boolean(proxySecret) && typeof given === 'string' && sameDigest(given, proxySecret!);
+  };
 
   /** Sessions : id → expiration et empreinte du mot de passe au moment de la connexion. */
   const sessions = new Map<string, { expires: number; stamp: string }>();
@@ -211,8 +225,9 @@ export function createWebHandler(
     if (!sid) return null;
     const s = sessions.get(sid);
     if (!s) return null;
-    const pw = readWebPassword(options.dataDir);
-    if (s.expires < now() || !pw || pw.stamp !== s.stamp) {
+    const valid =
+      s.stamp === PROXY_STAMP ? proxyOk(req) : readWebPassword(options.dataDir)?.stamp === s.stamp;
+    if (s.expires < now() || !valid) {
       sessions.delete(sid);
       return null;
     }
@@ -276,10 +291,17 @@ export function createWebHandler(
       return json(res, 200, { ok: true }, { 'set-cookie': cookie('', 0) });
     }
     if (route === 'bootstrap' && req.method === 'GET') {
-      const sid = sessionOf(req);
+      let sid = sessionOf(req);
+      const headers: Record<string, string> = {};
+      if (!sid && proxyOk(req)) {
+        sid = randomBytes(32).toString('hex');
+        sessions.set(sid, { expires: now() + ttl, stamp: PROXY_STAMP });
+        headers['set-cookie'] = cookie(sid, Math.floor(ttl / 1000));
+        logger.info('interface web : connexion par le proxy');
+      }
       if (!sid) return json(res, 401, { error: 'Non connecté' });
       const body: WebBootstrap = { token: wsToken(sid), engine: options.engine, version: options.version };
-      return json(res, 200, body);
+      return json(res, 200, body, headers);
     }
     json(res, 404, { error: 'Introuvable' });
   }

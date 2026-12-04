@@ -37,7 +37,8 @@ for d in "$HOME/.local/bin" "$HOME/bin" "$HOME/.npm-global/bin" "$HOME/.bun/bin"
 done
 export PATH
 # Interface web (docs/web.md) : `$DATA/web.env` contient LUMIO_PUBLIC_ORIGIN=https://… et LUMIO_WEB_PORT=<port fixe,
-# celui du reverse proxy>. Lu ligne à ligne, jamais exécuté.
+# celui du reverse proxy>, et LUMIO_WEB_PROXY_SECRET_FILE=<fichier> si le proxy authentifie lui-même (Authelia).
+# Lu ligne à ligne, jamais exécuté.
 web_var() { sed -n "s|^$1=\([A-Za-z0-9:/._-]*\)\$|\1|p" "$DATA/web.env" 2>/dev/null | tail -n 1; }
 set --
 if [ -f "$DATA/web.env" ]; then
@@ -45,6 +46,8 @@ if [ -f "$DATA/web.env" ]; then
   PORT=$(web_var LUMIO_WEB_PORT)
   if [ -n "$ORIGIN" ]; then set -- --web --public-origin "$ORIGIN"; fi
   if [ -n "$PORT" ]; then set -- "$@" --port "$PORT"; fi
+  SECRET_FILE=$(web_var LUMIO_WEB_PROXY_SECRET_FILE)
+  if [ -n "$ORIGIN" ] && [ -n "$SECRET_FILE" ]; then set -- "$@" --web-proxy-secret-file "$SECRET_FILE"; fi
 fi
 PATH="$(dirname "$NODE"):$PATH" nohup $DETACH "$NODE" "$DIR/dist/bin.js" --server --data-dir "$DATA" \
   --state-file "$STATE" "$@" >> "$DATA/server.log" 2>&1 < /dev/null &

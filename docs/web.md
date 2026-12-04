@@ -21,6 +21,8 @@ Navigateur ──HTTPS/WSS──▶ reverse proxy (Caddy, nginx) ──▶ 127.0
    LUMIO_PUBLIC_ORIGIN=https://lumio.exemple.fr
    LUMIO_WEB_PORT=8417
    ```
+   Si le proxy authentifie déjà l'utilisateur (Authelia, voir plus bas), ajoute
+   `LUMIO_WEB_PROXY_SECRET_FILE=<fichier 0600 d'au moins 32 caractères>` : pas de mot de passe Lumio à saisir.
 4. Reverse proxy HTTPS : exemple prêt à l'emploi dans [`deploy/web/Caddyfile`](../deploy/web/Caddyfile)
    (certificat Let's Encrypt automatique, WebSocket relayé).
 5. Redémarrer le cœur : bouton **Arrêter le cœur** dans l'app (page Serveurs) puis reconnexion, ou
@@ -51,6 +53,25 @@ LUMIO_ENGINE=fake node packages/core/dist/bin.js --data-dir /tmp/lumio --port 84
   aléatoires non devinables.
 - Quiconque a le mot de passe pilote les agents **avec les droits de l'utilisateur du serveur** : choisis un mot de
   passe fort et, de préférence, un utilisateur dédié (pas `root`).
+
+## Derrière un portail (Authelia) et sous un sous-chemin
+
+L'interface peut être servie sous un préfixe (`https://hôte/lumio/`) : le proxy le retire avant de relayer au cœur.
+Avec `LUMIO_WEB_PROXY_SECRET_FILE`, le cœur ouvre la session sans mot de passe quand la requête porte l'en-tête
+`X-Lumio-Proxy-Auth` égal au secret ; une telle session n'est valable que tant que l'en-tête suit (un cookie copié
+hors du proxy est refusé). Le proxy doit **toujours** écraser cet en-tête et n'exposer `/lumio/` qu'après le portail :
+
+```nginx
+location ^~ /lumio/ {
+    auth_request /internal/authelia/authz;           # portail d'abord
+    proxy_pass http://127.0.0.1:8417/;                # « / » final : retire le préfixe
+    proxy_http_version 1.1;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection "upgrade";
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Lumio-Proxy-Auth "<secret>";   # fichier nginx en 0600
+}
+```
 
 ## Limites
 

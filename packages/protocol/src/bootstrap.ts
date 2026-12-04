@@ -13,10 +13,16 @@ export type CoreConnection = z.infer<typeof CoreConnection>;
 
 /**
  * Interface web (cœur lancé avec `--web`, derrière un reverse proxy HTTPS) : le navigateur joint le cœur sur l'origine
- * de la page. Schéma distinct : `CoreConnection` reste limité à 127.0.0.1 pour Electron et les tunnels.
+ * de la page, éventuellement sous un sous-chemin du proxy (`wss://hôte/lumio`). Schéma distinct : `CoreConnection`
+ * reste limité à 127.0.0.1 pour Electron et les tunnels.
  */
 export const WebCoreConnection = CoreConnection.extend({
-  url: z.string().regex(/^wss?:\/\/[^\s/?#@]+$/, 'ws(s):// vers une origine, sans chemin'),
+  url: z
+    .string()
+    .regex(
+      /^wss?:\/\/[^\s/?#@]+(\/[A-Za-z0-9._~-]+)*$/,
+      'ws(s):// vers une origine, avec un sous-chemin éventuel sans « / » final',
+    ),
 });
 
 /** `POST /api/web/login` */

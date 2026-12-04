@@ -23,23 +23,34 @@ export class WebUnauthorized extends Error {
   }
 }
 
+/**
+ * Dossier de la page (`/` ou `/lumio/` derrière un proxy qui retire ce préfixe) : base des routes `api/web/*`, du
+ * WebSocket et des médias.
+ */
+export function webBasePath(loc?: Pick<Location, 'pathname'>): string {
+  const path = (loc ?? (typeof window === 'undefined' ? undefined : window.location))?.pathname ?? '/';
+  return path.replace(/[^/]*$/, '') || '/';
+}
+
+const api = (route: string) => `${webBasePath()}api/web/${route}`;
+
 export async function fetchBootstrap(fetchImpl: typeof fetch = fetch): Promise<WebBootstrap> {
-  const r = await fetchImpl('/api/web/bootstrap', { credentials: 'same-origin', cache: 'no-store' });
+  const r = await fetchImpl(api('bootstrap'), { credentials: 'same-origin', cache: 'no-store' });
   if (r.status === 401) throw new WebUnauthorized();
   if (!r.ok) throw new Error(`Le cœur répond ${r.status}`);
   return WebBootstrap.parse(await r.json());
 }
 
-/** Adresse WebSocket du cœur : même origine que la page. */
-export function webSocketOrigin(loc: Pick<Location, 'protocol' | 'host'>): string {
-  return `${loc.protocol === 'https:' ? 'wss' : 'ws'}://${loc.host}`;
+/** Adresse WebSocket du cœur : même origine que la page, sous son dossier (sans « / » final). */
+export function webSocketOrigin(loc: Pick<Location, 'protocol' | 'host' | 'pathname'>): string {
+  return `${loc.protocol === 'https:' ? 'wss' : 'ws'}://${loc.host}${webBasePath(loc).replace(/\/$/, '')}`;
 }
 
 export async function webLogin(
   password: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ ok: true } | { ok: false; error: string }> {
-  const r = await fetchImpl('/api/web/login', {
+  const r = await fetchImpl(api('login'), {
     method: 'POST',
     credentials: 'same-origin',
     headers: { 'content-type': 'application/json' },
@@ -51,7 +62,7 @@ export async function webLogin(
 }
 
 export async function webLogout(fetchImpl: typeof fetch = fetch): Promise<void> {
-  await fetchImpl('/api/web/logout', { method: 'POST', credentials: 'same-origin' });
+  await fetchImpl(api('logout'), { method: 'POST', credentials: 'same-origin' });
 }
 
 function clientPlatform(ua: string): NodeJS.Platform {

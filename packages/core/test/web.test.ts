@@ -32,7 +32,9 @@ afterEach(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function boot(opts: { password?: boolean; maxFailures?: number } = {}) {
+const PROXY_SECRET = 'p'.repeat(40);
+
+async function boot(opts: { password?: boolean; maxFailures?: number; proxy?: boolean } = {}) {
   if (opts.password !== false) writeWebPassword(dir, PASSWORD);
   core = await startCore({
     token: TOKEN,
@@ -47,6 +49,7 @@ async function boot(opts: { password?: boolean; maxFailures?: number } = {}) {
       version: '9.9.9',
       failureDelayMs: 0,
       ...(opts.maxFailures ? { maxFailures: opts.maxFailures } : {}),
+      ...(opts.proxy ? { proxySecret: PROXY_SECRET } : {}),
     },
   });
   return core;
@@ -140,6 +143,24 @@ describe('interface web', () => {
       401,
     );
     expect(await tryConnect(`${core!.url}/?token=${TOKEN}`, {})).toBe(101);
+  });
+
+  it('proxy authentifiant : session sans mot de passe, valable seulement avec le secret', async () => {
+    await boot({ password: false, proxy: true });
+    const bootstrap = (headers: Record<string, string>) =>
+      fetch(`${base()}/api/web/bootstrap`, { headers });
+    expect((await bootstrap({ 'x-lumio-proxy-auth': 'faux' })).status).toBe(401);
+    const r = await bootstrap({ 'x-lumio-proxy-auth': PROXY_SECRET });
+    expect(r.status).toBe(200);
+    const cookie = r.headers.get('set-cookie')!.split(';')[0]!;
+    const { token } = (await r.json()) as { token: string };
+    const proxied = { cookie, 'x-lumio-proxy-auth': PROXY_SECRET };
+    expect((await bootstrap(proxied)).headers.get('set-cookie')).toBeNull();
+    const url = `${core!.url}/?token=${token}`;
+    expect(await tryConnect(url, { ...proxied, ...ORIGIN })).toBe(101);
+    // Cookie volé, hors du proxy : refusé (et la session est oubliée)
+    expect(await tryConnect(url, { cookie, ...ORIGIN })).toBe(401);
+    expect((await bootstrap({ cookie })).status).toBe(401);
   });
 
   it('déconnexion et changement de mot de passe invalident la session', async () => {

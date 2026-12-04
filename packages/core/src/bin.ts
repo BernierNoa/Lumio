@@ -80,6 +80,8 @@ const { values } = parseArgs({
     'web-root': { type: 'string' },
     /** Origine publique exacte (reverse proxy HTTPS), ex. https://lumio.exemple.fr */
     'public-origin': { type: 'string' },
+    /** Fichier (0600) du secret que le reverse proxy envoie après sa propre authentification (Authelia…). */
+    'web-proxy-secret-file': { type: 'string' },
     help: { type: 'boolean', short: 'h' },
   },
 });
@@ -87,7 +89,7 @@ const { values } = parseArgs({
 if (values.help) {
   console.log(
     'lumio-core [--data-dir <dossier>] [--port <n>] [--host 127.0.0.1] [--server] [--state-file <fichier>]\n' +
-      '           [--web --public-origin https://… [--web-root <dossier>]]\n' +
+      '           [--web --public-origin https://… [--web-root <dossier>] [--web-proxy-secret-file <fichier>]]\n' +
       'lumio-core web-password [--data-dir <dossier>]   (mot de passe lu sur stdin)\n' +
       'Jeton : variable LUMIO_CORE_TOKEN, sinon <dataDir>/token',
   );
@@ -227,6 +229,9 @@ const web =
         publicOrigin: values['public-origin'],
         engine: isFake ? ('fake' as const) : ('claude' as const),
         version: process.env['LUMIO_APP_VERSION'] ?? CORE_VERSION,
+        ...(values['web-proxy-secret-file']
+          ? { proxySecret: readFileSync(values['web-proxy-secret-file'], 'utf8') }
+          : {}),
       }
     : undefined;
 

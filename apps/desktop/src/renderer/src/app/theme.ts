@@ -49,6 +49,8 @@ function applyResolved(id: ConcreteThemeId): void {
   resolvedTheme = id;
   if (typeof document !== 'undefined') {
     document.documentElement.dataset['theme'] = id;
+    // Barre d'adresse / d'état du navigateur mobile (interface web) aux couleurs du thème.
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', def.tokens.panel2);
   }
   xtermHost.refreshTheme();
   if (typeof window !== 'undefined' && (changed || !windowSynced)) {

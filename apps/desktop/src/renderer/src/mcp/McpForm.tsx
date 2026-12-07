@@ -223,7 +223,7 @@ export function McpForm({
         submit();
       }}
     >
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
         <div>
           <label className={labelCls} htmlFor="mcp-name">
             Nom (devient le préfixe des outils)

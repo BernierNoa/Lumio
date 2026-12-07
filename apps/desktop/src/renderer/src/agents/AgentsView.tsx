@@ -17,6 +17,7 @@ import { ConfirmDialog } from '../shell/ConfirmDialog';
 import { IconBot, IconPlus, IconSend, IconTrash } from '../shell/icons';
 import { describeCron } from './agents-controller';
 import { useAgents } from './hooks';
+import { openMobileDetail, paneClasses, useMobilePane, useOpenDetailOn } from '../shell/mobile';
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -331,14 +332,14 @@ function AgentConfig({ agent }: { agent: AgentInfo }) {
 
   return (
     <form
-      className="mx-auto w-full max-w-3xl space-y-6 px-8 py-6"
+      className="mx-auto w-full max-w-3xl space-y-6 px-8 py-6 max-md:px-4 max-md:py-4"
       data-testid="agent-config"
       onSubmit={(e) => {
         e.preventDefault();
         if (dirty && cronOk) void save();
       }}
     >
-      <section className="grid grid-cols-2 gap-4">
+      <section className="grid grid-cols-2 gap-4 max-md:grid-cols-1">
         <Field label="Nom">
           <Input value={form.name} maxLength={60} onChange={(e) => set('name', e.target.value)} />
         </Field>
@@ -377,7 +378,7 @@ function AgentConfig({ agent }: { agent: AgentInfo }) {
 
       <section className="space-y-3">
         <h3 className="text-sm font-semibold">Moteur et outils</h3>
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 gap-4 max-md:grid-cols-1">
           <Field label="Fournisseur" hint="changer repart d’une conversation neuve">
             <AgentProviderSelect
               value={form.provider}
@@ -428,7 +429,7 @@ function AgentConfig({ agent }: { agent: AgentInfo }) {
         />
         {form.scheduleEnabled && (
           <>
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-2 gap-4 max-md:grid-cols-1">
               <Field label="Fréquence">
                 <Select
                   ariaLabel="Fréquence"
@@ -616,7 +617,10 @@ function AgentItem({ agent, active }: { agent: AgentInfo; active: boolean }) {
         type="button"
         aria-current={active ? 'true' : undefined}
         data-testid={`agent-item-${agent.name}`}
-        onClick={() => void agents.open(agent.id)}
+        onClick={() => {
+          openMobileDetail('agents');
+          void agents.open(agent.id);
+        }}
         className={`flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left ${active ? 'bg-panel-3' : 'hover:bg-panel-2'}`}
       >
         <span
@@ -647,6 +651,8 @@ export function AgentsView() {
     [all],
   );
   const open = openId ? all[openId] : undefined;
+  useOpenDetailOn('agents', openId);
+  const cls = paneClasses(useMobilePane('agents'));
 
   // Revenir sur l'onglet : la conversation de l'agent ouvert redevient la conversation affichée.
   useEffect(() => {
@@ -657,7 +663,7 @@ export function AgentsView() {
   return (
     <>
       <nav
-        className="flex w-64 shrink-0 flex-col border-r border-line bg-panel"
+        className={`flex w-64 shrink-0 flex-col border-r border-line bg-panel ${cls.list}`}
         aria-label="Liste des agents"
       >
         <div className="flex items-center justify-between px-3 pt-3 pb-2">
@@ -676,7 +682,7 @@ export function AgentsView() {
           ))}
         </ul>
       </nav>
-      <main className="flex min-w-0 flex-1 flex-col bg-bg" aria-label="Agent">
+      <main className={`flex min-w-0 flex-1 flex-col bg-bg ${cls.detail}`} aria-label="Agent">
         {open ? (
           <AgentPage key={open.id} agent={open} />
         ) : (

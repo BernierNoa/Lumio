@@ -266,7 +266,7 @@ function Menu({
     <div
       role="menu"
       aria-label={label}
-      className={`absolute top-8 z-40 rounded-xl border border-line-strong bg-panel p-1 shadow-[var(--shadow-pop)] lumio-pop ${className}`}
+      className={`absolute top-8 z-40 rounded-xl border border-line-strong bg-panel p-1 shadow-[var(--shadow-pop)] lumio-pop ${className} max-md:fixed max-md:right-3 max-md:left-3 max-md:top-auto max-md:bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] max-md:z-50 max-md:max-h-[65dvh] max-md:w-auto max-md:max-w-none max-md:overflow-y-auto`}
     >
       {children}
     </div>
@@ -492,7 +492,7 @@ function BranchRow({
         <button
           type="button"
           onClick={onMerge}
-          className="hidden shrink-0 rounded px-1.5 py-0.5 text-[11px] text-fg-2 group-hover:block hover:bg-panel hover:text-fg focus-visible:block"
+          className="hidden pointer-coarse:block shrink-0 rounded px-1.5 py-0.5 text-[11px] text-fg-2 group-hover:block hover:bg-panel hover:text-fg focus-visible:block"
           data-testid="git-branch-merge"
           title={`Fusionner ${b.name} dans la branche courante`}
         >
@@ -504,7 +504,7 @@ function BranchRow({
           type="button"
           aria-label={`Supprimer ${b.name}`}
           onClick={onDelete}
-          className="hidden shrink-0 rounded p-1 text-fg-2 group-hover:block hover:bg-panel hover:text-danger focus-visible:block [&_svg]:size-3.5"
+          className="hidden pointer-coarse:block shrink-0 rounded p-1 text-fg-2 group-hover:block hover:bg-panel hover:text-danger focus-visible:block [&_svg]:size-3.5"
           data-testid="git-branch-delete"
         >
           <IconTrash />

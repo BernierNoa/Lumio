@@ -7,6 +7,7 @@ import { ConfirmDialog } from '../shell/ConfirmDialog';
 import { ImportDialog } from './ImportDialog';
 import { McpForm } from './McpForm';
 import { scopeLabel, statusOf, STATUS_LABEL, type McpUiStatus } from './mcp-logic';
+import { openMobileDetail, paneClasses, useMobilePane, useOpenDetailOn } from '../shell/mobile';
 
 const DOT: Record<McpUiStatus, string> = {
   connected: 'bg-ok',
@@ -243,12 +244,18 @@ export function McpView() {
   const link = useChat((s) => s.link);
   const [importing, setImporting] = useState(false);
   const names = Object.fromEntries(Object.values(projects).map((p) => [p.id, p.name]));
+  useOpenDetailOn('mcp', selectedId);
+  const cls = paneClasses(useMobilePane('mcp'));
+  const select = (id: string) => {
+    openMobileDetail('mcp');
+    mcp.select(id);
+  };
 
   return (
     <>
       <section
         aria-label="Serveurs MCP"
-        className="flex w-[288px] shrink-0 flex-col border-r border-line bg-panel"
+        className={`flex w-[288px] shrink-0 flex-col border-r border-line bg-panel ${cls.list}`}
       >
         <div className="flex items-center justify-between gap-2 p-3">
           <h2 className="text-sm font-semibold whitespace-nowrap">Serveurs MCP</h2>
@@ -266,7 +273,7 @@ export function McpView() {
               variant="ghost"
               size="sm"
               disabled={link !== 'open'}
-              onClick={() => mcp.select('new')}
+              onClick={() => select('new')}
               data-testid="mcp-add"
             >
               <IconPlus /> Ajouter
@@ -289,7 +296,7 @@ export function McpView() {
                     data-name={s.name}
                     data-status={st}
                     aria-current={selectedId === s.id}
-                    onClick={() => mcp.select(s.id)}
+                    onClick={() => select(s.id)}
                     className={`flex w-full flex-col gap-0.5 rounded-lg px-3 py-2 text-left ${selectedId === s.id ? 'bg-panel-3' : 'hover:bg-panel-3'}`}
                   >
                     <span className="flex items-center gap-2">
@@ -315,9 +322,12 @@ export function McpView() {
           </ul>
         )}
       </section>
-      <main className="min-w-0 flex-1 overflow-y-auto bg-bg" aria-label="Détail du serveur MCP">
+      <main
+        className={`min-w-0 flex-1 overflow-y-auto bg-bg ${cls.detail}`}
+        aria-label="Détail du serveur MCP"
+      >
         {selectedId === 'new' ? (
-          <div className="mx-auto max-w-2xl p-6">
+          <div className="mx-auto max-w-2xl p-6 max-md:p-4">
             <h1 className="mb-4 text-lg font-semibold">Ajouter un serveur MCP</h1>
             <McpForm onDone={(saved) => !saved && mcp.select(null)} />
           </div>

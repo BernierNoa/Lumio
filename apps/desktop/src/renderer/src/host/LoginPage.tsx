@@ -26,10 +26,10 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
   };
 
   return (
-    <main className="flex h-screen items-center justify-center bg-bg text-fg">
+    <main className="flex h-full min-h-dvh items-center justify-center bg-bg p-4 text-fg">
       <form
         onSubmit={(e) => void submit(e)}
-        className="flex w-80 flex-col gap-4 rounded-2xl border border-line bg-panel p-6"
+        className="flex w-full max-w-80 flex-col gap-4 rounded-2xl border border-line bg-panel p-6"
         aria-label="Connexion"
       >
         <Logo size={28} />

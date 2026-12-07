@@ -93,7 +93,7 @@ export function RemoteFolderPicker() {
               <button
                 type="button"
                 onClick={() => void load(`${listing.path.replace(/\/$/, '')}/${d}`)}
-                className="flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm text-fg transition hover:bg-panel-3 [&_svg]:text-fg-2"
+                className="flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm text-fg transition hover:bg-panel-3 max-md:min-h-10 [&_svg]:text-fg-2"
                 data-testid="remote-folder-item"
               >
                 <IconFolder />
@@ -102,7 +102,7 @@ export function RemoteFolderPicker() {
             </li>
           ))}
         </ul>
-        <div className="mt-4 flex items-center justify-between gap-2">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
           <Button variant="ghost" size="sm" onClick={() => listing && void load(listing.home)}>
             Dossier personnel
           </Button>

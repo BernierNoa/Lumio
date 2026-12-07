@@ -114,6 +114,29 @@ export function Select({
     });
   }, [open, placement, align]);
 
+  // Recadre horizontalement si le menu déborde de l'écran (ex. align="right" à gauche d'un téléphone).
+  useLayoutEffect(() => {
+    if (!open || !pos || !list.current) return;
+    const margin = 8;
+    const lr = list.current.getBoundingClientRect();
+    if (lr.width === 0) return;
+    const clampLeft =
+      lr.left < margin
+        ? margin
+        : lr.right > window.innerWidth - margin
+          ? Math.max(margin, window.innerWidth - margin - lr.width)
+          : null;
+    if (clampLeft !== null && (pos.left !== clampLeft || pos.right !== undefined)) {
+      setPos((p) => {
+        if (!p) return p;
+        const next: Pos = { minWidth: p.minWidth, left: clampLeft };
+        if (p.top !== undefined) next.top = p.top;
+        if (p.bottom !== undefined) next.bottom = p.bottom;
+        return next;
+      });
+    }
+  }, [open, pos]);
+
   useEffect(() => {
     if (!open) return;
     const away = (e: MouseEvent) => {

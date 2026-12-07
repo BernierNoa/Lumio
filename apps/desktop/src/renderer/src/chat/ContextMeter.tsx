@@ -78,7 +78,7 @@ export function ContextMeter({ sessionId, provider }: { sessionId: string; provi
         <div
           role="dialog"
           aria-label="Consommation de la session"
-          className="absolute top-9 right-0 z-40 w-72 rounded-xl border border-line-strong bg-panel p-4 text-xs shadow-[var(--shadow-pop)] lumio-pop"
+          className="absolute top-9 right-0 z-40 w-72 rounded-xl border border-line-strong bg-panel p-4 text-xs shadow-[var(--shadow-pop)] lumio-pop max-md:fixed max-md:inset-x-3 max-md:top-auto max-md:bottom-[calc(env(safe-area-inset-bottom)+4.5rem)] max-md:z-50 max-md:w-auto"
           data-testid="context-details"
         >
           <div className="text-sm font-medium text-fg">Contexte de la conversation</div>

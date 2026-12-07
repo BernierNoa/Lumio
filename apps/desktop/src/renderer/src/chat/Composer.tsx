@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { IconAudioLines, IconMic, IconPaperclip, IconSend, IconStop } from '../shell/icons';
 import { MEDIA_ACCEPT } from './media';
 import { MediaTray, useMediaAttachments } from './MediaTray';
+import { touchKeyboard, useIsMobile } from '../shell/mobile';
 
 export interface ComposerProps {
   disabled: boolean;
@@ -40,9 +41,11 @@ export function Composer({
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const media = useMediaAttachments(onUploadMedia ?? rejectUpload, focusKey);
+  const mobile = useIsMobile();
 
   useEffect(() => {
-    ref.current?.focus();
+    // Sur écran tactile, le focus ouvrirait le clavier virtuel à chaque conversation affichée.
+    if (!touchKeyboard()) ref.current?.focus();
   }, [focusKey]);
 
   useEffect(() => {
@@ -63,14 +66,14 @@ export function Composer({
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !touchKeyboard()) {
       e.preventDefault();
       submit();
     }
   }
 
   return (
-    <div className="bg-bg px-4 pt-2 pb-4">
+    <div className="bg-bg px-4 pt-2 pb-4 max-md:px-2 max-md:pb-2">
       <div
         onDragOver={media.onDragOver}
         onDragLeave={media.onDragLeave}
@@ -80,7 +83,7 @@ export function Composer({
         }`}
       >
         <MediaTray items={media.items} notice={media.notice} onRemove={media.remove} />
-        <div className="flex items-end gap-2">
+        <div className="flex items-end gap-2 max-md:flex-wrap max-md:gap-1">
           {onUploadMedia && (
             <>
               <button
@@ -120,11 +123,15 @@ export function Composer({
             placeholder={
               disabled
                 ? (disabledReason ?? 'Indisponible')
-                : 'Écris ton message… (Ctrl+V pour coller une image, ou glisse un PDF)'
+                : mobile
+                  ? 'Écris ton message…'
+                  : 'Écris ton message… (Ctrl+V pour coller une image, ou glisse un PDF)'
             }
             aria-label="Message"
-            className="max-h-[200px] min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-sm text-fg outline-none placeholder:text-fg-2 disabled:opacity-60"
+            enterKeyHint={mobile ? 'enter' : 'send'}
+            className="max-h-[200px] min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-sm text-fg outline-none placeholder:text-fg-2 disabled:opacity-60 max-md:order-first max-md:max-h-[40dvh] max-md:basis-full"
           />
+          <span aria-hidden className="hidden flex-1 max-md:block" />
           {onToggleDictation && (
             <button
               type="button"

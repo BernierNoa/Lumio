@@ -13,6 +13,7 @@ export interface CodePaneProps {
   projectsCollapsed?: boolean;
   onToggleProjects?: () => void;
   style?: CSSProperties;
+  className?: string | undefined;
 }
 
 /** Volet individuel de l'espace Code : barre d'onglets + conversation isolée. */
@@ -25,6 +26,7 @@ export function CodePane({
   projectsCollapsed,
   onToggleProjects,
   style,
+  className,
 }: CodePaneProps) {
   const { store } = useRuntime();
 
@@ -40,7 +42,7 @@ export function CodePane({
       style={style}
       onMouseDown={activate}
       onFocusCapture={activate}
-      className="flex min-h-0 min-w-0 flex-col bg-bg"
+      className={`flex min-h-0 min-w-0 flex-col bg-bg ${className ?? ''}`}
     >
       {paneCount > 1 && (
         <div

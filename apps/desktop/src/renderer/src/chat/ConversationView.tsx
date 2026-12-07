@@ -1,4 +1,4 @@
-import { EffortBar, Select } from '@lumio/ui';
+import { EffortBar, LogoMark, Select } from '@lumio/ui';
 import type { Effort, PermissionMode, Provider } from '@lumio/protocol';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useStore } from 'zustand';
@@ -64,12 +64,7 @@ export function Message({
   }
   return (
     <div className="msg-in flex gap-3" data-testid="msg-assistant" data-streaming={item.streaming}>
-      <span
-        aria-hidden
-        className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-accent/15 ring-1 ring-accent/30"
-      >
-        <span className="size-2.5 rounded-full bg-accent shadow-accent" />
-      </span>
+      <LogoMark size={28} className="mt-0.5 max-md:hidden" />
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex items-center gap-2 text-xs font-medium text-fg-2">
           <span>Lumio</span>
@@ -259,7 +254,7 @@ export function ConversationView() {
 
   return (
     <>
-      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-1.5">
+      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-1.5 max-md:min-h-0 max-md:py-2">
         <h1 className="min-w-[8rem] flex-1 truncate text-sm font-medium" data-testid="conv-title">
           {session?.title ?? 'Nouveau chat'}
         </h1>
@@ -327,86 +322,89 @@ export function ConversationView() {
             moteur fake
           </span>
         )}
-        <Select
-          value={provider}
-          ariaLabel="Fournisseur"
-          testId="chat-provider-select"
-          disabled={Boolean(session)}
-          align="right"
-          title={
-            session
-              ? 'Le fournisseur est fixé à la création de la conversation.'
-              : 'Choisir le fournisseur pour la nouvelle conversation'
-          }
-          leading={
-            <span
-              aria-hidden
-              className={`size-2 rounded-full ${PROVIDER_INFO[provider].dotClass}`}
-            />
-          }
-          options={enabledProviders.map((p) => ({
-            value: p,
-            label: `${PROVIDER_INFO[p].name} (${PROVIDER_INFO[p].vendor})`,
-          }))}
-          onChange={(v) => {
-            const nextP = v as Provider;
-            setDraftProvider(nextP);
-            const nextModels = modelsForProvider(nextP, providers, settings);
-            setDraftModel(nextModels[0]?.id ?? null);
-          }}
-        />
-        <Select
-          value={modelChoice?.id ?? model}
-          ariaLabel="Modèle"
-          testId="chat-model-select"
-          disabled={modelChangeDisabled}
-          align="right"
-          title={
-            modelChangeDisabled
-              ? `${PROVIDER_INFO[provider].name} ne permet pas de changer de modèle en cours de session.`
-              : undefined
-          }
-          options={choices.map((c) => ({ value: c.id, label: c.label }))}
-          onChange={(v) => {
-            setDraftModel(v);
-            void controller.setModel(selectedId, v);
-          }}
-        />
-        {effortCtl && (
-          <EffortBar
-            stops={effortCtl.stops}
-            value={effortCtl.current}
-            testId="chat-effort"
-            disabled={modelChangeDisabled && !modelChoice?.efforts}
-            title="Effort de réflexion : de faible (rapide) à élevé (approfondi)"
+        {/* Mobile : réglages de la conversation sur une ligne qui défile horizontalement. */}
+        <div className="contents max-md:-mx-4 max-md:flex max-md:w-[calc(100%+2rem)] max-md:items-center max-md:gap-2 max-md:overflow-x-auto max-md:px-4 max-md:pb-0.5 max-md:[scrollbar-width:none] max-md:[&>*]:shrink-0">
+          <Select
+            value={provider}
+            ariaLabel="Fournisseur"
+            testId="chat-provider-select"
+            disabled={Boolean(session)}
+            align="right"
+            title={
+              session
+                ? 'Le fournisseur est fixé à la création de la conversation.'
+                : 'Choisir le fournisseur pour la nouvelle conversation'
+            }
+            leading={
+              <span
+                aria-hidden
+                className={`size-2 rounded-full ${PROVIDER_INFO[provider].dotClass}`}
+              />
+            }
+            options={enabledProviders.map((p) => ({
+              value: p,
+              label: `${PROVIDER_INFO[p].name} (${PROVIDER_INFO[p].vendor})`,
+            }))}
             onChange={(v) => {
-              const r = effortCtl.apply(v as Effort);
-              if ('model' in r) {
-                setDraftModel(r.model);
-                void controller.setModel(selectedId, r.model);
-              } else {
-                void controller.setEffort(selectedId, r.effort);
-              }
+              const nextP = v as Provider;
+              setDraftProvider(nextP);
+              const nextModels = modelsForProvider(nextP, providers, settings);
+              setDraftModel(nextModels[0]?.id ?? null);
             }}
           />
-        )}
-        <Select
-          value={session ? session.permissionMode : draftMode}
-          ariaLabel="Mode de permission"
-          testId="chat-mode"
-          title="Auto : les outils MCP sont acceptés sans demander"
-          options={[
-            { value: 'default', label: 'Demander' },
-            { value: 'auto', label: 'Auto (MCP)' },
-          ]}
-          onChange={(v) => {
-            const mode = v as PermissionMode;
-            controller.setDraftMode(mode);
-            setDraftMode(mode);
-            if (selectedId) void controller.setMode(selectedId, mode);
-          }}
-        />
-        {session && <ContextMeter sessionId={session.id} provider={session.provider} />}
+          <Select
+            value={modelChoice?.id ?? model}
+            ariaLabel="Modèle"
+            testId="chat-model-select"
+            disabled={modelChangeDisabled}
+            align="right"
+            title={
+              modelChangeDisabled
+                ? `${PROVIDER_INFO[provider].name} ne permet pas de changer de modèle en cours de session.`
+                : undefined
+            }
+            options={choices.map((c) => ({ value: c.id, label: c.label }))}
+            onChange={(v) => {
+              setDraftModel(v);
+              void controller.setModel(selectedId, v);
+            }}
+          />
+          {effortCtl && (
+            <EffortBar
+              stops={effortCtl.stops}
+              value={effortCtl.current}
+              testId="chat-effort"
+              disabled={modelChangeDisabled && !modelChoice?.efforts}
+              title="Effort de réflexion : de faible (rapide) à élevé (approfondi)"
+              onChange={(v) => {
+                const r = effortCtl.apply(v as Effort);
+                if ('model' in r) {
+                  setDraftModel(r.model);
+                  void controller.setModel(selectedId, r.model);
+                } else {
+                  void controller.setEffort(selectedId, r.effort);
+                }
+              }}
+            />
+          )}
+          <Select
+            value={session ? session.permissionMode : draftMode}
+            ariaLabel="Mode de permission"
+            testId="chat-mode"
+            title="Auto : les outils MCP sont acceptés sans demander"
+            options={[
+              { value: 'default', label: 'Demander' },
+              { value: 'auto', label: 'Auto (MCP)' },
+            ]}
+            onChange={(v) => {
+              const mode = v as PermissionMode;
+              controller.setDraftMode(mode);
+              setDraftMode(mode);
+              if (selectedId) void controller.setMode(selectedId, mode);
+            }}
+          />
+          {session && <ContextMeter sessionId={session.id} provider={session.provider} />}
+        </div>
       </header>
       {!caps.chatNoTools && (
         <DismissibleNotice id={`chat-tools-${provider}`} testId="chat-tools-warning">
@@ -435,7 +433,7 @@ export function ConversationView() {
           />
         ) : (
           <div
-            className="cv-children mx-auto flex max-w-3xl flex-col gap-5 px-6 py-6"
+            className="cv-children mx-auto flex max-w-3xl flex-col gap-5 px-6 py-6 max-md:px-3 max-md:py-4"
             data-testid="transcript"
           >
             {items.map((item) => {

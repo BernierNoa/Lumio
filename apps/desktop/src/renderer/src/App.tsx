@@ -3,6 +3,7 @@ import { navigate, useRoute, type Route } from './router';
 import { Sidebar } from './shell/Sidebar';
 import { UpdateBanner } from './app/update';
 import { TitleBar } from './shell/TitleBar';
+import { MobileTabBar } from './shell/MobileTabBar';
 import { ChatRuntimeProvider, useChat, useRuntime } from './chat/runtime';
 import { applyTheme } from './app/theme';
 import { ChatView } from './chat/ChatView';
@@ -82,7 +83,7 @@ export function App() {
     // Le client du core vit toute la durée de l'app : changer d'onglet ne coupe pas le streaming.
     <ChatRuntimeProvider>
       <div className="flex h-full flex-col">
-        <TitleBar />
+        <TitleBar route={route} />
         <UpdateBanner />
         <div className="flex min-h-0 flex-1">
           <Sidebar route={route} />
@@ -112,6 +113,7 @@ export function App() {
             </Suspense>
           )}
         </div>
+        <MobileTabBar route={route} />
       </div>
     </ChatRuntimeProvider>
   );

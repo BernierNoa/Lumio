@@ -4,6 +4,7 @@ import { PROVIDER_INFO, enabledProviderList, modelsForProvider } from '../app/pr
 import { useMemo, useState } from 'react';
 import { useChat, useRuntime } from '../chat/runtime';
 import { ConfirmDialog } from '../shell/ConfirmDialog';
+import { openMobileDetail } from '../shell/mobile';
 import {
   IconArchive,
   IconBranch,
@@ -52,7 +53,7 @@ function SessionRow({
   }
 
   return (
-    <li className="group/row relative">
+    <li className="group/row relative pointer-coarse:flex pointer-coarse:items-center">
       {editing ? (
         <div className="px-2 py-1">
           <Input
@@ -73,11 +74,12 @@ function SessionRow({
       ) : (
         <button
           type="button"
-          onClick={(e) =>
+          onClick={(e) => {
+            openMobileDetail('code');
             void controller.selectCode(session.id, {
               mode: e.ctrlKey || e.metaKey ? 'split' : 'tab',
-            })
-          }
+            });
+          }}
           onAuxClick={(e) => {
             if (e.button === 1) {
               e.preventDefault();
@@ -88,7 +90,7 @@ function SessionRow({
           data-testid="code-session"
           data-indicator={indicator}
           data-attention={attention || undefined}
-          className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-1.5 text-left transition ${
+          className={`flex w-full min-w-0 items-center gap-2.5 rounded-lg px-3 py-1.5 text-left transition ${
             selected
               ? 'bg-panel-3 shadow-[inset_2px_0_0_var(--accent)]'
               : paneBadge !== null
@@ -125,14 +127,14 @@ function SessionRow({
         </button>
       )}
       {!editing && (
-        <div className="absolute top-1 right-1 hidden gap-0.5 rounded-md bg-panel-3 group-focus-within/row:flex group-hover/row:flex">
+        <div className="absolute top-1 right-1 hidden gap-0.5 rounded-md bg-panel-3 group-focus-within/row:flex group-hover/row:flex pointer-coarse:static pointer-coarse:flex pointer-coarse:shrink-0 pointer-coarse:bg-transparent">
           <button
             type="button"
             aria-label={`Ouvrir « ${session.title} » côte à côte`}
             title="Ouvrir côte à côte (Ctrl+Clic)"
             data-testid="open-split"
             onClick={() => void controller.selectCode(session.id, { mode: 'split' })}
-            className="rounded-md p-1.5 text-fg-2 hover:text-accent"
+            className="rounded-md p-1.5 text-fg-2 hover:text-accent max-md:hidden"
           >
             <IconSplit />
           </button>
@@ -365,7 +367,7 @@ function ProjectBlock({
           onClick={() =>
             void controller.newCodeSession(project.id, undefined, newProvider, newModel)
           }
-          className="rounded-md p-1.5 text-fg-2 opacity-0 transition group-focus-within/proj:opacity-100 group-hover/proj:opacity-100 hover:bg-panel-3 hover:text-accent focus-visible:opacity-100 disabled:opacity-40"
+          className="rounded-md p-1.5 text-fg-2 opacity-0 pointer-coarse:opacity-100 transition group-focus-within/proj:opacity-100 group-hover/proj:opacity-100 hover:bg-panel-3 hover:text-accent focus-visible:opacity-100 disabled:opacity-40"
         >
           <IconPlus />
         </button>
@@ -373,7 +375,7 @@ function ProjectBlock({
           type="button"
           aria-label={`Réglages du projet ${project.name}`}
           onClick={() => setSettings(true)}
-          className="rounded-md p-1.5 text-fg-2 opacity-0 transition group-focus-within/proj:opacity-100 group-hover/proj:opacity-100 hover:bg-panel-3 hover:text-fg focus-visible:opacity-100"
+          className="rounded-md p-1.5 text-fg-2 opacity-0 pointer-coarse:opacity-100 transition group-focus-within/proj:opacity-100 group-hover/proj:opacity-100 hover:bg-panel-3 hover:text-fg focus-visible:opacity-100"
         >
           <IconSettings />
         </button>
@@ -429,7 +431,10 @@ function ProjectBlock({
   );
 }
 
-export function ProjectList({ onCollapse }: { onCollapse?: () => void } = {}) {
+export function ProjectList({
+  onCollapse,
+  className = '',
+}: { onCollapse?: () => void; className?: string } = {}) {
   const { controller } = useRuntime();
   const settings = useChat((s) => s.settings);
   const providers = useChat((s) => s.providers);
@@ -483,7 +488,7 @@ export function ProjectList({ onCollapse }: { onCollapse?: () => void } = {}) {
   return (
     <section
       aria-label="Projets et sessions"
-      className="flex w-[288px] shrink-0 flex-col border-r border-line bg-panel"
+      className={`flex w-[288px] shrink-0 flex-col border-r border-line bg-panel ${className}`}
     >
       <div className="flex items-center justify-between gap-2 p-3">
         <h2 className="text-sm font-semibold">Projets</h2>
@@ -505,7 +510,7 @@ export function ProjectList({ onCollapse }: { onCollapse?: () => void } = {}) {
               aria-label="Masquer la liste des projets"
               title="Masquer la liste des projets"
               data-testid="projects-collapse"
-              className="flex size-7 items-center justify-center rounded-md text-fg-2 transition hover:bg-panel-3 hover:text-fg"
+              className="flex size-7 max-md:hidden items-center justify-center rounded-md text-fg-2 transition hover:bg-panel-3 hover:text-fg"
             >
               <IconPanelLeft />
             </button>

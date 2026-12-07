@@ -21,7 +21,7 @@ import {
   IconSparkles,
 } from './icons';
 
-const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> = [
+export const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> = [
   { id: 'chat', label: 'Chat', icon: <IconChat /> },
   { id: 'projects', label: 'Projets', icon: <IconFolder /> },
   { id: 'agents', label: 'Agents', icon: <IconBot /> },
@@ -35,7 +35,7 @@ const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> = [
 ];
 
 /** Interface web : pas de navigateur intégré (vue native d'Electron) ni de gestion de serveurs. */
-const WEB_HIDDEN = new Set<Route>(['browser', 'servers']);
+export const WEB_HIDDEN = new Set<Route>(['browser', 'servers']);
 
 /** Navigation au clavier : ↑/↓ entre les entrées actives, Début/Fin aux extrémités (Réglages en bas du rail). */
 function onNavKey(e: KeyboardEvent<HTMLElement>): void {
@@ -117,7 +117,7 @@ export function Sidebar({ route }: { route: Route }) {
     <nav
       aria-label="Fonctionnalités"
       onKeyDown={onNavKey}
-      className={`flex shrink-0 flex-col items-center gap-1.5 border-r border-line bg-panel-2 px-2 py-3 transition-[width] duration-150 ${expanded ? 'w-[196px]' : 'w-[60px]'}`}
+      className={`flex shrink-0 flex-col items-center gap-1.5 border-r border-line bg-panel-2 px-2 py-3 transition-[width] duration-150 max-md:hidden ${expanded ? 'w-[196px]' : 'w-[60px]'}`}
     >
       {ACTIVE.filter((it) => it.id !== 'settings' && !(isWeb() && WEB_HIDDEN.has(it.id))).map(item)}
       <div className="mt-auto flex flex-col items-center gap-1.5">

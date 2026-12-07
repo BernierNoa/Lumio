@@ -13,7 +13,8 @@ import { useChat, useRuntime } from '../chat/runtime';
 import { modeLabel } from '../code/permissions';
 import type { AppInfo } from '../env';
 import { SHORTCUTS, displayKeys } from '../shortcuts';
-import { IconCheck, IconCopy } from '../shell/icons';
+import { IconCheck, IconChevron, IconCopy } from '../shell/icons';
+import { openMobileDetail, paneClasses, useMobilePane } from '../shell/mobile';
 import { AppearanceSection } from './AppearanceSection';
 import { VoiceSettingsSection } from '../voice/VoiceSettingsSection';
 import { buildDiagnostic } from './diagnostic';
@@ -156,11 +157,12 @@ export function SettingsView() {
       platform,
     });
 
+  const cls = paneClasses(useMobilePane('settings'));
   return (
     <>
       <nav
         aria-label="Sections des réglages"
-        className="flex w-[220px] shrink-0 flex-col gap-1 border-r border-line bg-panel p-3"
+        className={`flex w-[220px] shrink-0 flex-col gap-1 border-r border-line bg-panel p-3 ${cls.list}`}
       >
         <h2 className="px-2 py-1 text-sm font-medium">Réglages</h2>
         {SECTIONS.map((s) => (
@@ -169,15 +171,21 @@ export function SettingsView() {
             type="button"
             data-testid={`settings-tab-${s.id}`}
             aria-current={section === s.id ? 'page' : undefined}
-            onClick={() => setSection(s.id)}
-            className={`h-9 rounded-lg px-3 text-left text-sm transition ${section === s.id ? 'bg-panel-3 text-fg shadow-[inset_2px_0_0_var(--accent)]' : 'text-fg-2 hover:bg-panel-3 hover:text-fg'}`}
+            onClick={() => {
+              openMobileDetail('settings');
+              setSection(s.id);
+            }}
+            className={`flex h-9 items-center justify-between rounded-lg px-3 text-left text-sm transition max-md:h-12 max-md:text-[15px] max-md:text-fg max-md:shadow-none ${section === s.id ? 'bg-panel-3 text-fg shadow-[inset_2px_0_0_var(--accent)] max-md:bg-transparent' : 'text-fg-2 hover:bg-panel-3 hover:text-fg'}`}
           >
             {s.label}
+            <span aria-hidden className="text-fg-2 md:hidden">
+              <IconChevron />
+            </span>
           </button>
         ))}
       </nav>
-      <main className="min-w-0 flex-1 overflow-y-auto bg-bg" aria-label="Réglages">
-        <div className="mx-auto max-w-2xl p-8" data-testid={`settings-${section}`}>
+      <main className={`min-w-0 flex-1 overflow-y-auto bg-bg ${cls.detail}`} aria-label="Réglages">
+        <div className="mx-auto max-w-2xl p-8 max-md:p-4" data-testid={`settings-${section}`}>
           {section === 'general' && (
             <>
               <h1 className="text-lg font-semibold">Général</h1>

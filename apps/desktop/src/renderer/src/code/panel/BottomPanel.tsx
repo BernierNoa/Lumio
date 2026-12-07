@@ -8,9 +8,10 @@ import { GitBanners, GitToolbar } from './GitToolbar';
 import { HistoryPanel } from './HistoryPanel';
 import { TerminalPanel } from './TerminalPanel';
 import { BrowserSurface } from '../../browser/BrowserSurface';
+import { useIsMobile } from '../../shell/mobile';
 
 const tabClass = (on: boolean) =>
-  `h-7 rounded-md px-3 text-sm transition ${on ? 'bg-panel-3 text-accent' : 'text-fg-2 hover:text-fg'}`;
+  `h-7 rounded-md px-3 text-sm transition max-md:h-9 ${on ? 'bg-panel-3 text-accent' : 'text-fg-2 hover:text-fg'}`;
 
 /** Panneau du bas de l'onglet Code : Diff / Terminal / Aperçu, redimensionnable, Ctrl+J pour le masquer. */
 export function BottomPanel({
@@ -23,7 +24,10 @@ export function BottomPanel({
 }) {
   const { panel, browser } = useRuntime();
   const agentBrowsing = useStore(browser.store, (s) => s.agentActive);
-  const { open, height, tab, viewMode } = useChat((s) => s.panel);
+  const { open, height, tab, viewMode: savedViewMode } = useChat((s) => s.panel);
+  // Mobile : pas de place pour le côte à côte.
+  const mobile = useIsMobile();
+  const viewMode = mobile ? 'unified' : savedViewMode;
   const count = useChat((s) => (projectId ? s.git[projectId]?.status?.files.length : undefined));
   const loading = useChat((s) => (projectId ? Boolean(s.git[projectId]?.loading) : false));
   const state = useChat((s) => (projectId ? s.git[projectId]?.status?.state : undefined));
@@ -67,11 +71,11 @@ export function BottomPanel({
 
   if (!open) {
     return (
-      <div className="flex h-8 shrink-0 items-center gap-3 border-t border-line bg-panel px-3 text-xs text-fg-2">
+      <div className="flex h-8 shrink-0 items-center gap-3 border-t border-line bg-panel px-3 text-xs text-fg-2 max-md:h-11 max-md:text-sm">
         <button
           type="button"
           data-testid="panel-show"
-          className="flex items-center gap-1 hover:text-fg"
+          className="flex items-center gap-1 hover:text-fg max-md:min-h-11 max-md:flex-1"
           onClick={() => panel.toggle()}
           title="Afficher le panneau (Ctrl+J)"
         >
@@ -95,7 +99,7 @@ export function BottomPanel({
     <section
       aria-label="Panneau Diff et Terminal"
       data-testid="bottom-panel"
-      className="flex shrink-0 flex-col border-t border-line bg-panel"
+      className="flex shrink-0 flex-col border-t border-line bg-panel max-md:h-auto! max-md:min-h-0 max-md:flex-1 max-md:border-t-0 max-md:pt-2"
       style={{ height }}
     >
       <div
@@ -106,14 +110,28 @@ export function BottomPanel({
         aria-valuenow={height}
         tabIndex={0}
         data-testid="panel-resize"
-        className="-mt-1 h-2 shrink-0 cursor-row-resize hover:bg-accent/30 focus-visible:bg-accent/40"
+        className="-mt-1 h-2 shrink-0 cursor-row-resize hover:bg-accent/30 focus-visible:bg-accent/40 max-md:hidden"
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onKeyDown={onHandleKey}
       />
       <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 pb-1">
-        <div role="tablist" aria-label="Panneau" className="flex gap-1">
+        <div
+          role="tablist"
+          aria-label="Panneau"
+          className="flex gap-1 max-md:-mx-3 max-md:w-[calc(100%+1.5rem)] max-md:overflow-x-auto max-md:px-3 max-md:[scrollbar-width:none] max-md:[&>*]:shrink-0"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={false}
+            data-testid="panel-conversation"
+            className={`${tabClass(false)} md:hidden`}
+            onClick={() => panel.toggle()}
+          >
+            Conversation
+          </button>
           <button
             type="button"
             role="tab"
@@ -183,7 +201,7 @@ export function BottomPanel({
               <div
                 role="group"
                 aria-label="Vue du diff"
-                className="flex overflow-hidden rounded border border-line"
+                className="flex overflow-hidden rounded border border-line max-md:hidden"
               >
                 {(['unified', 'split'] as const).map((m) => (
                   <button
@@ -218,7 +236,7 @@ export function BottomPanel({
             aria-label="Masquer le panneau"
             data-testid="panel-hide"
             title="Masquer (Ctrl+J)"
-            className="rounded px-2 py-1 text-fg-2 hover:text-fg"
+            className="rounded px-2 py-1 text-fg-2 hover:text-fg max-md:hidden"
             onClick={() => panel.toggle()}
           >
             ×

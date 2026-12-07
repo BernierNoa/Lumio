@@ -119,7 +119,7 @@ export function CodeTabBar({
           aria-label="Afficher la liste des projets"
           title="Afficher la liste des projets"
           data-testid="projects-expand"
-          className="flex size-7 shrink-0 items-center justify-center rounded-md text-fg-2 transition hover:bg-panel-3 hover:text-fg"
+          className="flex size-7 shrink-0 items-center justify-center rounded-md text-fg-2 transition hover:bg-panel-3 hover:text-fg max-md:hidden"
         >
           <IconPanelLeft />
         </button>
@@ -214,7 +214,7 @@ export function CodeTabBar({
                   className={`flex size-4 shrink-0 items-center justify-center rounded text-fg-2 transition hover:bg-panel-3 hover:text-fg ${
                     selected
                       ? 'opacity-70 hover:opacity-100'
-                      : 'opacity-0 group-focus-within/tab:opacity-100 group-hover/tab:opacity-100'
+                      : 'opacity-0 pointer-coarse:opacity-100 group-focus-within/tab:opacity-100 group-hover/tab:opacity-100'
                   }`}
                 >
                   <span className="scale-75">
@@ -251,7 +251,7 @@ export function CodeTabBar({
             title="Ouvrir un volet côte à côte (Ctrl+\)"
             data-testid="code-pane-split"
             onClick={() => store.actions.splitCodePane()}
-            className="flex size-7 items-center justify-center rounded-md text-fg-2 transition hover:bg-panel-3 hover:text-accent"
+            className="flex size-7 items-center justify-center rounded-md text-fg-2 transition hover:bg-panel-3 hover:text-accent max-md:hidden"
           >
             <IconSplit />
           </button>

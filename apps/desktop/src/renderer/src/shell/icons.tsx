@@ -250,3 +250,11 @@ export const IconX = () => (
     <path d="M18 6 6 18M6 6l12 12" />
   </Svg>
 );
+
+export const IconMore = () => (
+  <Svg>
+    <circle cx="5" cy="12" r="1.2" />
+    <circle cx="12" cy="12" r="1.2" />
+    <circle cx="19" cy="12" r="1.2" />
+  </Svg>
+);

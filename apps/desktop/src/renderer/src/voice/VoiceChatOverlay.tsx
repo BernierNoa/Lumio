@@ -75,7 +75,7 @@ export function VoiceChatOverlay() {
       data-testid="voice-chat-overlay"
       role="dialog"
       aria-label="Chat vocal Lumio"
-      className="absolute inset-0 z-30 flex flex-col justify-between bg-bg/95 px-6 py-5 backdrop-blur-md"
+      className="absolute inset-0 z-30 flex flex-col justify-between bg-bg/95 px-6 py-5 backdrop-blur-md max-md:px-4 max-md:py-4"
     >
       {/* Barre supérieure : sélecteur de voix rapide + mode + fermeture */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -87,13 +87,13 @@ export function VoiceChatOverlay() {
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <select
             aria-label="Voix de Lumio"
             data-testid="voice-overlay-select"
             value={settings.voiceId}
             onChange={(e) => void app.updateSettings({ voiceId: e.target.value })}
-            className="h-8 rounded-lg border border-line bg-panel px-2.5 text-xs text-fg"
+            className="h-8 max-w-full rounded-lg border border-line bg-panel px-2.5 text-xs text-fg"
           >
             <optgroup label="Voix neurales locales (Piper)">
               {piperVoices.map((v) => (
@@ -205,10 +205,11 @@ export function VoiceChatOverlay() {
           <Button
             variant="send"
             data-testid="voice-ptt-btn"
-            onMouseDown={() => void voice.startPtt()}
-            onMouseUp={() => void voice.stopPtt()}
-            onMouseLeave={() => pttPressed && void voice.stopPtt()}
-            className="h-11 px-5 text-sm"
+            onPointerDown={() => void voice.startPtt()}
+            onPointerUp={() => void voice.stopPtt()}
+            onPointerCancel={() => pttPressed && void voice.stopPtt()}
+            onPointerLeave={() => pttPressed && void voice.stopPtt()}
+            className="h-11 touch-none px-5 text-sm select-none"
           >
             <IconMic />
             {pttPressed ? 'Relâche pour envoyer…' : 'Maintenir pour parler'}

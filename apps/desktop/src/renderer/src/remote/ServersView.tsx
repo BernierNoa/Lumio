@@ -113,7 +113,7 @@ function RemoteForm({
       <h2 className="text-sm font-semibold">
         {editing ? 'Modifier le serveur' : 'Nouveau serveur'}
       </h2>
-      <div className="mt-4 grid grid-cols-2 gap-3">
+      <div className="mt-4 grid grid-cols-2 gap-3 max-md:grid-cols-1">
         <Field label="Nom">
           <Input
             value={f.name}
@@ -180,7 +180,7 @@ function RemoteForm({
         </div>
       </div>
 
-      <div className="mt-3 grid grid-cols-2 gap-3">
+      <div className="mt-3 grid grid-cols-2 gap-3 max-md:grid-cols-1">
         {f.auth === 'key' && (
           <Field label="Clé privée (sur ce PC)">
             <Input
@@ -332,7 +332,7 @@ export function ServersView() {
 
   return (
     <main className="min-w-0 flex-1 overflow-y-auto bg-bg" aria-label="Serveurs">
-      <div className="mx-auto max-w-3xl p-8">
+      <div className="mx-auto max-w-3xl p-8 max-md:p-4">
         <div className="flex items-start justify-between gap-6">
           <div>
             <h1 className="text-lg font-semibold">Serveurs</h1>

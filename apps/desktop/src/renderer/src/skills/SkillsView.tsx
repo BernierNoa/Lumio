@@ -244,7 +244,7 @@ function SkillRow({
           type="button"
           onClick={onEdit}
           aria-label={`Modifier ${s.name}`}
-          className="flex size-8 items-center justify-center rounded-lg text-fg-2 opacity-0 transition group-hover:opacity-100 hover:bg-panel-3 hover:text-fg focus-visible:opacity-100"
+          className="flex size-8 items-center justify-center rounded-lg text-fg-2 opacity-0 pointer-coarse:opacity-100 transition group-hover:opacity-100 hover:bg-panel-3 hover:text-fg focus-visible:opacity-100"
         >
           <IconPencil />
         </button>
@@ -254,7 +254,7 @@ function SkillRow({
           type="button"
           onClick={onRemove}
           aria-label={`Supprimer ${s.name}`}
-          className="flex size-8 items-center justify-center rounded-lg text-fg-2 opacity-0 transition group-hover:opacity-100 hover:bg-panel-3 hover:text-danger focus-visible:opacity-100"
+          className="flex size-8 items-center justify-center rounded-lg text-fg-2 opacity-0 pointer-coarse:opacity-100 transition group-hover:opacity-100 hover:bg-panel-3 hover:text-danger focus-visible:opacity-100"
         >
           <IconTrash />
         </button>
@@ -296,7 +296,7 @@ export function SkillsView() {
 
   return (
     <main className="min-w-0 flex-1 overflow-y-auto bg-bg" aria-label="Skills">
-      <div className="mx-auto max-w-3xl p-8">
+      <div className="mx-auto max-w-3xl p-8 max-md:p-4">
         <div className="flex items-start justify-between gap-6">
           <div>
             <h1 className="text-lg font-semibold">Skills</h1>

@@ -13,6 +13,7 @@ import { BottomPanel } from './panel/BottomPanel';
 import { CodePane } from './CodePane';
 import { ProjectList } from './ProjectList';
 import { TodoPanel } from './TodoPanel';
+import { paneClasses, useIsMobile, useMobilePane, useOpenDetailOn } from '../shell/mobile';
 import { latestTodos } from './tools';
 import {
   MAX_CODE_PANES,
@@ -55,7 +56,8 @@ function useProjectsCollapsed(): boolean {
 
 /** Onglet Code : projets à gauche (repliable), 1 à 3 volets de sessions côte à côte, tâches et Diff/Terminal en bas. */
 export function CodeView() {
-  const { store } = useRuntime();
+  const { store, panel } = useRuntime();
+  const panelOpen = useChat((s) => s.panel.open);
   const workspace = useChat((s) => s.codeWorkspace);
   const sessions = useChat((s) => s.sessions);
   const projects = useChat((s) => s.projects);
@@ -64,6 +66,15 @@ export function CodeView() {
     s.selectedCodeId ? (s.sessions[s.selectedCodeId]?.projectId ?? null) : null,
   );
   const projectsCollapsed = useProjectsCollapsed();
+  // Mobile : un seul volet (l'actif) et la liste des projets comme écran à part (jamais « repliée »).
+  const mobile = useIsMobile();
+  const selectedCodeId = useChat((s) => s.selectedCodeId);
+  useOpenDetailOn('code', selectedCodeId);
+  // Mobile : le panneau Diff/Terminal remplace la conversation ; une session ouverte revient à la conversation.
+  useEffect(() => {
+    if (mobile && selectedCodeId && store.getState().panel.open) panel.toggle();
+  }, [mobile, selectedCodeId, store, panel]);
+  const cls = paneClasses(useMobilePane('code'));
 
   // Badge de projet dans BottomPanel dès que des volets affichent des projets différents.
   const multiProjectPanes = useMemo(() => {
@@ -159,14 +170,16 @@ export function CodeView() {
 
   return (
     <>
-      {!projectsCollapsed && <ProjectList onCollapse={toggleCodeProjects} />}
-      <main className="flex min-w-0 flex-1 flex-col bg-bg" aria-label="Espace Code">
+      {(!projectsCollapsed || mobile) && (
+        <ProjectList onCollapse={toggleCodeProjects} className={cls.list} />
+      )}
+      <main className={`flex min-w-0 flex-1 flex-col bg-bg ${cls.detail}`} aria-label="Espace Code">
         <StatusBanners />
-        <div className="flex min-h-0 flex-1">
+        <div className={`flex min-h-0 flex-1 ${mobile && panelOpen ? 'hidden' : ''}`}>
           <div ref={panesRef} className="flex min-h-0 min-w-0 flex-1 overflow-x-auto">
             {workspace.panes.map((pane, i) => (
               <Fragment key={pane.id}>
-                {i > 0 && (
+                {i > 0 && !mobile && (
                   <div
                     role="separator"
                     aria-orientation="vertical"
@@ -188,9 +201,10 @@ export function CodeView() {
                   canSplit={canSplit}
                   projectsCollapsed={projectsCollapsed}
                   onToggleProjects={toggleCodeProjects}
+                  className={mobile && pane.id !== workspace.activePaneId ? 'hidden' : undefined}
                   style={{
                     flex: `${ratios[i] ?? 1 / paneCount} 1 0%`,
-                    minWidth: paneCount > 1 ? MIN_PANE_WIDTH_PX : 0,
+                    minWidth: paneCount > 1 && !mobile ? MIN_PANE_WIDTH_PX : 0,
                   }}
                 />
               </Fragment>
@@ -199,7 +213,7 @@ export function CodeView() {
           {hasTodos && (
             <aside
               aria-label="Panneau latéral"
-              className="flex w-[280px] shrink-0 flex-col overflow-y-auto border-l border-line bg-panel"
+              className="flex w-[280px] shrink-0 flex-col overflow-y-auto border-l border-line bg-panel max-md:hidden"
             >
               <TodoPanel events={events} />
             </aside>

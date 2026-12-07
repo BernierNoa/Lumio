@@ -7,6 +7,7 @@ import { VirtualList } from '../shell/VirtualList';
 import { useChat, useRuntime } from './runtime';
 import { MoveToProject, ProjectChip } from '../projects/MoveToProject';
 import { useAgentSessionIds } from '../agents/hooks';
+import { openMobileDetail } from '../shell/mobile';
 
 function ConfirmDelete({
   session,
@@ -70,7 +71,7 @@ function Row({ session, selected }: { session: SessionInfo; selected: boolean })
   }
 
   return (
-    <div className="group/row relative px-1.5">
+    <div className="group/row relative px-1.5 pointer-coarse:flex pointer-coarse:items-center">
       {editing ? (
         <div className="px-2 py-1.5">
           <Input
@@ -91,10 +92,13 @@ function Row({ session, selected }: { session: SessionInfo; selected: boolean })
       ) : (
         <button
           type="button"
-          onClick={() => void controller.select(session.id)}
+          onClick={() => {
+            openMobileDetail('chat');
+            void controller.select(session.id);
+          }}
           aria-current={selected ? 'true' : undefined}
           data-testid="conversation-item"
-          className={`flex w-full flex-col gap-0.5 rounded-lg px-3 py-2 text-left transition ${
+          className={`flex w-full min-w-0 flex-col gap-0.5 rounded-lg px-3 py-2 text-left transition ${
             selected ? 'bg-panel-3 shadow-[inset_2px_0_0_var(--accent)]' : 'hover:bg-panel-3'
           }`}
         >
@@ -121,7 +125,7 @@ function Row({ session, selected }: { session: SessionInfo; selected: boolean })
         </button>
       )}
       {!editing && (
-        <div className="absolute top-1.5 right-1.5 hidden gap-0.5 rounded-md bg-panel-3 group-focus-within/row:flex group-hover/row:flex">
+        <div className="absolute top-1.5 right-1.5 hidden gap-0.5 rounded-md bg-panel-3 group-focus-within/row:flex group-hover/row:flex pointer-coarse:static pointer-coarse:flex pointer-coarse:shrink-0 pointer-coarse:bg-transparent">
           <button
             type="button"
             aria-label={`Renommer « ${session.title} »`}
@@ -180,7 +184,7 @@ type ListEntry =
   { type: 'header'; id: string; label: string } | { type: 'row'; session: SessionInfo };
 const entryHeight = (e: ListEntry) => (e.type === 'header' ? 32 : 58);
 
-export function ConversationList() {
+export function ConversationList({ className = '' }: { className?: string } = {}) {
   const { controller, store } = useRuntime();
   const sessions = useChat((s) => s.sessions);
   const selectedId = useChat((s) => s.selectedId);
@@ -208,14 +212,17 @@ export function ConversationList() {
   return (
     <section
       aria-label="Conversations"
-      className="flex w-[288px] shrink-0 flex-col border-r border-line bg-panel"
+      className={`flex w-[288px] shrink-0 flex-col border-r border-line bg-panel ${className}`}
     >
       <div className="flex items-center justify-between gap-2 p-3">
         <h2 className="text-sm font-semibold">Conversations</h2>
         <Button
           variant="ghost"
           size="sm"
-          onClick={() => controller.newChat()}
+          onClick={() => {
+            openMobileDetail('chat');
+            controller.newChat();
+          }}
           data-testid="new-chat"
           aria-label="Nouveau chat"
         >

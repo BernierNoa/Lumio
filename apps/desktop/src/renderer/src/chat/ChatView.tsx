@@ -3,6 +3,7 @@ import { ConversationView } from './ConversationView';
 import { useEffect } from 'react';
 import { useAgentSessionIds } from '../agents/hooks';
 import { useChat, useRuntime } from './runtime';
+import { paneClasses, useMobilePane, useOpenDetailOn } from '../shell/mobile';
 
 /** Bandeaux d'état : cœur arrêté / redémarré, reconnexion, messages invalides. */
 export function StatusBanners() {
@@ -74,10 +75,15 @@ export function ChatView() {
   useEffect(() => {
     if (agentSelected) controller.newChat();
   }, [agentSelected, controller]);
+  useOpenDetailOn('chat', selectedId);
+  const cls = paneClasses(useMobilePane('chat'));
   return (
     <>
-      <ConversationList />
-      <main className="relative flex min-w-0 flex-1 flex-col bg-bg" aria-label="Conversation">
+      <ConversationList className={cls.list} />
+      <main
+        className={`relative flex min-w-0 flex-1 flex-col bg-bg ${cls.detail}`}
+        aria-label="Conversation"
+      >
         <StatusBanners />
         <ConversationView />
       </main>

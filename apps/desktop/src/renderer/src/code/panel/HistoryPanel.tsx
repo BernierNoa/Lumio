@@ -4,6 +4,7 @@ import { useChat, useRuntime } from '../../chat/runtime';
 import { IconCopy } from '../../shell/icons';
 import { relativeDate, splitDiffByFile } from '../panel-logic';
 import { DiffView } from './DiffView';
+import { useIsMobile } from '../../shell/mobile';
 
 const FILE_TONE = {
   modified: 'text-warn',
@@ -38,7 +39,8 @@ export function HistoryPanel({ projectId, visible }: { projectId: string; visibl
   const { panel } = useRuntime();
   const git = useChat((s) => s.git[projectId]);
   const now = useChat((s) => s.now);
-  const viewMode = useChat((s) => s.panel.viewMode);
+  const savedViewMode = useChat((s) => s.panel.viewMode);
+  const viewMode = useIsMobile() ? 'unified' : savedViewMode;
   const head = git?.status?.branch ?? null;
 
   // Chargé à la première ouverture de l'onglet, puis à chaque changement de branche.
@@ -61,8 +63,11 @@ export function HistoryPanel({ projectId, visible }: { projectId: string; visibl
       : detail?.diff;
 
   return (
-    <div className="flex h-full min-h-0" data-testid="history-panel">
-      <ul className="w-[22rem] shrink-0 overflow-y-auto border-r border-line" data-testid="git-log">
+    <div className="flex h-full min-h-0 max-md:flex-col" data-testid="history-panel">
+      <ul
+        className="w-[22rem] shrink-0 overflow-y-auto border-r border-line max-md:max-h-[40%] max-md:w-full max-md:border-r-0 max-md:border-b"
+        data-testid="git-log"
+      >
         {git?.logError && (
           <li
             role="alert"

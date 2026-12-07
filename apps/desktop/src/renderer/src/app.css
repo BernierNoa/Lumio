@@ -260,3 +260,24 @@
     animation: none;
   }
 }
+
+/* ───────── Mise en page mobile (< 768 px, voir shell/mobile.ts) ───────── */
+@media (max-width: 767px) {
+  html,
+  body,
+  #root {
+    /* Hauteur visible réelle (barre d'adresse et clavier compris), pas 100vh. */
+    height: 100dvh;
+  }
+  body {
+    overscroll-behavior: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-text-size-adjust: 100%;
+  }
+  /* En dessous de 16 px, iOS zoome sur le champ au focus et ne dézoome pas. */
+  input:not([type='checkbox'], [type='radio'], [type='range']),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}

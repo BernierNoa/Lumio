@@ -483,7 +483,7 @@ export function UsageView() {
 
   return (
     <main className="min-w-0 flex-1 overflow-y-auto bg-bg" aria-label="Quotas">
-      <div className="mx-auto max-w-5xl p-8">
+      <div className="mx-auto max-w-5xl p-8 max-md:p-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h1 className="text-lg font-semibold">Quotas et consommation</h1>

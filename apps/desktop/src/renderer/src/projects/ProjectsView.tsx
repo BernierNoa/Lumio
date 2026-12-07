@@ -178,7 +178,7 @@ function ProjectCard({ p, now }: { p: ChatProjectInfo; now: number }) {
         }
         aria-pressed={p.starred}
         onClick={() => void projects.update(p.id, { starred: !p.starred }).catch(() => undefined)}
-        className={`absolute top-3 right-3 rounded-md p-1 text-sm ${p.starred ? 'text-warn' : 'text-fg-2 opacity-0 group-hover:opacity-100 focus:opacity-100'}`}
+        className={`absolute top-3 right-3 rounded-md p-1 text-sm ${p.starred ? 'text-warn' : 'text-fg-2 opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 focus:opacity-100'}`}
       >
         {p.starred ? '★' : '☆'}
       </button>
@@ -212,7 +212,7 @@ function ProjectList() {
   }, [all, query, sort, archived]);
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-8 py-8">
+    <div className="mx-auto w-full max-w-5xl px-8 py-8 max-md:px-4 max-md:py-5">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-xl font-semibold">Projets</h1>
         <Button onClick={() => setCreating(true)} data-testid="new-project">
@@ -547,7 +547,7 @@ function Knowledge({ project }: { project: ChatProjectInfo }) {
           dans chaque conversation du projet.
         </p>
       ) : (
-        <ul className="mt-3 grid grid-cols-2 gap-2" data-testid="knowledge-list">
+        <ul className="mt-3 grid grid-cols-2 gap-2 max-md:grid-cols-1" data-testid="knowledge-list">
           {docs.map((d) => (
             <li key={d.id} className="group relative">
               <button
@@ -562,7 +562,7 @@ function Knowledge({ project }: { project: ChatProjectInfo }) {
                 type="button"
                 aria-label={`Retirer « ${d.name} »`}
                 onClick={() => setRemoving(d)}
-                className="absolute top-1.5 right-1.5 hidden rounded-md bg-panel-3 p-1 text-fg-2 group-hover:block hover:text-danger focus:block"
+                className="absolute top-1.5 right-1.5 hidden pointer-coarse:block rounded-md bg-panel-3 p-1 text-fg-2 group-hover:block hover:text-danger focus:block"
               >
                 <IconTrash />
               </button>
@@ -631,7 +631,7 @@ function ProjectPage({ project }: { project: ChatProjectInfo }) {
   }
 
   return (
-    <div className="mx-auto grid w-full max-w-6xl grid-cols-[minmax(0,1fr)_320px] gap-8 px-8 py-6">
+    <div className="mx-auto grid w-full max-w-6xl grid-cols-[minmax(0,1fr)_320px] gap-8 px-8 py-6 max-md:grid-cols-1 max-md:gap-6 max-md:px-4 max-md:py-4">
       <div className="min-w-0">
         <button
           type="button"

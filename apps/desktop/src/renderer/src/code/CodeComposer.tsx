@@ -5,6 +5,7 @@ import { MEDIA_ACCEPT } from '../chat/media';
 import { MediaTray, useMediaAttachments } from '../chat/MediaTray';
 import { IconPaperclip, IconSend, IconStop } from '../shell/icons';
 import { MODES, applyMention, extractMentions, mentionAt, nextMode } from './permissions';
+import { touchKeyboard, useIsMobile } from '../shell/mobile';
 
 export interface CodeComposerProps {
   projectId: string | null;
@@ -46,11 +47,12 @@ export function CodeComposer(p: CodeComposerProps) {
   const fileRef = useRef<HTMLInputElement>(null);
   const lastFocusKey = useRef<string | null | undefined>(undefined);
   const media = useMediaAttachments(p.onUploadMedia ?? rejectUpload, p.focusKey);
+  const mobile = useIsMobile();
 
   useEffect(() => {
     if (lastFocusKey.current === p.focusKey) return;
     lastFocusKey.current = p.focusKey;
-    if (p.autoFocus !== false) ref.current?.focus();
+    if (p.autoFocus !== false && !touchKeyboard()) ref.current?.focus();
   }, [p.focusKey, p.autoFocus]);
 
   useEffect(() => {
@@ -141,14 +143,14 @@ export function CodeComposer(p: CodeComposerProps) {
       p.onMode(nextMode(p.mode));
       return;
     }
-    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !touchKeyboard()) {
       e.preventDefault();
       submit();
     }
   }
 
   return (
-    <div className="bg-bg px-4 pt-2 pb-4">
+    <div className="bg-bg px-4 pt-2 pb-4 max-md:px-2 max-md:pb-2">
       <div className="relative mx-auto max-w-3xl">
         {popupOpen && (
           <ul
@@ -204,12 +206,15 @@ export function CodeComposer(p: CodeComposerProps) {
             placeholder={
               p.disabled
                 ? (p.disabledReason ?? 'Indisponible')
-                : 'Décris ce que Lumio doit faire… (@ fichier, Ctrl+V image, ou glisse un PDF)'
+                : mobile
+                  ? 'Décris ce que Lumio doit faire… (@ fichier)'
+                  : 'Décris ce que Lumio doit faire… (@ fichier, Ctrl+V image, ou glisse un PDF)'
             }
+            enterKeyHint={mobile ? 'enter' : 'send'}
             aria-label="Message"
             aria-autocomplete="list"
             aria-expanded={popupOpen}
-            className="max-h-[200px] min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-sm text-fg outline-none placeholder:text-fg-2 disabled:opacity-60"
+            className="max-h-[200px] min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-sm text-fg outline-none placeholder:text-fg-2 disabled:opacity-60 max-md:max-h-[40dvh]"
           />
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1">

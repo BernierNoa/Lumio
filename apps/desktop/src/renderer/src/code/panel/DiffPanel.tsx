@@ -6,6 +6,7 @@ import { IconReload } from '../../shell/icons';
 import { checkState, STATUS_LABEL } from '../panel-logic';
 import { CommitBox } from './CommitBox';
 import { DiffView } from './DiffView';
+import { useIsMobile } from '../../shell/mobile';
 
 const STATUS_TONE: Record<string, string> = {
   modified: 'text-warn',
@@ -20,7 +21,8 @@ const STATUS_TONE: Record<string, string> = {
 export function DiffPanel({ projectId }: { projectId: string }) {
   const { panel } = useRuntime();
   const git = useChat((s) => s.git[projectId]);
-  const viewMode = useChat((s) => s.panel.viewMode);
+  const savedViewMode = useChat((s) => s.panel.viewMode);
+  const viewMode = useIsMobile() ? 'unified' : savedViewMode;
   const status = git?.status;
   const [discard, setDiscard] = useState<string[] | null>(null);
 
@@ -68,8 +70,8 @@ export function DiffPanel({ projectId }: { projectId: string }) {
   const unstaged = files.filter((f) => f.unstaged).map((f) => f.path);
   const allStaged = files.length > 0 && unstaged.length === 0;
   return (
-    <div className="flex h-full min-h-0">
-      <div className="flex w-64 shrink-0 flex-col overflow-y-auto border-r border-line">
+    <div className="flex h-full min-h-0 max-md:flex-col max-md:overflow-y-auto">
+      <div className="flex w-64 shrink-0 flex-col overflow-y-auto border-r border-line max-md:w-full max-md:overflow-visible max-md:border-r-0 max-md:border-b">
         <div className="flex items-center justify-between px-3 py-2 text-xs text-fg-2">
           <label className="flex items-center gap-2">
             <input
@@ -167,7 +169,7 @@ export function DiffPanel({ projectId }: { projectId: string }) {
                   data-testid="git-discard"
                   disabled={git?.busy != null}
                   onClick={() => setDiscard([f.path])}
-                  className="hidden shrink-0 rounded p-0.5 text-fg-2 group-hover:block hover:text-danger focus-visible:block [&_svg]:size-3.5"
+                  className="hidden shrink-0 rounded p-0.5 text-fg-2 group-hover:block hover:text-danger focus-visible:block pointer-coarse:block pointer-coarse:p-2 [&_svg]:size-3.5"
                 >
                   <IconReload />
                 </button>
@@ -196,7 +198,10 @@ export function DiffPanel({ projectId }: { projectId: string }) {
           />
         )}
       </div>
-      <div className="min-w-0 flex-1 overflow-auto" data-testid="diff-pane">
+      <div
+        className="min-w-0 flex-1 overflow-auto max-md:min-h-64 max-md:flex-none max-md:overflow-y-visible"
+        data-testid="diff-pane"
+      >
         {git?.diffError ? (
           <p role="alert" className="p-6 text-sm text-danger">
             {git.diffError}

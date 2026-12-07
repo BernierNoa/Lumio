@@ -148,156 +148,162 @@ export function CodeConversation({
             Local
           </span>
         )}
-        {session.branch && (
-          <span className="flex items-center gap-1 text-xs text-fg-2" data-testid="session-branch">
-            <IconBranch />
-            {session.branch}
-          </span>
-        )}
-        {/* Le CLI se choisit tant que la session n'a encore rien échangé. */}
-        {(events ?? []).length === 0 &&
-        !working &&
-        enabledProviderList(settings, providers).length > 1 ? (
-          <Select
-            value={session.provider}
-            ariaLabel="CLI de la session"
-            testId="session-provider-select"
-            align="right"
-            title="Choisir le CLI de cette session (avant le premier message)"
-            leading={
-              <span
-                aria-hidden
-                className={`size-2 rounded-full ${PROVIDER_INFO[session.provider].dotClass}`}
-              />
-            }
-            options={enabledProviderList(settings, providers).map((p) => ({
-              value: p,
-              label: PROVIDER_INFO[p].name,
-            }))}
-            onChange={(v) => void controller.switchCodeProvider(session.id, v as Provider)}
-            className="h-7 shrink-0 border-transparent bg-transparent text-xs"
-          />
-        ) : (
-          <ProviderBadge provider={session.provider} />
-        )}
-        {(() => {
-          const caps = capabilitiesOf(session.provider, providers);
-          const models = modelsForProvider(session.provider, providers, settings);
-          const curModel = session.model ?? models[0]?.id ?? settings.defaultCodeModel;
-          const choices = groupModels(models);
-          const effortCtl = effortControl(choices, curModel, session.effort);
-          // Avant le premier message, on peut toujours changer : la session est recréée si besoin.
-          const fresh = (events ?? []).length === 0 && !working;
-          const disabled = !caps.switchModelMidSession && !fresh;
-          const changeModel = (model: string) =>
-            caps.switchModelMidSession
-              ? void controller.setModel(session.id, model)
-              : void controller.switchCodeProvider(session.id, session.provider, model);
-          return (
-            <>
-              <Select
-                value={choiceOf(choices, curModel)?.id ?? curModel}
-                ariaLabel="Modèle de la session"
-                testId="session-model-select"
-                disabled={disabled}
-                align="right"
-                title={
-                  disabled
-                    ? `${PROVIDER_INFO[session.provider].name} ne permet pas de changer de modèle en cours de session.`
-                    : 'Changer de modèle pour le tour suivant'
-                }
-                options={choices.map((c) => ({ value: c.id, label: c.label }))}
-                onChange={changeModel}
-                className="h-7 max-w-[11rem] shrink-0 border-transparent bg-transparent text-xs"
-              />
-              {effortCtl && (
-                <EffortBar
-                  stops={effortCtl.stops}
-                  value={effortCtl.current}
-                  testId="session-effort"
-                  disabled={disabled && !choiceOf(choices, curModel)?.efforts}
-                  title="Effort de réflexion : de faible (rapide) à élevé (approfondi)"
-                  onChange={(v) => {
-                    const r = effortCtl.apply(v as Effort);
-                    if ('model' in r) changeModel(r.model);
-                    else void controller.setEffort(session.id, r.effort);
-                  }}
-                  className="shrink-0"
-                />
-              )}
-            </>
-          );
-        })()}
-        <ContextMeter sessionId={session.id} provider={session.provider} />
-        <McpIndicator sessionId={session.id} projectId={session.projectId} />
-        {(() => {
-          const mcpOn = session.toolsEnabled ?? true;
-          const browserOn = session.browserEnabled ?? settings.browserForAgent;
-          return (
-            <span className="flex shrink-0 items-center gap-1">
-              {session.toolsEnabled === false ? (
-                <button
-                  type="button"
-                  aria-pressed={false}
-                  data-testid="code-toggle-mcp"
-                  disabled={Boolean(working)}
-                  title="Serveurs MCP coupés pour cette session (cliquer pour réactiver)"
-                  onClick={() =>
-                    void controller.setSessionTools(session.id, { toolsEnabled: true })
-                  }
-                  className="inline-flex items-center gap-1 rounded-full border border-line/60 px-2 py-0.5 text-[11px] text-fg-2/60 line-through transition hover:text-fg disabled:opacity-40 [&_svg]:size-3"
-                >
-                  <IconPlug />
-                  MCP
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  aria-pressed={mcpOn}
-                  aria-label="Désactiver les serveurs MCP pour cette session"
-                  data-testid="code-toggle-mcp"
-                  disabled={Boolean(working)}
-                  title="Couper les serveurs MCP pour cette session (économie de tokens)"
-                  onClick={() =>
-                    void controller.setSessionTools(session.id, { toolsEnabled: false })
-                  }
-                  className="inline-flex items-center gap-1 rounded-full border border-line px-1.5 py-0.5 text-[11px] text-fg-2 transition hover:border-line-strong hover:text-fg disabled:opacity-40 [&_svg]:size-3"
-                >
-                  <IconPlug />
-                </button>
-              )}
-              {browserPresent && settings.browserForAgent && (
-                <button
-                  type="button"
-                  aria-pressed={browserOn}
-                  aria-label={
-                    browserOn
-                      ? 'Désactiver le navigateur pour cette session'
-                      : 'Activer le navigateur pour cette session'
-                  }
-                  data-testid="code-toggle-browser"
-                  disabled={Boolean(working)}
-                  title={
-                    browserOn
-                      ? 'Navigateur actif dans cette session (cliquer pour couper et économiser des tokens)'
-                      : 'Navigateur coupé dans cette session (cliquer pour réactiver)'
-                  }
-                  onClick={() =>
-                    void controller.setSessionTools(session.id, { browserEnabled: !browserOn })
-                  }
-                  className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] transition disabled:opacity-40 [&_svg]:size-3 ${
-                    browserOn
-                      ? 'border-line text-fg-2 hover:border-line-strong hover:text-fg'
-                      : 'border-line/60 text-fg-2/50 line-through hover:text-fg-2'
-                  }`}
-                >
-                  <IconGlobe />
-                  {!compact && <span>Aperçu</span>}
-                </button>
-              )}
+        {/* Mobile : réglages de la session sur une ligne qui défile horizontalement. */}
+        <div className="contents max-md:-mx-4 max-md:flex max-md:w-[calc(100%+2rem)] max-md:items-center max-md:gap-2 max-md:overflow-x-auto max-md:px-4 max-md:pb-0.5 max-md:[scrollbar-width:none] max-md:[&>*]:shrink-0">
+          {session.branch && (
+            <span
+              className="flex items-center gap-1 text-xs text-fg-2"
+              data-testid="session-branch"
+            >
+              <IconBranch />
+              {session.branch}
             </span>
-          );
-        })()}
+          )}
+          {/* Le CLI se choisit tant que la session n'a encore rien échangé. */}
+          {(events ?? []).length === 0 &&
+          !working &&
+          enabledProviderList(settings, providers).length > 1 ? (
+            <Select
+              value={session.provider}
+              ariaLabel="CLI de la session"
+              testId="session-provider-select"
+              align="right"
+              title="Choisir le CLI de cette session (avant le premier message)"
+              leading={
+                <span
+                  aria-hidden
+                  className={`size-2 rounded-full ${PROVIDER_INFO[session.provider].dotClass}`}
+                />
+              }
+              options={enabledProviderList(settings, providers).map((p) => ({
+                value: p,
+                label: PROVIDER_INFO[p].name,
+              }))}
+              onChange={(v) => void controller.switchCodeProvider(session.id, v as Provider)}
+              className="h-7 shrink-0 border-transparent bg-transparent text-xs"
+            />
+          ) : (
+            <ProviderBadge provider={session.provider} />
+          )}
+          {(() => {
+            const caps = capabilitiesOf(session.provider, providers);
+            const models = modelsForProvider(session.provider, providers, settings);
+            const curModel = session.model ?? models[0]?.id ?? settings.defaultCodeModel;
+            const choices = groupModels(models);
+            const effortCtl = effortControl(choices, curModel, session.effort);
+            // Avant le premier message, on peut toujours changer : la session est recréée si besoin.
+            const fresh = (events ?? []).length === 0 && !working;
+            const disabled = !caps.switchModelMidSession && !fresh;
+            const changeModel = (model: string) =>
+              caps.switchModelMidSession
+                ? void controller.setModel(session.id, model)
+                : void controller.switchCodeProvider(session.id, session.provider, model);
+            return (
+              <>
+                <Select
+                  value={choiceOf(choices, curModel)?.id ?? curModel}
+                  ariaLabel="Modèle de la session"
+                  testId="session-model-select"
+                  disabled={disabled}
+                  align="right"
+                  title={
+                    disabled
+                      ? `${PROVIDER_INFO[session.provider].name} ne permet pas de changer de modèle en cours de session.`
+                      : 'Changer de modèle pour le tour suivant'
+                  }
+                  options={choices.map((c) => ({ value: c.id, label: c.label }))}
+                  onChange={changeModel}
+                  className="h-7 max-w-[11rem] shrink-0 border-transparent bg-transparent text-xs"
+                />
+                {effortCtl && (
+                  <EffortBar
+                    stops={effortCtl.stops}
+                    value={effortCtl.current}
+                    testId="session-effort"
+                    disabled={disabled && !choiceOf(choices, curModel)?.efforts}
+                    title="Effort de réflexion : de faible (rapide) à élevé (approfondi)"
+                    onChange={(v) => {
+                      const r = effortCtl.apply(v as Effort);
+                      if ('model' in r) changeModel(r.model);
+                      else void controller.setEffort(session.id, r.effort);
+                    }}
+                    className="shrink-0"
+                  />
+                )}
+              </>
+            );
+          })()}
+          <ContextMeter sessionId={session.id} provider={session.provider} />
+          <McpIndicator sessionId={session.id} projectId={session.projectId} />
+          {(() => {
+            const mcpOn = session.toolsEnabled ?? true;
+            const browserOn = session.browserEnabled ?? settings.browserForAgent;
+            return (
+              <span className="flex shrink-0 items-center gap-1">
+                {session.toolsEnabled === false ? (
+                  <button
+                    type="button"
+                    aria-pressed={false}
+                    data-testid="code-toggle-mcp"
+                    disabled={Boolean(working)}
+                    title="Serveurs MCP coupés pour cette session (cliquer pour réactiver)"
+                    onClick={() =>
+                      void controller.setSessionTools(session.id, { toolsEnabled: true })
+                    }
+                    className="inline-flex items-center gap-1 rounded-full border border-line/60 px-2 py-0.5 text-[11px] text-fg-2/60 line-through transition hover:text-fg disabled:opacity-40 [&_svg]:size-3"
+                  >
+                    <IconPlug />
+                    MCP
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    aria-pressed={mcpOn}
+                    aria-label="Désactiver les serveurs MCP pour cette session"
+                    data-testid="code-toggle-mcp"
+                    disabled={Boolean(working)}
+                    title="Couper les serveurs MCP pour cette session (économie de tokens)"
+                    onClick={() =>
+                      void controller.setSessionTools(session.id, { toolsEnabled: false })
+                    }
+                    className="inline-flex items-center gap-1 rounded-full border border-line px-1.5 py-0.5 text-[11px] text-fg-2 transition hover:border-line-strong hover:text-fg disabled:opacity-40 [&_svg]:size-3"
+                  >
+                    <IconPlug />
+                  </button>
+                )}
+                {browserPresent && settings.browserForAgent && (
+                  <button
+                    type="button"
+                    aria-pressed={browserOn}
+                    aria-label={
+                      browserOn
+                        ? 'Désactiver le navigateur pour cette session'
+                        : 'Activer le navigateur pour cette session'
+                    }
+                    data-testid="code-toggle-browser"
+                    disabled={Boolean(working)}
+                    title={
+                      browserOn
+                        ? 'Navigateur actif dans cette session (cliquer pour couper et économiser des tokens)'
+                        : 'Navigateur coupé dans cette session (cliquer pour réactiver)'
+                    }
+                    onClick={() =>
+                      void controller.setSessionTools(session.id, { browserEnabled: !browserOn })
+                    }
+                    className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] transition disabled:opacity-40 [&_svg]:size-3 ${
+                      browserOn
+                        ? 'border-line text-fg-2 hover:border-line-strong hover:text-fg'
+                        : 'border-line/60 text-fg-2/50 line-through hover:text-fg-2'
+                    }`}
+                  >
+                    <IconGlobe />
+                    {!compact && <span>Aperçu</span>}
+                  </button>
+                )}
+              </span>
+            );
+          })()}
+        </div>
       </header>
       {capabilitiesOf(session.provider, providers).staticPermissionsOnly && (
         <DismissibleNotice

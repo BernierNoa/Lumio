@@ -26,12 +26,19 @@ const sh = (script: string) => `sh -c ${shq(script)}`;
 
 /** Exécuté par Node sur le serveur : télécharge `url`, vérifie le SHA-256, écrit `dest` (via `.part`). */
 const DOWNLOAD_SCRIPT = [
-  'const [url, hash, dest] = process.argv.slice(1);',
+  'const [base, name, dest] = process.argv.slice(1);',
   "const { createHash } = require('node:crypto');",
   "const fs = require('node:fs');",
-  'fetch(url, { signal: AbortSignal.timeout(300000) }).then(async (r) => {',
-  "  if (!r.ok) throw new Error('HTTP ' + r.status);",
-  '  const b = Buffer.from(await r.arrayBuffer());',
+  'const get = async (u) => {',
+  '  const r = await fetch(u, { signal: AbortSignal.timeout(300000) });',
+  "  if (!r.ok) throw new Error('HTTP ' + r.status + ' ' + u);",
+  '  return r;',
+  '};',
+  "get(base + 'SHA256SUMS.txt').then(async (s) => {",
+  '  const line = (await s.text()).split(/\\r?\\n/).map((l) => l.trim().split(/\\s+\\*?/)).find((l) => l[1] === name);',
+  "  if (!line) throw new Error('Paquet ' + name + ' non publié sur le flux');",
+  '  const hash = line[0].toLowerCase();',
+  '  const b = Buffer.from(await (await get(base + name)).arrayBuffer());',
   "  if (createHash('sha256').update(b).digest('hex') !== hash) throw new Error('SHA-256 invalide');",
   "  fs.writeFileSync(dest + '.part', b);",
   "  fs.renameSync(dest + '.part', dest);",
@@ -146,7 +153,7 @@ export class RemoteManager {
     this.status(id, 'installing', 'Téléchargement du serveur Lumio sur le serveur…');
     const r = await session.exec(
       sh(
-        `${shq(node)} -e ${shq(DOWNLOAD_SCRIPT)} ${shq(pkg.url)} ${shq(pkg.sha256)} "$HOME/${archive}"`,
+        `${shq(node)} -e ${shq(DOWNLOAD_SCRIPT)} ${shq(pkg.base)} ${shq(pkg.name)} "$HOME/${archive}"`,
       ),
     );
     if (r.code === 0) return true;

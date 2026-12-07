@@ -178,7 +178,7 @@ describe('serveurs distants — connexion', () => {
   });
 
   it('le serveur télécharge lui-même le paquet (SHA-256 vérifié) ; repli sur l’envoi SFTP s’il échoue', async () => {
-    const pkg = { url: 'https://flux.test/lumio-server.tar.gz', sha256: 'a'.repeat(64) };
+    const pkg = { base: 'https://flux.test/', name: 'lumio-server-linux-x64-9.9.9.tar.gz' };
     const echo = await echoServer();
     const port = (echo.address() as AddressInfo).port;
 
@@ -188,8 +188,8 @@ describe('serveurs distants — connexion', () => {
     await a.m.connect(ra.id, FP);
     expect(ok.calls.upload).toBe(0);
     const dl = ok.calls.exec.find((c) => c.includes('createHash'));
-    expect(dl).toContain(pkg.url);
-    expect(dl).toContain(pkg.sha256);
+    expect(dl).toContain(pkg.base);
+    expect(dl).toContain(pkg.name);
     expect(ok.calls.exec.some((c) => c.includes('install.sh'))).toBe(true);
 
     const ko = fakeSsh({ remotePort: port, downloadFails: true });

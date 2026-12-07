@@ -8,21 +8,42 @@ export type PackageSource = (version: string) => Promise<string>;
 
 const sha256 = (buf: Buffer) => createHash('sha256').update(buf).digest('hex');
 
-/** Adresse publique d'un paquet serveur et son SHA-256 : le serveur distant le télécharge lui-même. */
+/**
+ * Paquet serveur sur le flux public : le serveur distant lit lui-même `SHA256SUMS.txt` puis télécharge et vérifie
+ * le paquet. L'app n'a pas besoin d'atteindre le flux (un antivirus qui inspecte le HTTPS peut bloquer Node).
+ */
 export interface RemotePackage {
-  url: string;
-  sha256: string;
+  /** Adresse du flux, terminée par `/`. */
+  base: string;
+  /** Nom du fichier du paquet (et de sa ligne dans `SHA256SUMS.txt`). */
+  name: string;
 }
 export type RemotePackageSource = (version: string) => Promise<RemotePackage | null>;
+
+const feedBase = (feedUrl: string) => (feedUrl.endsWith('/') ? feedUrl : `${feedUrl}/`);
+
+/** « fetch failed » n'explique rien : on ajoute la cause réseau (DNS, certificat, connexion refusée…). */
+async function get(f: typeof fetch, url: string): Promise<Response> {
+  try {
+    return await f(url);
+  } catch (e) {
+    const cause = (e as { cause?: { code?: string; message?: string } }).cause;
+    const detail = cause?.code ?? cause?.message;
+    throw new Error(
+      `Flux de mises à jour injoignable depuis ce PC (${new URL(url).host}${detail ? ` : ${detail}` : ''})`,
+      { cause: e },
+    );
+  }
+}
 
 async function lookupPackage(
   feedUrl: string,
   version: string,
   f: typeof fetch,
-): Promise<RemotePackage & { name: string }> {
+): Promise<{ name: string; url: string; sha256: string }> {
   const name = serverPackageName(version);
-  const base = feedUrl.endsWith('/') ? feedUrl : `${feedUrl}/`;
-  const sumsRes = await f(`${base}SHA256SUMS.txt`);
+  const base = feedBase(feedUrl);
+  const sumsRes = await get(f, `${base}SHA256SUMS.txt`);
   if (!sumsRes.ok) throw new Error(`SHA256SUMS.txt indisponible (HTTP ${sumsRes.status})`);
   const line = (await sumsRes.text())
     .split(/\r?\n/)
@@ -39,17 +60,13 @@ async function lookupPackage(
 export function defaultRemotePackageSource(opts: {
   feedUrl?: string;
   localPackage?: string;
-  fetchImpl?: typeof fetch;
 }): RemotePackageSource {
-  return async (version) => {
-    if (opts.localPackage || !opts.feedUrl) return null;
-    const { url, sha256: hash } = await lookupPackage(
-      opts.feedUrl,
-      version,
-      opts.fetchImpl ?? fetch,
+  return (version) =>
+    Promise.resolve(
+      opts.localPackage || !opts.feedUrl
+        ? null
+        : { base: feedBase(opts.feedUrl), name: serverPackageName(version) },
     );
-    return { url, sha256: hash };
-  };
 }
 
 /**
@@ -76,7 +93,7 @@ export function defaultPackageSource(opts: {
     if (!opts.feedUrl)
       throw new Error('Paquet serveur indisponible : aucun flux de mises à jour configuré');
     const pkg = await lookupPackage(opts.feedUrl, version, opts.fetchImpl ?? fetch);
-    const res = await (opts.fetchImpl ?? fetch)(pkg.url);
+    const res = await get(opts.fetchImpl ?? fetch, pkg.url);
     if (!res.ok)
       throw new Error(`Téléchargement du paquet serveur impossible (HTTP ${res.status})`);
     const buf = Buffer.from(await res.arrayBuffer());

@@ -53,7 +53,11 @@ describe('protocole voice', () => {
         target: 'piper-voice',
         itemId: 'fr_FR-siwis-medium',
       }),
-    ).toMatchObject({ type: 'voice.download', target: 'piper-voice', itemId: 'fr_FR-siwis-medium' });
+    ).toMatchObject({
+      type: 'voice.download',
+      target: 'piper-voice',
+      itemId: 'fr_FR-siwis-medium',
+    });
   });
 
   it('rejette un texte TTS trop long ou vide', () => {

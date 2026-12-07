@@ -117,8 +117,11 @@ describe('normalizeOllamaUrl & parseOllamaTags & checkOllama', () => {
 
 describe('OllamaAdapter (streaming NDJSON, historique, médias, interruption, erreurs)', () => {
   it('streame un flux NDJSON découpé, gère le prompt système, les médias, setModel et la rédaction de secrets', async () => {
-    const bodies: Array<{ model: string; messages: Array<Record<string, unknown>>; stream: boolean }> =
-      [];
+    const bodies: Array<{
+      model: string;
+      messages: Array<Record<string, unknown>>;
+      stream: boolean;
+    }> = [];
     const fetchFn: OllamaFetch = async (_input, init) => {
       const parsed = JSON.parse(String(init?.body ?? '{}')) as {
         model: string;
@@ -128,7 +131,11 @@ describe('OllamaAdapter (streaming NDJSON, historique, médias, interruption, er
       bodies.push(parsed);
       if (bodies.length === 1) {
         // NDJSON volontairement coupé au milieu d'une ligne JSON
-        const line1 = JSON.stringify({ model: 'llama3.2', message: { content: 'Bon' }, done: false });
+        const line1 = JSON.stringify({
+          model: 'llama3.2',
+          message: { content: 'Bon' },
+          done: false,
+        });
         const line2 = JSON.stringify({
           model: 'llama3.2',
           message: { content: 'jour SECRET_VAL' },
@@ -140,7 +147,10 @@ describe('OllamaAdapter (streaming NDJSON, historique, médias, interruption, er
           prompt_eval_count: 120,
           eval_count: 15,
         });
-        return streamResponse([`${line1}\n${line2.slice(0, 14)}`, `${line2.slice(14)}\n${line3}\n`]);
+        return streamResponse([
+          `${line1}\n${line2.slice(0, 14)}`,
+          `${line2.slice(14)}\n${line3}\n`,
+        ]);
       }
       return streamResponse([
         `${JSON.stringify({ model: 'mistral', message: { content: 'Suite OK' }, done: false })}\n`,
@@ -241,7 +251,10 @@ describe('OllamaAdapter (streaming NDJSON, historique, médias, interruption, er
       'tour 2',
     );
     expect(bodies[1]?.model).toBe('mistral');
-    expect(bodies[1]?.messages.at(-2)).toEqual({ role: 'assistant', content: 'Bonjour SECRET_VAL' });
+    expect(bodies[1]?.messages.at(-2)).toEqual({
+      role: 'assistant',
+      content: 'Bonjour SECRET_VAL',
+    });
     expect(bodies[1]?.messages.at(-1)).toEqual({ role: 'user', content: 'Deuxième question' });
 
     await sess.close();
@@ -301,9 +314,9 @@ describe('OllamaAdapter (streaming NDJSON, historique, médias, interruption, er
       type: 'error',
       code: 'ollama_unavailable',
     });
-    expect(
-      (events404.find((e) => e.type === 'error') as { message: string }).message,
-    ).toContain('ollama pull unknown:1b');
+    expect((events404.find((e) => e.type === 'error') as { message: string }).message).toContain(
+      'ollama pull unknown:1b',
+    );
     await s1.close();
 
     const fetchDown: OllamaFetch = async () => {
@@ -324,9 +337,9 @@ describe('OllamaAdapter (streaming NDJSON, historique, médias, interruption, er
       type: 'error',
       code: 'ollama_unavailable',
     });
-    expect(
-      (eventsDown.find((e) => e.type === 'error') as { message: string }).message,
-    ).toContain('ollama serve');
+    expect((eventsDown.find((e) => e.type === 'error') as { message: string }).message).toContain(
+      'ollama serve',
+    );
     await s2.close();
   });
 

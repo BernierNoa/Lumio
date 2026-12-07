@@ -118,7 +118,9 @@ export function VoiceSettingsSection() {
             aria-label="Moteur de voix"
             data-testid="voice-engine-select"
             value={settings.voiceEngine}
-            onChange={(e) => void app.updateSettings({ voiceEngine: e.target.value as VoiceEngine })}
+            onChange={(e) =>
+              void app.updateSettings({ voiceEngine: e.target.value as VoiceEngine })
+            }
             className={selectCls}
           >
             <option value="piper">Piper (voix neurales locales)</option>
@@ -203,7 +205,9 @@ export function VoiceSettingsSection() {
         ) : (
           <div className="mt-4 space-y-2">
             {systemVoices.length === 0 ? (
-              <p className="text-xs text-fg-2">Aucune voix système détectée dans cet environnement.</p>
+              <p className="text-xs text-fg-2">
+                Aucune voix système détectée dans cet environnement.
+              </p>
             ) : (
               <div className="flex items-center gap-2">
                 <select
@@ -240,7 +244,10 @@ export function VoiceSettingsSection() {
             const active = settings.voiceSttModel === m.id;
             const dl = downloads[`whisper-model:${m.id}`];
             return (
-              <div key={m.id} className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0">
+              <div
+                key={m.id}
+                className="flex items-center justify-between gap-4 py-3 first:pt-0 last:pb-0"
+              >
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-medium">{m.name}</span>
@@ -330,7 +337,9 @@ export function VoiceSettingsSection() {
         <div className="flex items-center justify-between gap-6 border-b border-line py-4">
           <div>
             <div className="text-sm font-medium">Langue de transcription</div>
-            <div className="text-xs text-fg-2">Forcer le français améliore la précision et la vitesse.</div>
+            <div className="text-xs text-fg-2">
+              Forcer le français améliore la précision et la vitesse.
+            </div>
           </div>
           <select
             aria-label="Langue de transcription"

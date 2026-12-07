@@ -6,11 +6,7 @@ import {
   type BrowserViewHandle,
   type BrowserWebContents,
 } from '../src/main/browser';
-import {
-  CACHE_TTL_MS,
-  contextUsage,
-  isCacheExpiredAdvice,
-} from '../src/renderer/src/chat/context';
+import { CACHE_TTL_MS, contextUsage, isCacheExpiredAdvice } from '../src/renderer/src/chat/context';
 import {
   IMAGE_MAX_EDGE,
   estimateImageTokens,
@@ -93,7 +89,11 @@ describe('Vague 1 — économie de tokens (@lumio/desktop)', () => {
       setVisible: vi.fn(),
       clearData: vi.fn(async () => undefined),
     };
-    const ctrl = new BrowserController({ createView: () => view, onState: () => undefined, settleMs: 0 });
+    const ctrl = new BrowserController({
+      createView: () => view,
+      onState: () => undefined,
+      settleMs: 0,
+    });
     await ctrl.handle({
       type: 'lumio:browser',
       id: 1,

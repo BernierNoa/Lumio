@@ -1,9 +1,5 @@
 // @vitest-environment jsdom
-import {
-  DEFAULT_MODELS_BY_PROVIDER,
-  DEFAULT_SETTINGS,
-  type ProviderStatus,
-} from '@lumio/protocol';
+import { DEFAULT_MODELS_BY_PROVIDER, DEFAULT_SETTINGS, type ProviderStatus } from '@lumio/protocol';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   FALLBACK_CAPABILITIES,
@@ -13,7 +9,10 @@ import {
 } from '../src/renderer/src/app/providers-ui';
 import { setActiveMachine } from '../src/renderer/src/remote/machine';
 
-const makeStatus = (provider: ProviderStatus['provider'], models: ProviderStatus['models'] = []): ProviderStatus => ({
+const makeStatus = (
+  provider: ProviderStatus['provider'],
+  models: ProviderStatus['models'] = [],
+): ProviderStatus => ({
   provider,
   state: 'ok',
   loginCommand: provider === 'ollama' ? 'ollama serve' : `${provider} login`,

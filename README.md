@@ -1,7 +1,7 @@
 # Lumio
 
 [![CI](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml/badge.svg)](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.3.0-8B7CF6)
+![Version](https://img.shields.io/badge/version-0.3.1-8B7CF6)
 ![Electron](https://img.shields.io/badge/Electron-45-47848F)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6)
@@ -12,45 +12,54 @@ Chat en streaming, sessions de code avec permissions validées dans l'interface,
 
 ![Session de code : l'agent demande l'autorisation d'écrire un fichier](docs/screenshots/code-permission.png)
 
-| Chat | Diff | Registre MCP |
-|---|---|---|
-| ![Chat](docs/screenshots/chat-conversation.png) | ![Diff côte à côte](docs/screenshots/diff-split.png) | ![Registre MCP](docs/screenshots/mcp-list.png) |
-| **Navigateur intégré** | **Serveurs distants** | **Aperçus dans le Chat** |
-| ![Navigateur](docs/screenshots/browser.png) | ![Serveurs](docs/screenshots/servers.png) | ![Artefacts](docs/screenshots/chat-artifacts.png) |
+| Chat                                            | Diff                                                 | Registre MCP                                      |
+| ----------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------- |
+| ![Chat](docs/screenshots/chat-conversation.png) | ![Diff côte à côte](docs/screenshots/diff-split.png) | ![Registre MCP](docs/screenshots/mcp-list.png)    |
+| **Navigateur intégré**                          | **Serveurs distants**                                | **Aperçus dans le Chat**                          |
+| ![Navigateur](docs/screenshots/browser.png)     | ![Serveurs](docs/screenshots/servers.png)            | ![Artefacts](docs/screenshots/chat-artifacts.png) |
 
 ## Fonctionnalités
 
 **Chat**
+
 - Réponses en streaming, Markdown et coloration syntaxique, aperçu des pages HTML, SVG et documents Markdown générés (exécutés sans accès réseau).
 - **Projets du Chat** : instructions et documents (texte, code, PDF) partagés entre conversations ; images collées, PDF joints.
 - Recherche globale, palette de commandes (`Ctrl+K`), barre d'effort, jauge de contexte et compaction (manuelle ou automatique).
 
 **Code**
+
 - Sessions de code sur un dossier local, en onglets ou côte à côte, plusieurs en parallèle.
 - **Chaque action sensible passe par l'interface** : autoriser une fois, toujours pour la session, ou refuser ; modes Demander / Plan / Auto.
-- Panneau Diff (unifié ou côte à côte), terminal intégré (`node-pty` + xterm.js), commit depuis l'application ; aucune commande Git destructive.
+- Panneau Diff (unifié ou côte à côte), terminal intégré (`node-pty` + xterm.js), commit (et `--amend`) depuis l'application.
+- **Git complet** : historique des commits avec détail par fichier, branches (création, bascule, suppression), fetch / pull / push, remises (`stash`), reprise d'une fusion ou d'un rebase interrompu ; toute opération qui peut perdre des données est confirmée dans l'interface.
 
 **Fournisseurs**
+
 - Claude (Claude Agent SDK), ChatGPT (`codex exec --json`), Gemini (`agy`, stream-json), Ollama en local.
 - L'interface s'adapte aux capacités déclarées par chaque adaptateur : ce qu'un fournisseur ne sait pas faire est désactivé et expliqué, jamais simulé. Tableau complet : [docs/providers.md](docs/providers.md).
 - Page **Quotas** : fenêtres de 5 h et hebdomadaires, détail des tokens par CLI et par modèle.
 
 **Outils**
+
 - **Registre MCP central** : serveurs stdio / HTTP ajoutés une fois et injectés dans chaque session, secrets chiffrés par l'OS ; import depuis `~/.claude.json`, test de connexion et liste des outils.
 - **Navigateur intégré** (profil isolé) que l'agent peut piloter : navigation, lecture de page, clics, captures.
 - **Skills** : choix des skills présentés à l'agent pour réduire les tokens (−46 % mesurés au premier tour, voir [docs/skills-et-tokens.md](docs/skills-et-tokens.md)).
 
 **Agents**
+
 - Agents nommés avec leurs instructions, leur mission, leur contexte et leurs outils MCP ; lancement à la demande ou **planifié (cron)**, notification système en fin d'exécution, échanges entre agents (`ask_agent`).
 
 **Au-delà du PC**
+
 - **Serveurs distants** : Lumio installe son cœur sur un VPS par SSH (empreinte de clé d'hôte vérifiée) et affiche ses projets, sessions, terminal et fichiers ; les sessions continuent quand le PC est éteint. Voir [docs/remote.md](docs/remote.md).
 - **Interface web** : le cœur d'un serveur peut servir l'interface à un navigateur (PC sans l'app, tablette, téléphone) derrière un reverse proxy HTTPS. Voir [docs/web.md](docs/web.md).
 
 **Voix (v0.3.0)**
+
 - Synthèse Piper TTS (7 voix neurales FR/EN) et reconnaissance whisper.cpp, **100 % locales et gratuites** : dictée, lecture des réponses, Chat vocal avec détection de la voix et interruption. Voir [docs/voice.md](docs/voice.md).
 
 **Application**
+
 - Mise à jour automatique, thèmes, raccourcis clavier (`Ctrl+/`), notifications système.
 
 ## Architecture
@@ -72,29 +81,29 @@ Principes qui structurent tout le projet :
 3. **Un format d'événements commun**, défini en schémas Zod dans `@lumio/protocol`, pour tous les fournisseurs : l'interface ne connaît jamais le format natif d'un CLI.
 4. **Binaires et SDK officiels uniquement** : Lumio ne lit, ne copie ni ne réutilise aucun jeton OAuth ; les clés API présentes dans l'environnement sont retirées.
 
-| Paquet | Rôle |
-|---|---|
-| `apps/desktop` | Electron + electron-vite + React 19 + Tailwind CSS 4 |
-| `packages/core` | cœur Node : adaptateurs, sessions, stockage, MCP, git, terminal, serveur distant, voix |
-| `packages/protocol` | schémas Zod des messages WebSocket et des événements d'agent |
-| `packages/ui` | composants d'interface partagés |
-| `tools/arch-check` | vérification des frontières entre paquets |
-| `spikes/` | prototypes de validation (auth, streaming, permissions, reprise, MCP, CLI…) avant chaque phase |
+| Paquet              | Rôle                                                                                           |
+| ------------------- | ---------------------------------------------------------------------------------------------- |
+| `apps/desktop`      | Electron + electron-vite + React 19 + Tailwind CSS 4                                           |
+| `packages/core`     | cœur Node : adaptateurs, sessions, stockage, MCP, git, terminal, serveur distant, voix         |
+| `packages/protocol` | schémas Zod des messages WebSocket et des événements d'agent                                   |
+| `packages/ui`       | composants d'interface partagés                                                                |
+| `tools/arch-check`  | vérification des frontières entre paquets                                                      |
+| `spikes/`           | prototypes de validation (auth, streaming, permissions, reprise, MCP, CLI…) avant chaque phase |
 
 Modèle de sécurité détaillé : [docs/security.md](docs/security.md). Plan de conception : [PLAN.md](PLAN.md).
 
 ## Stack
 
-| Rôle | Technologie |
-|---|---|
-| Monorepo | pnpm workspaces, TypeScript strict |
-| Application | Electron 45, electron-vite, electron-builder (NSIS), electron-updater |
-| Interface | React 19, Tailwind CSS 4, xterm.js, Shiki |
-| Agents | `@anthropic-ai/claude-agent-sdk`, Codex CLI, Antigravity CLI, Ollama |
-| Données | SQLite (`better-sqlite3` + Drizzle ORM, migrations versionnées) |
-| Système | `node-pty`, `simple-git`, `ssh2`, `safeStorage` |
-| MCP | `@modelcontextprotocol/sdk` |
-| Qualité | Vitest (60+ fichiers de tests), Playwright sur Electron, ESLint, Prettier |
+| Rôle        | Technologie                                                               |
+| ----------- | ------------------------------------------------------------------------- |
+| Monorepo    | pnpm workspaces, TypeScript strict                                        |
+| Application | Electron 45, electron-vite, electron-builder (NSIS), electron-updater     |
+| Interface   | React 19, Tailwind CSS 4, xterm.js, Shiki                                 |
+| Agents      | `@anthropic-ai/claude-agent-sdk`, Codex CLI, Antigravity CLI, Ollama      |
+| Données     | SQLite (`better-sqlite3` + Drizzle ORM, migrations versionnées)           |
+| Système     | `node-pty`, `simple-git`, `ssh2`, `safeStorage`                           |
+| MCP         | `@modelcontextprotocol/sdk`                                               |
+| Qualité     | Vitest (60+ fichiers de tests), Playwright sur Electron, ESLint, Prettier |
 
 La CI (GitHub Actions, Windows) enchaîne lint, typecheck, tests, build, chargement de `node-pty` dans Electron, tests e2e Playwright avec un moteur factice, puis un test de démarrage de l'application empaquetée. Un tag `vX.Y.Z` produit l'installateur Windows et le paquet serveur Linux.
 

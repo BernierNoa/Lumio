@@ -129,7 +129,14 @@ export class TerminalManager {
     const { file, args } = this.shell();
     let pty: PtyProcess;
     try {
-      pty = this.factory({ file, args, cwd, cols, rows, env: terminalEnv(undefined, bundledClaudeDir()) });
+      pty = this.factory({
+        file,
+        args,
+        cwd,
+        cols,
+        rows,
+        env: terminalEnv(undefined, bundledClaudeDir()),
+      });
     } catch (e) {
       if (e instanceof ProtocolError) throw e;
       throw new ProtocolError(

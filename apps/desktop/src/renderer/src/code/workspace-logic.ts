@@ -113,9 +113,7 @@ export function openInWorkspace(
       ...ws,
       activePaneId: targetId,
       panes: ws.panes.map((p) =>
-        p.id === targetId
-          ? { ...p, tabs: [...p.tabs, sessionId], activeSessionId: sessionId }
-          : p,
+        p.id === targetId ? { ...p, tabs: [...p.tabs, sessionId], activeSessionId: sessionId } : p,
       ),
     };
   }
@@ -204,9 +202,7 @@ export function openInWorkspace(
     ...ws,
     activePaneId: neighbor.id,
     panes: ws.panes.map((p) =>
-      p.id === neighbor.id
-        ? { ...p, tabs: [...p.tabs, sessionId], activeSessionId: sessionId }
-        : p,
+      p.id === neighbor.id ? { ...p, tabs: [...p.tabs, sessionId], activeSessionId: sessionId } : p,
     ),
   };
 }
@@ -318,8 +314,7 @@ export function cycleTabInWorkspace(ws: CodeWorkspace, delta: 1 | -1): CodeWorks
   const pane = activeCodePane(ws);
   if (pane.tabs.length <= 1) return ws;
   const curIdx = pane.activeSessionId ? pane.tabs.indexOf(pane.activeSessionId) : -1;
-  const nextIdx =
-    curIdx === -1 ? 0 : (curIdx + delta + pane.tabs.length) % pane.tabs.length;
+  const nextIdx = curIdx === -1 ? 0 : (curIdx + delta + pane.tabs.length) % pane.tabs.length;
   const nextId = pane.tabs[nextIdx] ?? null;
   if (nextId === pane.activeSessionId) return ws;
   return {
@@ -367,9 +362,7 @@ export function moveTabInWorkspace(
   const toPane = ws.panes[toIdx]!;
   const toTabsBase = toPane.tabs.filter((id) => id !== sessionId);
   const insertAt =
-    toIndex === undefined
-      ? toTabsBase.length
-      : Math.max(0, Math.min(toIndex, toTabsBase.length));
+    toIndex === undefined ? toTabsBase.length : Math.max(0, Math.min(toIndex, toTabsBase.length));
   const toTabs = [...toTabsBase];
   toTabs.splice(insertAt, 0, sessionId);
 
@@ -385,8 +378,7 @@ export function moveTabInWorkspace(
   return {
     panes: nextPanes,
     activePaneId: toPaneId,
-    ratios:
-      nextPanes.length === ws.panes.length ? ws.ratios : equalRatios(nextPanes.length),
+    ratios: nextPanes.length === ws.panes.length ? ws.ratios : equalRatios(nextPanes.length),
   };
 }
 
@@ -405,9 +397,7 @@ export function replaceSessionInWorkspace(
 
   const nextPanes = ws.panes.map((p) => {
     if (p.id === oldPane.id) {
-      const tabs = p.tabs
-        .filter((id) => id !== newId)
-        .map((id) => (id === oldId ? newId : id));
+      const tabs = p.tabs.filter((id) => id !== newId).map((id) => (id === oldId ? newId : id));
       return {
         ...p,
         tabs,
@@ -417,8 +407,7 @@ export function replaceSessionInWorkspace(
     // Si `newId` venait d'être ouvert ailleurs, on évite le doublon.
     if (p.tabs.includes(newId)) {
       const tabs = p.tabs.filter((id) => id !== newId);
-      const activeSessionId =
-        p.activeSessionId === newId ? (tabs[0] ?? null) : p.activeSessionId;
+      const activeSessionId = p.activeSessionId === newId ? (tabs[0] ?? null) : p.activeSessionId;
       return { ...p, tabs, activeSessionId };
     }
     return p;
@@ -453,7 +442,8 @@ export function pruneWorkspace(
 
   // Ferme les volets devenus vides tant qu'il reste au moins un volet (garde un volet vide s'il était seul).
   const nonEmpty = cleaned.filter((p) => p.tabs.length > 0);
-  const nextPanes = nonEmpty.length > 0 ? nonEmpty : [cleaned[0] ?? { id: 'p1', tabs: [], activeSessionId: null }];
+  const nextPanes =
+    nonEmpty.length > 0 ? nonEmpty : [cleaned[0] ?? { id: 'p1', tabs: [], activeSessionId: null }];
   if (nextPanes.length !== ws.panes.length) changed = true;
 
   const nextActivePaneId = nextPanes.some((p) => p.id === ws.activePaneId)

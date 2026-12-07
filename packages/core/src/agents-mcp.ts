@@ -126,7 +126,9 @@ export async function createAgentsMcpServer(
             .describe('Nom exact (insensible à la casse) ou identifiant de l’agent à modifier'),
           name: AgentName.optional().describe('Nouveau nom de l’agent (unique)'),
           role: z.string().max(300).optional().describe('Rôle en une phrase'),
-          instructions: AgentText.optional().describe('Instructions complètes (ton, règles, limites)'),
+          instructions: AgentText.optional().describe(
+            'Instructions complètes (ton, règles, limites)',
+          ),
           mission: AgentText.optional().describe('Mission complète accomplie à chaque exécution'),
           context: AgentContext.optional().describe(
             'Contexte complet (connaissances, notes, références)',
@@ -167,8 +169,7 @@ export async function createAgentsMcpServer(
           if (k !== 'agent' && v !== undefined) raw[k] = v;
         }
         const changed = Object.keys(raw);
-        if (changed.length === 0)
-          return text('Aucun champ à modifier n’a été fourni.', true);
+        if (changed.length === 0) return text('Aucun champ à modifier n’a été fourni.', true);
         try {
           const patch = AgentPatch.parse(raw);
           const updated = await agents.update(found.id, patch);

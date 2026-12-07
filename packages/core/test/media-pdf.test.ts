@@ -36,9 +36,7 @@ function buildSamplePdf(pages: readonly string[]): Buffer {
   objects.push(
     `2 0 obj\n<< /Type /Pages /Kids [${pageIds.map((id) => `${id} 0 R`).join(' ')}] /Count ${pages.length} >>\nendobj\n`,
   );
-  objects.push(
-    '3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
-  );
+  objects.push('3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n');
 
   for (let i = 0; i < pages.length; i++) {
     const pageId = baseObj + i * 2;

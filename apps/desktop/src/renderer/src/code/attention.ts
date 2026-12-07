@@ -19,9 +19,7 @@ export function newlyWaiting(
   for (const s of Object.values(next)) {
     if (s.kind !== 'code' || s.status !== 'waiting') continue;
     if (prev[s.id]?.status === 'waiting') continue;
-    const visible = ctx.visibleCodeIds
-      ? ctx.visibleCodeIds.has(s.id)
-      : ctx.selectedCodeId === s.id;
+    const visible = ctx.visibleCodeIds ? ctx.visibleCodeIds.has(s.id) : ctx.selectedCodeId === s.id;
     const watching = ctx.onCodeTab && ctx.windowFocused && visible;
     if (!watching) out.push(s);
   }

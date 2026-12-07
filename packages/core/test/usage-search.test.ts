@@ -208,8 +208,16 @@ describe('UsageService', () => {
             type: 'token_count',
             rate_limits: {
               plan_type: 'plus',
-              primary: { used_percent: 25, window_minutes: 300, resets_at: Math.floor((NOW + HOUR) / 1000) },
-              secondary: { used_percent: 60, window_minutes: 10080, resets_at: Math.floor((NOW + 2 * DAY) / 1000) },
+              primary: {
+                used_percent: 25,
+                window_minutes: 300,
+                resets_at: Math.floor((NOW + HOUR) / 1000),
+              },
+              secondary: {
+                used_percent: 60,
+                window_minutes: 10080,
+                resets_at: Math.floor((NOW + 2 * DAY) / 1000),
+              },
             },
           },
         }),
@@ -313,7 +321,10 @@ describe('parseurs de quotas Codex & Antigravity (quotas.ts)', () => {
       JSON.stringify({
         type: 'event_msg',
         timestamp: NOW - 5000,
-        payload: { type: 'token_count', rate_limits: { primary: { used_percent: 10, window_minutes: 300 } } },
+        payload: {
+          type: 'token_count',
+          rate_limits: { primary: { used_percent: 10, window_minutes: 300 } },
+        },
       }),
       'utf8',
     );
@@ -327,7 +338,11 @@ describe('parseurs de quotas Codex & Antigravity (quotas.ts)', () => {
           payload: {
             type: 'token_count',
             rate_limits: {
-              primary: { used_percent: 45, window_minutes: 300, resets_at: Math.floor((NOW + HOUR) / 1000) },
+              primary: {
+                used_percent: 45,
+                window_minutes: 300,
+                resets_at: Math.floor((NOW + HOUR) / 1000),
+              },
               secondary: { used_percent: 12, window_minutes: 10080 },
             },
           },
@@ -361,7 +376,8 @@ describe('parseurs de quotas Codex & Antigravity (quotas.ts)', () => {
 
     const fromText = parseAgyQuotaOutput(
       JSON.stringify({
-        response: '5-hour window: 40% used (resets in 3h 15m)\nWeekly pool: 75% remaining (resets in 4d)',
+        response:
+          '5-hour window: 40% used (resets in 3h 15m)\nWeekly pool: 75% remaining (resets in 4d)',
       }),
       NOW,
     );
@@ -383,7 +399,10 @@ describe('parseurs de quotas Codex & Antigravity (quotas.ts)', () => {
       now: NOW,
       runner: async () => ({
         code: 0,
-        stdout: JSON.stringify({ five_hour: { used_percent: 55 }, seven_day: { used_percent: 20 } }),
+        stdout: JSON.stringify({
+          five_hour: { used_percent: 55 },
+          seven_day: { used_percent: 20 },
+        }),
       }),
     });
     expect(probed).toHaveLength(2);

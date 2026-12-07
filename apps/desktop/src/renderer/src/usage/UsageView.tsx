@@ -158,9 +158,7 @@ function CliQuotaCard({
         </div>
         <span
           className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-medium ${
-            connected
-              ? 'border-ok/35 bg-ok/10 text-ok'
-              : 'border-line bg-panel-2 text-fg-2'
+            connected ? 'border-ok/35 bg-ok/10 text-ok' : 'border-line bg-panel-2 text-fg-2'
           }`}
         >
           {connected ? 'Connecté' : status ? 'Hors ligne' : 'Détecté'}
@@ -255,9 +253,9 @@ function ProviderBreakdown({
   onSelectProvider: (p: Provider | null) => void;
 }) {
   const byMap = new Map(rows.map((r) => [r.provider, r]));
-  const items = providers.map((p) => byMap.get(p) ?? { ...EMPTY_TOTALS, provider: p }).sort(
-    (a, b) => allTokens(b) - allTokens(a) || b.turns - a.turns,
-  );
+  const items = providers
+    .map((p) => byMap.get(p) ?? { ...EMPTY_TOTALS, provider: p })
+    .sort((a, b) => allTokens(b) - allTokens(a) || b.turns - a.turns);
   const max = Math.max(1, ...items.map(allTokens));
   const hasAny = rows.length > 0;
 
@@ -297,7 +295,10 @@ function ProviderBreakdown({
                 >
                   <div className="flex items-center justify-between gap-3 text-sm">
                     <span className="flex min-w-0 items-center gap-2 font-medium text-fg">
-                      <span aria-hidden className={`size-2 shrink-0 rounded-full ${info.dotClass}`} />
+                      <span
+                        aria-hidden
+                        className={`size-2 shrink-0 rounded-full ${info.dotClass}`}
+                      />
                       <span className="truncate">{PROVIDER_LABEL[r.provider]}</span>
                     </span>
                     <span className="shrink-0 font-mono text-xs text-fg">
@@ -466,7 +467,9 @@ export function UsageView() {
   const hasOllama =
     availableProviders(providers).includes('ollama') ||
     (summary?.byProvider.some((r) => r.provider === 'ollama') ?? false);
-  const breakdownProviders: Provider[] = hasOllama ? [...ALL_PROVIDERS, 'ollama'] : [...ALL_PROVIDERS];
+  const breakdownProviders: Provider[] = hasOllama
+    ? [...ALL_PROVIDERS, 'ollama']
+    : [...ALL_PROVIDERS];
   const rollingMap = new Map((summary?.rollingByProvider ?? []).map((r) => [r.provider, r]));
   const statusMap = new Map(providers.map((p) => [p.provider, p]));
   const cacheRate = t ? cacheHitRate(t) : null;
@@ -619,7 +622,10 @@ export function UsageView() {
                   provider === p ? 'bg-panel-3 text-fg' : 'text-fg-2 hover:text-fg'
                 }`}
               >
-                <span aria-hidden className={`size-1.5 rounded-full ${PROVIDER_INFO[p].dotClass}`} />
+                <span
+                  aria-hidden
+                  className={`size-1.5 rounded-full ${PROVIDER_INFO[p].dotClass}`}
+                />
                 {PROVIDER_INFO[p].short}
               </button>
             ))}

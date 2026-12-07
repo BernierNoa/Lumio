@@ -14,12 +14,14 @@ const fold = (s: string): string => s.normalize('NFD').replace(/[̀-ͯ]/g, '').t
 
 /** Mots de la requête (lettres ou chiffres requis) ; les guillemets et opérateurs FTS5 sont neutralisés. */
 export function searchTerms(query: string): string[] {
-  return query
-    // eslint-disable-next-line no-control-regex -- caractères de contrôle retirés de la requête
-    .replace(/[\u0000-\u001f"]/g, ' ')
-    .split(/\s+/)
-    .filter((w) => /[\p{L}\p{N}]/u.test(w))
-    .slice(0, 12);
+  return (
+    query
+      // eslint-disable-next-line no-control-regex -- caractères de contrôle retirés de la requête
+      .replace(/[\u0000-\u001f"]/g, ' ')
+      .split(/\s+/)
+      .filter((w) => /[\p{L}\p{N}]/u.test(w))
+      .slice(0, 12)
+  );
 }
 
 /** Requête FTS5 : chaque mot est une expression entre guillemets, en préfixe, tous requis (ET). */

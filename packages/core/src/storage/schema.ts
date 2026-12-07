@@ -55,7 +55,9 @@ export const sessions = sqliteTable('sessions', {
     onDelete: 'set null',
   }),
   title: text('title').notNull(),
-  provider: text('provider', { enum: ['claude', 'codex', 'agy', 'ollama'] }).notNull().default('claude'),
+  provider: text('provider', { enum: ['claude', 'codex', 'agy', 'ollama'] })
+    .notNull()
+    .default('claude'),
   engine: text('engine', { enum: ['claude', 'codex', 'agy', 'ollama', 'fake'] }).notNull(),
   model: text('model'),
   effort: text('effort', { enum: ['low', 'medium', 'high', 'xhigh', 'max'] }),
@@ -63,7 +65,9 @@ export const sessions = sqliteTable('sessions', {
   browserEnabled: integer('browser_enabled', { mode: 'boolean' }),
   /** Résumé de contexte (compaction synthétique / continuation fraîche), interne au cœur. */
   compactedSummary: text('compacted_summary'),
-  permissionMode: text('permission_mode', { enum: ['default', 'acceptEdits', 'plan', 'auto'] }).notNull(),
+  permissionMode: text('permission_mode', {
+    enum: ['default', 'acceptEdits', 'plan', 'auto'],
+  }).notNull(),
   cwd: text('cwd').notNull(),
   branch: text('branch'),
   engineSessionId: text('engine_session_id'),
@@ -84,7 +88,9 @@ export const agents = sqliteTable(
     instructions: text('instructions').notNull().default(''),
     mission: text('mission').notNull().default(''),
     context: text('context').notNull().default(''),
-    provider: text('provider', { enum: ['claude', 'codex', 'agy', 'ollama'] }).notNull().default('claude'),
+    provider: text('provider', { enum: ['claude', 'codex', 'agy', 'ollama'] })
+      .notNull()
+      .default('claude'),
     model: text('model'),
     effort: text('effort', { enum: ['low', 'medium', 'high', 'xhigh', 'max'] }),
     mcp: integer('mcp', { mode: 'boolean' }).notNull().default(true),

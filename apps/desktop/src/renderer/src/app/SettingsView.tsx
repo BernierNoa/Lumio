@@ -348,13 +348,11 @@ export function SettingsView() {
                       }
                       className={selectCls}
                     >
-                      {modelsForProvider(effectiveChatProvider, providers, settings).map(
-                        (m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.label}
-                          </option>
-                        ),
-                      )}
+                      {modelsForProvider(effectiveChatProvider, providers, settings).map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </Row>
@@ -393,13 +391,11 @@ export function SettingsView() {
                       }
                       className={selectCls}
                     >
-                      {modelsForProvider(effectiveCodeProvider, providers, settings).map(
-                        (m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.label}
-                          </option>
-                        ),
-                      )}
+                      {modelsForProvider(effectiveCodeProvider, providers, settings).map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.label}
+                        </option>
+                      ))}
                     </select>
                   </div>
                 </Row>

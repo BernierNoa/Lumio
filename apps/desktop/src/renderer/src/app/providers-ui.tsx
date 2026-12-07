@@ -125,8 +125,7 @@ export function capabilitiesOf(
 export function availableProviders(providers?: readonly ProviderStatus[]): Provider[] {
   const isRemote = Boolean(activeMachine());
   const coreOmittedOllama =
-    Boolean(providers && providers.length > 0) &&
-    !providers!.some((p) => p.provider === 'ollama');
+    Boolean(providers && providers.length > 0) && !providers!.some((p) => p.provider === 'ollama');
   if (isRemote || coreOmittedOllama) {
     return PROVIDERS.filter((p) => p !== 'ollama');
   }
@@ -155,7 +154,9 @@ export function enabledProviderList(
   settings: AppSettings,
   providers?: readonly ProviderStatus[],
 ): Provider[] {
-  const list = availableProviders(providers).filter((p) => settings.enabledProviders?.[p] !== false);
+  const list = availableProviders(providers).filter(
+    (p) => settings.enabledProviders?.[p] !== false,
+  );
   return list.length > 0 ? list : ['claude'];
 }
 

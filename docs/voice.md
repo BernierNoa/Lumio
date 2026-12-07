@@ -17,19 +17,22 @@ Introduit dans **Lumio v0.3.0**, le mode Voix permet de choisir parmi plusieurs 
 ## 2. Utilisation
 
 ### Choisir et tester une voix
+
 1. Ouvre **Réglages → Voix**.
-2. Installe **Piper** (un clic) puis télécharge une ou plusieurs voix (ex. *Siwis*, *Tom*).
+2. Installe **Piper** (un clic) puis télécharge une ou plusieurs voix (ex. _Siwis_, _Tom_).
 3. Clique sur le bouton haut-parleur pour écouter un aperçu, règle la **vitesse** (`0.6×` à `1.6×`) et clique sur **Choisir**.
 
 ### Dictée et lecture dans le Chat texte
+
 - **Dicter** : clique sur le bouton **Micro** dans la barre de saisie du Chat pour parler ; clique à nouveau pour transcrire le texte dans le champ.
 - **Écouter un message** : clique sur l’icône **Haut-parleur** à côté de « Lumio » sur n’importe quelle réponse.
-- **Lecture automatique** : active *Lire automatiquement les réponses du Chat* dans **Réglages → Voix**.
+- **Lecture automatique** : active _Lire automatiquement les réponses du Chat_ dans **Réglages → Voix**.
 
 ### Chat vocal direct
+
 1. Clique sur le bouton **Ondes audio** dans la barre de saisie du Chat.
 2. Parle directement :
-   - **Mains-libres (VAD)** : Lumio détecte automatiquement quand tu commences et finis de parler. Parler pendant que Lumio répond l’interrompt instantanément (*barge-in*).
+   - **Mains-libres (VAD)** : Lumio détecte automatiquement quand tu commences et finis de parler. Parler pendant que Lumio répond l’interrompt instantanément (_barge-in_).
    - **Appuyer pour parler (PTT)** : maintiens **Espace** ou le bouton micro, puis relâche pour envoyer.
 3. Change de voix à la volée dans la barre supérieure, coupe le micro ou appuie sur **Échap** pour revenir au Chat texte (toute la conversation est conservée).
 

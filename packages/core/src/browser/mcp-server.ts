@@ -183,9 +183,8 @@ export function createBrowserMcpHandler(opts: {
       return true;
     }
     void (async () => {
-      const { StreamableHTTPServerTransport } = await import(
-        '@modelcontextprotocol/sdk/server/streamableHttp.js'
-      );
+      const { StreamableHTTPServerTransport } =
+        await import('@modelcontextprotocol/sdk/server/streamableHttp.js');
       const server = await createBrowserMcpServer(opts.backend);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
       res.on('close', () => {

@@ -237,7 +237,8 @@ export class ChatController {
     patch: { toolsEnabled?: boolean | null; browserEnabled?: boolean | null },
   ): Promise<void> {
     if (!sessionId) {
-      if (patch.toolsEnabled !== undefined) this.store.actions.setDraftChatTools(patch.toolsEnabled);
+      if (patch.toolsEnabled !== undefined)
+        this.store.actions.setDraftChatTools(patch.toolsEnabled);
       if (patch.browserEnabled !== undefined)
         this.store.actions.setDraftChatBrowser(patch.browserEnabled);
       return;

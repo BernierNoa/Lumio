@@ -64,9 +64,17 @@ export function fallbackExtractiveSummary(
   for (const e of events) {
     if (e.type === 'message.user' && e.text.trim()) users.push(e.text.trim());
     else if (e.type === 'message.completed' && e.text.trim()) assistants.push(e.text.trim());
-    else if (e.type === 'tool.call' && /^(Write|Edit|MultiEdit|write_file|edit_file)$/i.test(e.name)) {
+    else if (
+      e.type === 'tool.call' &&
+      /^(Write|Edit|MultiEdit|write_file|edit_file)$/i.test(e.name)
+    ) {
       const inp = e.input as Record<string, unknown> | undefined;
-      const fp = typeof inp?.['file_path'] === 'string' ? inp['file_path'] : typeof inp?.['path'] === 'string' ? inp['path'] : '';
+      const fp =
+        typeof inp?.['file_path'] === 'string'
+          ? inp['file_path']
+          : typeof inp?.['path'] === 'string'
+            ? inp['path']
+            : '';
       if (fp) touchedFiles.add(fp);
     }
   }

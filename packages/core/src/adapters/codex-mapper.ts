@@ -133,7 +133,9 @@ export class CodexEventMapper {
       if (itemType === 'command_execution') {
         const exitCode = typeof item['exit_code'] === 'number' ? item['exit_code'] : 0;
         const failed = str(item['status']) === 'failed' || exitCode !== 0;
-        const output = this.clean(str(item['aggregated_output']) || (failed ? `exit ${exitCode}` : 'ok'));
+        const output = this.clean(
+          str(item['aggregated_output']) || (failed ? `exit ${exitCode}` : 'ok'),
+        );
         return [{ type: 'tool.result', id, output, isError: failed }];
       }
 
@@ -147,7 +149,14 @@ export class CodexEventMapper {
           })
           .filter(Boolean)
           .join('\n');
-        return [{ type: 'tool.result', id, output: this.clean(summary || str(item['status'])), isError: failed }];
+        return [
+          {
+            type: 'tool.result',
+            id,
+            output: this.clean(summary || str(item['status'])),
+            isError: failed,
+          },
+        ];
       }
 
       if (itemType === 'mcp_tool_call') {
@@ -206,7 +215,11 @@ export class CodexEventMapper {
       this.interrupted = false;
       const out: AgentEventDraft[] = [];
       if (reason === 'error') out.push({ type: 'error', code: 'codex_error', message });
-      out.push({ type: 'turn.completed', reason, durationMs: Math.max(0, Date.now() - this.startedAt) });
+      out.push({
+        type: 'turn.completed',
+        reason,
+        durationMs: Math.max(0, Date.now() - this.startedAt),
+      });
       return out;
     }
 

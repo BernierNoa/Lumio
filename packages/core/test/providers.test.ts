@@ -122,8 +122,18 @@ describe('mappers multi-fournisseurs (fixtures)', () => {
         type: 'rate.limit',
         status: 'allowed',
         windows: [
-          { window: 'five_hour', utilization: 0.33, resetsAt: 1_800_000_000_000, status: 'allowed' },
-          { window: 'seven_day', utilization: 0.12, resetsAt: 1_800_500_000_000, status: 'allowed' },
+          {
+            window: 'five_hour',
+            utilization: 0.33,
+            resetsAt: 1_800_000_000_000,
+            status: 'allowed',
+          },
+          {
+            window: 'seven_day',
+            utilization: 0.12,
+            resetsAt: 1_800_500_000_000,
+            status: 'allowed',
+          },
         ],
       },
     ]);

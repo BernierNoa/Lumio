@@ -255,7 +255,9 @@ export class SessionManager {
       session.kind === 'chat' && !agentContext && mcp?.servers[AGENTS_MCP_NAME]
         ? CHAT_AGENTS_HINT
         : undefined;
-    const resumeSummary = !session.engineSessionId ? this.repo.getCompactedSummary(sessionId) : null;
+    const resumeSummary = !session.engineSessionId
+      ? this.repo.getCompactedSummary(sessionId)
+      : null;
     const contextParts = [
       baseContext,
       chatAgentsHint,
@@ -366,11 +368,7 @@ export class SessionManager {
     this.start(sessionId);
     const live = this.live.get(sessionId);
     if (!live) throw new ProtocolError('session_not_running', 'Session non démarrée');
-    const titleSource =
-      text.trim() ||
-      storedMedia
-        .map((m) => m.ref.name)
-        .join(', ');
+    const titleSource = text.trim() || storedMedia.map((m) => m.ref.name).join(', ');
     if (
       session.kind === 'chat' &&
       session.title === DEFAULT_CHAT_TITLE &&
@@ -425,7 +423,8 @@ export class SessionManager {
       throw new ProtocolError('session_busy', 'Un tour est déjà en cours');
 
     const nativeCapable =
-      Boolean(CAPABILITIES_BY_PROVIDER[session.provider]?.compact) && Boolean(session.engineSessionId);
+      Boolean(CAPABILITIES_BY_PROVIDER[session.provider]?.compact) &&
+      Boolean(session.engineSessionId);
     if (nativeCapable) {
       this.start(sessionId);
       const live = this.requireLive(sessionId);
@@ -556,7 +555,10 @@ export class SessionManager {
   /** Surcharge par session des outils MCP et/ou du navigateur intégré (`null` = hérite du réglage global). */
   async setTools(
     sessionId: string,
-    patch: { toolsEnabled?: boolean | null | undefined; browserEnabled?: boolean | null | undefined },
+    patch: {
+      toolsEnabled?: boolean | null | undefined;
+      browserEnabled?: boolean | null | undefined;
+    },
   ): Promise<SessionInfo> {
     this.require(sessionId);
     const changes: Partial<Omit<SessionInfo, 'id'>> = {};

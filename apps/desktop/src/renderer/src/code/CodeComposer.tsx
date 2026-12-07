@@ -264,12 +264,7 @@ export function CodeComposer(p: CodeComposerProps) {
                 Stop
               </Button>
             ) : (
-              <Button
-                variant="send"
-                onClick={submit}
-                disabled={!canSend}
-                aria-label="Envoyer"
-              >
+              <Button variant="send" onClick={submit} disabled={!canSend} aria-label="Envoyer">
                 <IconSend />
               </Button>
             )}

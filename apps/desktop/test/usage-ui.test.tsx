@@ -336,7 +336,14 @@ describe('UsageController et UsageView (multi-CLI 5 h / hebdo + modèles)', () =
     const store = createChatStore();
     store.setState({ now: NOW, providers: fakeProviders, providersLoaded: true });
     const usage = new UsageController({ request } as never);
-    usage.store.setState({ summary: sampleSummary, days: 7, provider: null, loading: false, probing: false, error: null });
+    usage.store.setState({
+      summary: sampleSummary,
+      days: 7,
+      provider: null,
+      loading: false,
+      probing: false,
+      error: null,
+    });
     runtimeMock = {
       store,
       usage,

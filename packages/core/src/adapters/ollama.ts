@@ -39,7 +39,11 @@ interface OllamaStreamChunk {
 
 /** Normalise une adresse Ollama (`127.0.0.1:11434` ou `http://.../` → `http://127.0.0.1:11434`). */
 export function normalizeOllamaUrl(raw?: string | null): string {
-  const candidate = (raw?.trim() || process.env['OLLAMA_HOST']?.trim() || DEFAULT_OLLAMA_URL).trim();
+  const candidate = (
+    raw?.trim() ||
+    process.env['OLLAMA_HOST']?.trim() ||
+    DEFAULT_OLLAMA_URL
+  ).trim();
   const withProto = /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(candidate)
     ? candidate
     : `http://${candidate}`;
@@ -85,8 +89,7 @@ class OllamaSession implements AdapterSession {
     private readonly sink: AdapterSink,
   ) {
     this.secrets = start.secretValues ?? [];
-    this.model =
-      start.model?.trim() || DEFAULT_MODELS_BY_PROVIDER.ollama[0]?.id || 'llama3.2';
+    this.model = start.model?.trim() || DEFAULT_MODELS_BY_PROVIDER.ollama[0]?.id || 'llama3.2';
     sink.setEngineSessionId(start.resume ?? `ollama-${randomUUID()}`);
 
     if (start.systemPromptAppend?.trim()) {
@@ -116,8 +119,7 @@ class OllamaSession implements AdapterSession {
   }
 
   private baseUrl(): string {
-    const raw =
-      typeof this.opts.baseUrl === 'function' ? this.opts.baseUrl() : this.opts.baseUrl;
+    const raw = typeof this.opts.baseUrl === 'function' ? this.opts.baseUrl() : this.opts.baseUrl;
     return normalizeOllamaUrl(raw);
   }
 

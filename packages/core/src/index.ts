@@ -11,7 +11,13 @@ export {
   type AdapterStartOptions,
   type AgentAdapter,
 } from './adapter';
-export { MediaStore, createMediaHandler, decodeBase64Strict, verifyMediaSignature, type StoredMedia } from './media';
+export {
+  MediaStore,
+  createMediaHandler,
+  decodeBase64Strict,
+  verifyMediaSignature,
+  type StoredMedia,
+} from './media';
 export { extractPdf, isPdfBuffer, type ExtractedPdf } from './pdf';
 export { ClaudeAdapter, type ClaudeAdapterOptions } from './adapters/claude';
 export { SdkEventMapper } from './adapters/claude-mapper';

@@ -119,9 +119,7 @@ export function Sidebar({ route }: { route: Route }) {
       onKeyDown={onNavKey}
       className={`flex shrink-0 flex-col items-center gap-1.5 border-r border-line bg-panel-2 px-2 py-3 transition-[width] duration-150 ${expanded ? 'w-[196px]' : 'w-[60px]'}`}
     >
-      {ACTIVE.filter((it) => it.id !== 'settings' && !(isWeb() && WEB_HIDDEN.has(it.id))).map(
-        item,
-      )}
+      {ACTIVE.filter((it) => it.id !== 'settings' && !(isWeb() && WEB_HIDDEN.has(it.id))).map(item)}
       <div className="mt-auto flex flex-col items-center gap-1.5">
         {import.meta.env.DEV && (
           <Tooltip content="Design (dev)" side="right">

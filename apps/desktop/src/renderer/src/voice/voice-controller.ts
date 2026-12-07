@@ -216,10 +216,7 @@ export class VoiceController {
   }
 
   /** Synthétise et lit un texte donné (pré-écoute d'une voix ou lecture d'un message). */
-  speakText(
-    text: string,
-    opts?: { voiceId?: string; speed?: number; messageId?: string },
-  ): void {
+  speakText(text: string, opts?: { voiceId?: string; speed?: number; messageId?: string }): void {
     const cleaned = cleanSpeechText(text);
     if (!cleaned) return;
     this.player.stop();
@@ -448,7 +445,11 @@ export class VoiceController {
     return '';
   }
 
-  private enqueueSentence(sentence: string, voiceIdOverride?: string, speedOverride?: number): void {
+  private enqueueSentence(
+    sentence: string,
+    voiceIdOverride?: string,
+    speedOverride?: number,
+  ): void {
     const settings = this.store.getState().settings;
     const voiceId = voiceIdOverride ?? settings.voiceId;
     const speed = speedOverride ?? settings.voiceSpeed;
@@ -466,10 +467,7 @@ export class VoiceController {
     }
 
     const wavPromise = this.client
-      .request(
-        { type: 'voice.synthesize', text: sentence, voiceId, speed },
-        { timeoutMs: 30_000 },
-      )
+      .request({ type: 'voice.synthesize', text: sentence, voiceId, speed }, { timeoutMs: 30_000 })
       .then((r) => (r.command === 'voice.synthesize' ? r.data.audioBase64 : null))
       .catch(() => null);
     this.player.enqueueWav(wavPromise);

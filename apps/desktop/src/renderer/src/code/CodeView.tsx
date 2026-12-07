@@ -75,8 +75,7 @@ export function CodeView() {
     return pids.size > 1;
   }, [workspace.panes, sessions]);
 
-  const activeProjectName =
-    multiProjectPanes && projectId ? projects[projectId]?.name : undefined;
+  const activeProjectName = multiProjectPanes && projectId ? projects[projectId]?.name : undefined;
 
   // Le panneau des tâches n'occupe de la place que si l'agent du volet actif a établi un plan.
   const hasTodos = latestTodos(events ?? []).length > 0;
@@ -120,9 +119,12 @@ export function CodeView() {
   }, [store]);
 
   const panesRef = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ index: number; startX: number; width: number; startRatios: number[] } | null>(
-    null,
-  );
+  const drag = useRef<{
+    index: number;
+    startX: number;
+    width: number;
+    startRatios: number[];
+  } | null>(null);
 
   function startResize(index: number, e: PointerEvent<HTMLDivElement>) {
     const width = panesRef.current?.clientWidth ?? 0;

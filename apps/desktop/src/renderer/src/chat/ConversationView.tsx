@@ -81,9 +81,7 @@ export function Message({
               title={speaking ? 'Arrêter la lecture' : 'Écouter avec la voix de Lumio'}
               data-testid="msg-speak"
               className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] transition ${
-                speaking
-                  ? 'bg-accent/15 text-accent'
-                  : 'text-fg-2 hover:bg-panel-3 hover:text-fg'
+                speaking ? 'bg-accent/15 text-accent' : 'text-fg-2 hover:bg-panel-3 hover:text-fg'
               }`}
             >
               {speaking ? <IconStop /> : <IconVolume />}
@@ -227,11 +225,9 @@ export function ConversationView() {
   const chatTools = settings.chatTools !== false;
   const mcpCount = useChat((s) => s.mcp.servers.filter((m) => m.enabled && m.enabledGlobal).length);
   const browserPresent = useStore(browser.store, (b) => b.state.available);
-  const effectiveToolsOn =
-    (session ? session.toolsEnabled : draftTools) ?? chatTools;
+  const effectiveToolsOn = (session ? session.toolsEnabled : draftTools) ?? chatTools;
   const effectiveBrowserOn =
-    (session ? session.browserEnabled : draftBrowser) ??
-    (chatTools && settings.browserForAgent);
+    (session ? session.browserEnabled : draftBrowser) ?? (chatTools && settings.browserForAgent);
   const modelChangeDisabled = Boolean(session) && !caps.switchModelMidSession;
 
   const items = useMemo(() => buildTranscript(events ?? []), [events]);
@@ -268,10 +264,7 @@ export function ConversationView() {
           {session?.title ?? 'Nouveau chat'}
         </h1>
         {(mcpCount > 0 || (browserPresent && settings.browserForAgent)) && (
-          <span
-            data-testid="chat-tools-chip"
-            className="hidden items-center gap-1 md:inline-flex"
-          >
+          <span data-testid="chat-tools-chip" className="hidden items-center gap-1 md:inline-flex">
             {mcpCount > 0 && (
               <button
                 type="button"

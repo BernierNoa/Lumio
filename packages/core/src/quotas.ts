@@ -30,7 +30,10 @@ function parseTimestampMs(v: unknown): number | undefined {
   return undefined;
 }
 
-export function deriveLimitStatus(utilization: number | undefined, reached = false): RateLimitStatus {
+export function deriveLimitStatus(
+  utilization: number | undefined,
+  reached = false,
+): RateLimitStatus {
   if (reached || (utilization !== undefined && utilization >= 1)) return 'rejected';
   if (utilization !== undefined && utilization >= 0.8) return 'allowed_warning';
   return 'allowed';
@@ -211,7 +214,10 @@ export function readCodexRolloutLimits(sessionsDir: string, now = Date.now()): U
 // ───────────────────────── Antigravity (agy) quotas ─────────────────────────
 
 function normalizeAgyWindowId(rawKey: string): string {
-  const k = rawKey.trim().toLowerCase().replace(/[\s-]+/g, '_');
+  const k = rawKey
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
   if (
     k === 'five_hour' ||
     k === 'fivehour' ||

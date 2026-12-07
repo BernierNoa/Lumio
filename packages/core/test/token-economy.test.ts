@@ -137,7 +137,9 @@ describe('Vague 2 — compaction universelle, auto-compaction, continuation fra�
             sink.emit({
               type: 'message.completed',
               messageId: `m-${sent.length}`,
-              text: isSummaryPrompt ? (opts.summaryText ?? 'Résumé synthétique court.') : `Réponse: ${text.slice(0, 40)}`,
+              text: isSummaryPrompt
+                ? (opts.summaryText ?? 'Résumé synthétique court.')
+                : `Réponse: ${text.slice(0, 40)}`,
             });
             sink.emit({
               type: 'turn.completed',
@@ -204,7 +206,11 @@ describe('Vague 2 — compaction universelle, auto-compaction, continuation fra�
       expect(repo.getSession(s.id)?.engineSessionId).toBeNull();
       expect(repo.getCompactedSummary(s.id)).toContain('migrer API');
       const compacted = repo.replay(s.id).find((e) => e.type === 'context.compacted');
-      expect(compacted).toMatchObject({ type: 'context.compacted', trigger: 'manual', preTokens: 50_000 });
+      expect(compacted).toMatchObject({
+        type: 'context.compacted',
+        trigger: 'manual',
+        preTokens: 50_000,
+      });
 
       // Au prochain tour, le résumé est préfixé sur Codex.
       mgr.send(s.id, 'On passe aux tests');
@@ -239,7 +245,11 @@ describe('Vague 2 — compaction universelle, auto-compaction, continuation fra�
       // L'auto-compaction tourne en asynchrone juste après `turn.completed`.
       await new Promise((r) => setTimeout(r, 30));
       const compacted = repo.replay(s.id).find((e) => e.type === 'context.compacted');
-      expect(compacted).toMatchObject({ type: 'context.compacted', trigger: 'auto', preTokens: 150_000 });
+      expect(compacted).toMatchObject({
+        type: 'context.compacted',
+        trigger: 'auto',
+        preTokens: 150_000,
+      });
       expect(repo.getCompactedSummary(s.id)).toBe('Résumé auto.');
       await mgr.shutdown();
     } finally {

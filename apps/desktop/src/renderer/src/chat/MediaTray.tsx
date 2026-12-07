@@ -109,7 +109,9 @@ export function useMediaAttachments(
         void optimizeImageFile(file, v.mediaType)
           .then((opt) => {
             const finalName =
-              opt.mediaType === v.mediaType ? name : normalizeMediaName(opt.file.name, opt.mediaType);
+              opt.mediaType === v.mediaType
+                ? name
+                : normalizeMediaName(opt.file.name, opt.mediaType);
             setItems((prev) =>
               prev.map((it) =>
                 it.localId === localId
@@ -195,7 +197,9 @@ export function useMediaAttachments(
   );
 
   const readyIds = items
-    .filter((it): it is PendingMedia & { ref: MediaRef } => it.status === 'ready' && Boolean(it.ref))
+    .filter(
+      (it): it is PendingMedia & { ref: MediaRef } => it.status === 'ready' && Boolean(it.ref),
+    )
     .map((it) => it.ref.id);
   const uploading = items.some((it) => it.status === 'uploading');
 

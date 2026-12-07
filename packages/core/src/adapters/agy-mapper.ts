@@ -106,7 +106,8 @@ export class AgyEventMapper {
           out.push({ type: 'tool.call', id: toolId, name, input });
         }
         if (state === 'DONE' || state === 'ERROR') {
-          const rawOut = str(info?.['output']) || str(info?.['error']) || (state === 'ERROR' ? 'error' : 'ok');
+          const rawOut =
+            str(info?.['output']) || str(info?.['error']) || (state === 'ERROR' ? 'error' : 'ok');
           out.push({
             type: 'tool.result',
             id: toolId,

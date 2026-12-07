@@ -52,7 +52,8 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [text]);
 
-  const canSend = !disabled && !working && !media.uploading && (Boolean(text.trim()) || media.hasReady);
+  const canSend =
+    !disabled && !working && !media.uploading && (Boolean(text.trim()) || media.hasReady);
 
   function submit() {
     if (!canSend) return;
@@ -134,7 +135,9 @@ export function Composer({
                 )
               }
               aria-label={dictating ? 'Arrêter la dictée' : 'Dicter un message'}
-              title={dictating ? 'Arrêter la dictée et transcrire' : 'Dicter au micro (Whisper local)'}
+              title={
+                dictating ? 'Arrêter la dictée et transcrire' : 'Dicter au micro (Whisper local)'
+              }
               data-testid="chat-dictate"
               className={`flex size-9 shrink-0 items-center justify-center rounded-xl transition disabled:opacity-50 ${
                 dictating
@@ -169,12 +172,7 @@ export function Composer({
               Stop
             </Button>
           ) : (
-            <Button
-              variant="send"
-              onClick={submit}
-              disabled={!canSend}
-              aria-label="Envoyer"
-            >
+            <Button variant="send" onClick={submit} disabled={!canSend} aria-label="Envoyer">
               <IconSend />
             </Button>
           )}

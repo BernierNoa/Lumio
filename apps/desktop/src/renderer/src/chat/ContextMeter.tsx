@@ -2,12 +2,7 @@ import type { Provider } from '@lumio/protocol';
 import { useEffect, useRef, useState } from 'react';
 import { capabilitiesOf } from '../app/providers-ui';
 import { useChat, useRuntime } from './runtime';
-import {
-  COMPACT_ADVICE_RATIO,
-  contextUsage,
-  formatTokens,
-  isCacheExpiredAdvice,
-} from './context';
+import { COMPACT_ADVICE_RATIO, contextUsage, formatTokens, isCacheExpiredAdvice } from './context';
 
 /**
  * Jauge de contexte d'une session : part de la fenêtre du modèle utilisée par la conversation (ce qui est renvoyé

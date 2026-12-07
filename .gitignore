@@ -15,3 +15,6 @@ apps/desktop/release/
 
 # graphify
 graphify-out/
+
+# Réglages locaux de Claude Code (hooks propres à la machine)
+.claude/

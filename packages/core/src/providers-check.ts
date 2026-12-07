@@ -18,14 +18,19 @@ const run: Runner = (file, args, timeoutMs) =>
     delete env['OPENAI_API_KEY'];
     delete env['GEMINI_API_KEY'];
     delete env['GOOGLE_API_KEY'];
-    execFile(file, args, { timeout: timeoutMs, windowsHide: true, maxBuffer: 512 * 1024, env }, (err, stdout) => {
-      const code = (err as { code?: unknown } | null)?.code;
-      resolve({
-        stdout: String(stdout),
-        code: err ? (typeof code === 'number' ? code : null) : 0,
-        ...(err ? { error: (err as { code?: string }).code ?? err.message } : {}),
-      });
-    });
+    execFile(
+      file,
+      args,
+      { timeout: timeoutMs, windowsHide: true, maxBuffer: 512 * 1024, env },
+      (err, stdout) => {
+        const code = (err as { code?: unknown } | null)?.code;
+        resolve({
+          stdout: String(stdout),
+          code: err ? (typeof code === 'number' ? code : null) : 0,
+          ...(err ? { error: (err as { code?: string }).code ?? err.message } : {}),
+        });
+      },
+    );
   });
 
 export function parseAgyModels(stdout: string): ProviderModelInfo[] {
@@ -86,7 +91,11 @@ export interface ProviderCheckOptions {
   runner?: Runner;
   timeoutMs?: number;
   settings?: AppSettings;
-  claudeCheck?: () => Promise<{ state: ProviderStatus['state']; version?: string; message?: string }>;
+  claudeCheck?: () => Promise<{
+    state: ProviderStatus['state'];
+    version?: string;
+    message?: string;
+  }>;
   codexBinary?: string;
   agyBinary?: string;
   /** Inclure Ollama local dans `checkAllProviders` (faux en mode `--server` et par défaut en tests isolés). */
@@ -112,14 +121,22 @@ export async function checkCodex(opts: ProviderCheckOptions = {}): Promise<Provi
 
   const version = await runner(binary, ['--version'], timeoutMs);
   if (version.error === 'ENOENT') {
-    return { ...base, state: 'not_found', message: 'Codex CLI introuvable : installe @openai/codex.' };
+    return {
+      ...base,
+      state: 'not_found',
+      message: 'Codex CLI introuvable : installe @openai/codex.',
+    };
   }
   const v = /\d+\.\d+\.\d+/.exec(version.stdout)?.[0];
   const status = await runner(binary, ['login', 'status'], timeoutMs);
   if (status.error === 'ENOENT') {
     return { ...base, state: 'not_found', ...(v ? { version: v } : {}) };
   }
-  if (status.code === 0 && /\blogged in\b/i.test(status.stdout) && !/not logged in/i.test(status.stdout)) {
+  if (
+    status.code === 0 &&
+    /\blogged in\b/i.test(status.stdout) &&
+    !/not logged in/i.test(status.stdout)
+  ) {
     return { ...base, state: 'ok', ...(v ? { version: v } : {}) };
   }
   if (status.code !== 0 && /not logged in|login/i.test(status.stdout + (status.error ?? ''))) {
@@ -237,9 +254,13 @@ export async function checkOllama(opts: ProviderCheckOptions = {}): Promise<Prov
   };
 }
 
-export async function checkAllProviders(opts: ProviderCheckOptions = {}): Promise<ProviderStatus[]> {
+export async function checkAllProviders(
+  opts: ProviderCheckOptions = {},
+): Promise<ProviderStatus[]> {
   const [claudeRaw, codex, agy, ollama] = await Promise.all([
-    opts.claudeCheck ? opts.claudeCheck() : checkClaude({ ...(opts.runner ? { runner: opts.runner } : {}) }),
+    opts.claudeCheck
+      ? opts.claudeCheck()
+      : checkClaude({ ...(opts.runner ? { runner: opts.runner } : {}) }),
     checkCodex(opts),
     checkAgy(opts),
     opts.includeOllama ? checkOllama(opts) : Promise.resolve(null),

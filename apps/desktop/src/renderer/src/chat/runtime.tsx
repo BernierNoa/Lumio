@@ -1,6 +1,13 @@
 import { isWeb } from '../host/web-host';
 import type { CoreConnection } from '@lumio/protocol';
-import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { useStore } from 'zustand';
 import { CoreClient } from '../core/client';
 import { createChatStore, type ChatState, type ChatStore } from '../store';
@@ -175,9 +182,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
       if (
         state.link === 'open' &&
         state.listLoaded &&
-        (state.codeWorkspace !== prev.codeWorkspace ||
-          !prev.listLoaded ||
-          prev.link !== 'open')
+        (state.codeWorkspace !== prev.codeWorkspace || !prev.listLoaded || prev.link !== 'open')
       ) {
         void runtime.controller.ensureVisibleCodeHistories();
       }

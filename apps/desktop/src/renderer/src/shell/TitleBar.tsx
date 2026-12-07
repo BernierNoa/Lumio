@@ -20,7 +20,7 @@ export function TitleBar() {
           paddingLeft: !isWeb() && window.lumio?.platform === 'darwin' ? 80 : 18,
         }}
       >
-        <Logo size={18} className="text-sm" />
+        <Logo size={18} />
         {!isWeb() && <MachineSwitcher />}
       </div>
     </header>

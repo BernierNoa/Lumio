@@ -32,7 +32,7 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
         className="flex w-80 flex-col gap-4 rounded-2xl border border-line bg-panel p-6"
         aria-label="Connexion"
       >
-        <Logo size={28} className="text-lg" />
+        <Logo size={28} />
         <label className="flex flex-col gap-1.5 text-sm text-fg-2">
           Mot de passe
           <Input

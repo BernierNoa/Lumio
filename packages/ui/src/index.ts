@@ -2,7 +2,7 @@ export { Button, type ButtonProps, type ButtonVariant } from './components/Butto
 export { Card } from './components/Card';
 export { Input } from './components/Input';
 export { Kbd } from './components/Kbd';
-export { Logo } from './components/Logo';
+export { Logo, LogoMark } from './components/Logo';
 export { SidebarItem, type SidebarItemProps } from './components/SidebarItem';
 export { EffortBar, type EffortBarProps, type EffortStop } from './components/EffortBar';
 export { Select, type SelectOption, type SelectProps } from './components/Select';

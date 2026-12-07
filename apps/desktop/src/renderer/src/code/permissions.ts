@@ -11,7 +11,7 @@ export const MODES: ReadonlyArray<{ id: PermissionMode; label: string; hint: str
   {
     id: 'auto',
     label: 'Auto',
-    hint: 'Les outils MCP sont acceptés automatiquement, le reste demande',
+    hint: 'Toutes les actions et outils sont acceptés automatiquement sans demander',
   },
   {
     id: 'plan',

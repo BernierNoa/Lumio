@@ -72,10 +72,15 @@ export function preloadClaudeSdk(): void {
   void loadQuery().catch(() => undefined);
 }
 
-/** « auto » n'existe pas côté SDK : c'est le mode par défaut, avec acceptation automatique des outils MCP. */
+/**
+ * « auto » côté Lumio : toutes les actions et outils sont acceptés automatiquement sans demander.
+ * On passe `acceptEdits` au SDK (les éditions de fichiers ne passent même plus par `canUseTool`) et
+ * `canUseTool` accepte automatiquement tout autre outil (Bash, MCP, WebFetch, etc.).
+ */
 const sdkMode = (mode: PermissionMode): Exclude<PermissionMode, 'auto'> =>
-  mode === 'auto' ? 'default' : mode;
-const isMcpTool = (tool: string): boolean => tool.startsWith('mcp__');
+  mode === 'auto' ? 'acceptEdits' : mode;
+const isInteractivePromptTool = (tool: string): boolean =>
+  tool === 'AskUserQuestion' || tool === 'ExitPlanMode';
 
 class ClaudeSession implements AdapterSession {
   private readonly channel = createInputChannel<SDKUserMessage>();
@@ -85,8 +90,8 @@ class ClaudeSession implements AdapterSession {
   /** Le SDK (lourd à charger) n'est importé qu'au premier message : le cœur démarre sans lui. */
   private readonly q: Promise<Query>;
   private closed = false;
-  /** Mode « auto » de Lumio : les outils MCP sont acceptés sans demander (le reste suit le mode par défaut). */
-  private autoMcp: boolean;
+  /** Mode « auto » de Lumio : toutes les actions et outils sont acceptés automatiquement sans demander. */
+  private autoMode: boolean;
 
   constructor(
     opts: ClaudeAdapterOptions,
@@ -104,10 +109,11 @@ class ClaudeSession implements AdapterSession {
       delete env['ANTHROPIC_AUTH_TOKEN'];
     }
 
-    this.autoMcp = start.permissionMode === 'auto';
+    this.autoMode = start.permissionMode === 'auto';
     const canUseTool: CanUseTool = (tool, input, o) =>
       new Promise<PermissionResult>((resolve) => {
-        if (this.autoMcp && isMcpTool(tool)) return resolve({ behavior: 'allow', updatedInput: input });
+        if (this.autoMode && !isInteractivePromptTool(tool))
+          return resolve({ behavior: 'allow', updatedInput: input });
         const requestId = randomUUID();
         const suggestions = o.suggestions ?? [];
         this.pending.set(requestId, { tool, input, suggestions, resolve });
@@ -262,7 +268,7 @@ class ClaudeSession implements AdapterSession {
   }
 
   async setMode(mode: PermissionMode): Promise<void> {
-    this.autoMcp = mode === 'auto';
+    this.autoMode = mode === 'auto';
     await (await this.q).setPermissionMode(sdkMode(mode));
   }
 

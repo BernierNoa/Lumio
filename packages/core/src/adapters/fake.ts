@@ -224,8 +224,8 @@ class FakeSession implements AdapterSession {
           last = 'deny'; // le mode plan bloque les outils qui modifient quoi que ce soit
           continue;
         }
-        if (this.mode === 'auto' && tool.startsWith('mcp__')) {
-          last = 'allow'; // mode auto : outils MCP acceptés sans demander
+        if (this.mode === 'auto' && tool !== 'AskUserQuestion' && tool !== 'ExitPlanMode') {
+          last = 'allow'; // mode auto : tous les outils sont acceptés sans demander
           continue;
         }
         if (this.mode === 'acceptEdits' && EDIT_TOOLS.has(tool)) {

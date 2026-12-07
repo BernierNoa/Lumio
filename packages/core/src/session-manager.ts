@@ -579,7 +579,17 @@ export class SessionManager {
     this.require(sessionId);
     this.patch(sessionId, { permissionMode: mode });
     const live = this.live.get(sessionId);
-    if (live) await this.guard(sessionId, live, () => live.adapterSession.setMode(mode));
+    if (live) {
+      await this.guard(sessionId, live, () => live.adapterSession.setMode(mode));
+      // Passage en mode auto : valide immédiatement les demandes d'outils déjà en attente.
+      if (mode === 'auto') {
+        for (const [reqId, tool] of [...live.pendingPermissions.entries()]) {
+          if (tool !== 'AskUserQuestion' && tool !== 'ExitPlanMode') {
+            this.respondPermission(sessionId, reqId, 'allow');
+          }
+        }
+      }
+    }
   }
 
   async setModel(sessionId: string, model: string): Promise<void> {

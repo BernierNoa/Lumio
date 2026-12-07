@@ -9,13 +9,16 @@ import {
 } from '../src/renderer/src/host/web-host';
 
 const reply = (status: number, body: unknown) =>
-  (() => Promise.resolve(new Response(JSON.stringify(body), { status }))) as unknown as typeof fetch;
+  (() =>
+    Promise.resolve(new Response(JSON.stringify(body), { status }))) as unknown as typeof fetch;
 
 describe('interface web — amorçage', () => {
   it('adresse WebSocket de la même origine', () => {
     const at = (protocol: string, host: string, pathname = '/') => ({ protocol, host, pathname });
     expect(webSocketOrigin(at('https:', 'lumio.ex.fr'))).toBe('wss://lumio.ex.fr');
-    expect(webSocketOrigin(at('http:', '127.0.0.1:8417', '/index.html'))).toBe('ws://127.0.0.1:8417');
+    expect(webSocketOrigin(at('http:', '127.0.0.1:8417', '/index.html'))).toBe(
+      'ws://127.0.0.1:8417',
+    );
     // Derrière un proxy qui sert l'interface sous un sous-chemin
     expect(webSocketOrigin(at('https:', 'ex.fr', '/lumio/'))).toBe('wss://ex.fr/lumio');
     expect(webBasePath({ pathname: '/lumio/index.html' })).toBe('/lumio/');

@@ -171,7 +171,10 @@ describe('Agents', () => {
       const a = agents.create(draft({ name: 'Chef' }));
       const b = agents.create(draft({ name: 'Mail' }));
       const { session } = agents.ensureSession(a.id);
-      vi.spyOn(agents as unknown as { deliver: () => Promise<unknown> }, 'deliver').mockRejectedValueOnce(new Error('conversation occupée'));
+      vi.spyOn(
+        agents as unknown as { deliver: () => Promise<unknown> },
+        'deliver',
+      ).mockRejectedValueOnce(new Error('conversation occupée'));
       await expect(agents.ask(session.id, b.name, 'x')).rejects.toThrow(/occupée/);
       expect(vi.getTimerCount()).toBe(0);
       await vi.advanceTimersByTimeAsync(11 * 60_000);
@@ -304,7 +307,10 @@ describe('MCP lumio_agents depuis une conversation Chat classique', () => {
       engine: 'fake',
       permissionMode: 'default',
     })) as { data: { session: { id: string } } };
-    await call('session.send', { sessionId: chat.data.session.id, text: 'modifie mon agent Veille' });
+    await call('session.send', {
+      sessionId: chat.data.session.id,
+      text: 'modifie mon agent Veille',
+    });
     await waitFor(() => starts.length >= 2 || undefined, 5000, 'démarrage chat classique');
     const chatStart = starts[1]!;
     expect(chatStart.systemPromptAppend).toContain('lumio_agents');
@@ -375,7 +381,16 @@ describe('MCP lumio_agents depuis une conversation Chat classique', () => {
       'diffusion agent.updated',
     );
     const listedWs = (await call('agent.list')) as {
-      data: { agents: Array<{ id: string; instructions: string; mission: string; context: string; schedule: string; scheduleEnabled: boolean }> };
+      data: {
+        agents: Array<{
+          id: string;
+          instructions: string;
+          mission: string;
+          context: string;
+          schedule: string;
+          scheduleEnabled: boolean;
+        }>;
+      };
     };
     expect(listedWs.data.agents[0]).toMatchObject({
       id: agentId,
@@ -387,9 +402,15 @@ describe('MCP lumio_agents depuis une conversation Chat classique', () => {
     });
 
     // Erreurs gérées proprement : agent inconnu, patch vide.
-    const unknown = await client.callTool({ name: 'get_agent', arguments: { agent: 'Inexistant' } });
+    const unknown = await client.callTool({
+      name: 'get_agent',
+      arguments: { agent: 'Inexistant' },
+    });
     expect(unknown.isError).toBe(true);
-    const emptyPatch = await client.callTool({ name: 'update_agent', arguments: { agent: 'Veille' } });
+    const emptyPatch = await client.callTool({
+      name: 'update_agent',
+      arguments: { agent: 'Veille' },
+    });
     expect(emptyPatch.isError).toBe(true);
 
     await client.close();

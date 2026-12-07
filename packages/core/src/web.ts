@@ -175,7 +175,12 @@ async function readBody(req: IncomingMessage, limit = 8 * 1024): Promise<string>
   return Buffer.concat(chunks).toString('utf8');
 }
 
-const json = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
+const json = (
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+) => {
   res.writeHead(status, {
     'content-type': 'application/json',
     'cache-control': 'no-store',
@@ -300,7 +305,11 @@ export function createWebHandler(
         logger.info('interface web : connexion par le proxy');
       }
       if (!sid) return json(res, 401, { error: 'Non connecté' });
-      const body: WebBootstrap = { token: wsToken(sid), engine: options.engine, version: options.version };
+      const body: WebBootstrap = {
+        token: wsToken(sid),
+        engine: options.engine,
+        version: options.version,
+      };
       return json(res, 200, body, headers);
     }
     json(res, 404, { error: 'Introuvable' });
@@ -344,7 +353,9 @@ export function createWebHandler(
       'content-type': TYPES[ext] ?? 'application/octet-stream',
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'no-referrer',
-      'cache-control': rel.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+      'cache-control': rel.startsWith('/assets/')
+        ? 'public, max-age=31536000, immutable'
+        : 'no-cache',
     };
     if (ext === '.html') {
       headers['content-security-policy'] = csp;

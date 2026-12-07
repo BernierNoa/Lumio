@@ -28,7 +28,8 @@ export class WebUnauthorized extends Error {
  * WebSocket et des médias.
  */
 export function webBasePath(loc?: Pick<Location, 'pathname'>): string {
-  const path = (loc ?? (typeof window === 'undefined' ? undefined : window.location))?.pathname ?? '/';
+  const path =
+    (loc ?? (typeof window === 'undefined' ? undefined : window.location))?.pathname ?? '/';
   return path.replace(/[^/]*$/, '') || '/';
 }
 

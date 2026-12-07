@@ -55,7 +55,9 @@ if (process.argv[2] === 'web-password') {
   mkdirSync(dir, { recursive: true });
   const chunks: Buffer[] = [];
   for await (const c of process.stdin as AsyncIterable<Buffer>) chunks.push(c);
-  const password = Buffer.concat(chunks).toString('utf8').replace(/\r?\n$/, '');
+  const password = Buffer.concat(chunks)
+    .toString('utf8')
+    .replace(/\r?\n$/, '');
   try {
     writeWebPassword(dir, password);
   } catch (e) {

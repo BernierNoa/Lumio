@@ -179,32 +179,27 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       : { ollama: new OllamaAdapter({ baseUrl: () => settings.get().ollamaUrl }) }),
   };
   const adapters: Partial<Record<Engine, AgentAdapter>> = options.serverMode
-    ? (Object.fromEntries(
-        Object.entries(rawAdapters).filter(([k]) => k !== 'ollama'),
-      ) as Partial<Record<Engine, AgentAdapter>>)
+    ? (Object.fromEntries(Object.entries(rawAdapters).filter(([k]) => k !== 'ollama')) as Partial<
+        Record<Engine, AgentAdapter>
+      >)
     : rawAdapters;
-  const manager = new SessionManager(
-    repo,
-    adapters,
-    logger,
-    {
-      ...(chatsDir ? { chatsDir } : {}),
-      mcp: { resolveSession: (session) => withBrowser(session, ref.mcp!.resolveSession(session)) },
-      claude: (projectId) => settings.effective(projectId ? repo.getProject(projectId) : undefined),
-      skills: {
-        launch: () => skills.launch(settings.get().skillFilter),
-        discover: (names) => skills.discover(names),
-      },
-      chatProjects: {
-        exists: (id) => chatProjects.exists(id),
-        contextOf: (id) => chatProjects.contextOf(id),
-      },
-      agents: { contextOf: (sessionId) => ref.agents?.contextOf(sessionId) },
-      media,
-      autoCompactRatio: () => settings.get().autoCompactRatio,
-      voiceConcisePrompt: () => settings.get().voiceConcisePrompt,
+  const manager = new SessionManager(repo, adapters, logger, {
+    ...(chatsDir ? { chatsDir } : {}),
+    mcp: { resolveSession: (session) => withBrowser(session, ref.mcp!.resolveSession(session)) },
+    claude: (projectId) => settings.effective(projectId ? repo.getProject(projectId) : undefined),
+    skills: {
+      launch: () => skills.launch(settings.get().skillFilter),
+      discover: (names) => skills.discover(names),
     },
-  );
+    chatProjects: {
+      exists: (id) => chatProjects.exists(id),
+      contextOf: (id) => chatProjects.contextOf(id),
+    },
+    agents: { contextOf: (sessionId) => ref.agents?.contextOf(sessionId) },
+    media,
+    autoCompactRatio: () => settings.get().autoCompactRatio,
+    voiceConcisePrompt: () => settings.get().voiceConcisePrompt,
+  });
   /** Le contexte d'un projet du Chat a changé : ses conversations au repos repartent avec le nouveau. */
   const refreshChatProject = (id: string) =>
     Promise.all(chatProjects.sessionIdsOf(id).map((sid) => manager.refreshContext(sid)));
@@ -317,7 +312,12 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     ? createWebHandler({ ...options.web, dataDir: options.dataDir, logger })
     : undefined;
   const http = createServer((req, res) => {
-    if (browserMcp(req, res) || agentsMcp(req, res) || artifactPage(req, res) || mediaPage(req, res))
+    if (
+      browserMcp(req, res) ||
+      agentsMcp(req, res) ||
+      artifactPage(req, res) ||
+      mediaPage(req, res)
+    )
       return;
     if (web?.handle(req, res)) return;
     res.writeHead(426, { 'content-type': 'text/plain' });
@@ -756,7 +756,129 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           type: 'reply',
           id: m.id,
           command: m.type,
-          data: await gitOf(m.projectId).commit(m.message),
+          data: await gitOf(m.projectId).commit(m.message, { amend: m.amend ?? false }),
+        };
+      case 'git.discard':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { status: await gitOf(m.projectId).discard(m.paths) },
+        };
+      case 'git.branches':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: await gitOf(m.projectId).branches(),
+        };
+      case 'git.log':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: await gitOf(m.projectId).log(m.ref, m.limit, m.skip),
+        };
+      case 'git.show':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { commit: await gitOf(m.projectId).show(m.commit) },
+        };
+      case 'git.checkout':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { status: await gitOf(m.projectId).checkout(m.branch) },
+        };
+      case 'git.createBranch':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: {
+            status: await gitOf(m.projectId).createBranch(m.name, m.from, m.checkout),
+          },
+        };
+      case 'git.deleteBranch':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { status: await gitOf(m.projectId).deleteBranch(m.name, m.force) },
+        };
+      case 'git.merge':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: await gitOf(m.projectId).merge(m.branch),
+        };
+      case 'git.fetch':
+        return { type: 'reply', id: m.id, command: m.type, data: await gitOf(m.projectId).fetch() };
+      case 'git.pull':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: await gitOf(m.projectId).pull(m.strategy),
+        };
+      case 'git.push':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: await gitOf(m.projectId).push(m.forceWithLease),
+        };
+      case 'git.continue':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { status: await gitOf(m.projectId).continueOperation() },
+        };
+      case 'git.abort':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { status: await gitOf(m.projectId).abortOperation() },
+        };
+      case 'git.stashList':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { stashes: await gitOf(m.projectId).stashList() },
+        };
+      case 'git.stash': {
+        const git = gitOf(m.projectId);
+        const status = await git.stash(m.message, m.includeUntracked);
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { status, stashes: await git.stashList() },
+        };
+      }
+      case 'git.stashApply': {
+        const git = gitOf(m.projectId);
+        const status = await git.stashApply(m.index, m.pop);
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { status, stashes: await git.stashList() },
+        };
+      }
+      case 'git.stashDrop':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { stashes: await gitOf(m.projectId).stashDrop(m.index) },
         };
       case 'git.init':
         return {

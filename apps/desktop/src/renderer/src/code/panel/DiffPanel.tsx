@@ -1,5 +1,8 @@
 import { Button } from '@lumio/ui';
+import { useState } from 'react';
 import { useChat, useRuntime } from '../../chat/runtime';
+import { ConfirmDialog } from '../../shell/ConfirmDialog';
+import { IconReload } from '../../shell/icons';
 import { checkState, STATUS_LABEL } from '../panel-logic';
 import { CommitBox } from './CommitBox';
 import { DiffView } from './DiffView';
@@ -19,6 +22,7 @@ export function DiffPanel({ projectId }: { projectId: string }) {
   const git = useChat((s) => s.git[projectId]);
   const viewMode = useChat((s) => s.panel.viewMode);
   const status = git?.status;
+  const [discard, setDiscard] = useState<string[] | null>(null);
 
   if (!status) {
     return (
@@ -65,7 +69,7 @@ export function DiffPanel({ projectId }: { projectId: string }) {
   const allStaged = files.length > 0 && unstaged.length === 0;
   return (
     <div className="flex h-full min-h-0">
-      <div className="flex w-64 shrink-0 flex-col border-r border-line">
+      <div className="flex w-64 shrink-0 flex-col overflow-y-auto border-r border-line">
         <div className="flex items-center justify-between px-3 py-2 text-xs text-fg-2">
           <label className="flex items-center gap-2">
             <input
@@ -85,21 +89,20 @@ export function DiffPanel({ projectId }: { projectId: string }) {
             />
             {files.length} fichier{files.length > 1 ? 's' : ''}
           </label>
-          {status.branch && (
-            <span className="font-mono">
-              {status.detached ? `@${status.branch}` : status.branch}
-            </span>
+          {files.length > 1 && (
+            <button
+              type="button"
+              className="text-[11px] text-fg-2 hover:text-danger disabled:opacity-40"
+              disabled={git?.busy != null}
+              onClick={() => setDiscard(files.map((f) => f.path))}
+              data-testid="git-discard-all"
+              title="Abandonner toutes les modifications (retour au dernier commit)"
+            >
+              Tout abandonner…
+            </button>
           )}
         </div>
-        {git?.error && (
-          <p
-            role="alert"
-            className="mx-3 mb-2 rounded border border-danger/50 px-2 py-1 text-xs text-danger"
-          >
-            {git.error}
-          </p>
-        )}
-        <ul className="min-h-0 flex-1 overflow-y-auto" data-testid="git-files">
+        <ul className="min-h-[4.5rem] flex-1 overflow-y-auto" data-testid="git-files">
           {files.length === 0 && (
             <li className="px-3 py-4 text-sm text-fg-2" data-testid="git-clean">
               Aucune modification.
@@ -113,7 +116,7 @@ export function DiffPanel({ projectId }: { projectId: string }) {
                 data-testid="git-file"
                 data-path={f.path}
                 data-staged={state}
-                className={`flex items-center gap-2 px-3 py-1 text-sm ${git?.selected === f.path ? 'bg-panel-3' : 'hover:bg-panel-3'}`}
+                className={`group flex items-center gap-2 px-3 py-1 text-sm ${git?.selected === f.path ? 'bg-panel-3' : 'hover:bg-panel-3'}`}
               >
                 <input
                   type="checkbox"
@@ -142,7 +145,7 @@ export function DiffPanel({ projectId }: { projectId: string }) {
                   <span className="min-w-0 flex-1 truncate" title={f.path}>
                     {f.path}
                   </span>
-                  <span className="shrink-0 font-mono text-[11px]">
+                  <span className="shrink-0 font-mono text-[11px] group-hover:hidden">
                     {f.binary ? (
                       <span className="text-fg-2">bin</span>
                     ) : (
@@ -157,6 +160,17 @@ export function DiffPanel({ projectId }: { projectId: string }) {
                     )}
                   </span>
                 </button>
+                <button
+                  type="button"
+                  aria-label={`Abandonner les modifications de ${f.path}`}
+                  title="Abandonner les modifications (retour au dernier commit)"
+                  data-testid="git-discard"
+                  disabled={git?.busy != null}
+                  onClick={() => setDiscard([f.path])}
+                  className="hidden shrink-0 rounded p-0.5 text-fg-2 group-hover:block hover:text-danger focus-visible:block [&_svg]:size-3.5"
+                >
+                  <IconReload />
+                </button>
               </li>
             );
           })}
@@ -165,6 +179,22 @@ export function DiffPanel({ projectId }: { projectId: string }) {
           )}
         </ul>
         <CommitBox projectId={projectId} />
+        {discard && (
+          <ConfirmDialog
+            title={
+              discard.length > 1
+                ? `Abandonner ${discard.length} fichiers ?`
+                : 'Abandonner les modifications ?'
+            }
+            text={`${discard.length > 1 ? 'Ces fichiers reviennent' : `« ${discard[0]} » revient`} à l’état du dernier commit ; un fichier nouveau est supprimé. Impossible d’annuler (remise-les plutôt si tu hésites).`}
+            confirmLabel="Abandonner"
+            onCancel={() => setDiscard(null)}
+            onConfirm={() => {
+              void panel.discard(projectId, discard);
+              setDiscard(null);
+            }}
+          />
+        )}
       </div>
       <div className="min-w-0 flex-1 overflow-auto" data-testid="diff-pane">
         {git?.diffError ? (

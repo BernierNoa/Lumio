@@ -25,7 +25,7 @@ export function CommitBox({ projectId }: { projectId: string }) {
             void panel.commit(projectId);
           }
         }}
-        rows={3}
+        rows={2}
         placeholder="Message de commit"
         className="w-full resize-none rounded-lg border border-line bg-panel-2 px-3 py-2 font-mono text-xs text-fg outline-none placeholder:text-fg-2 focus:border-accent"
       />
@@ -43,6 +43,18 @@ export function CommitBox({ projectId }: { projectId: string }) {
           Commit <span className="font-mono">{git.lastCommit}</span> créé.
         </p>
       )}
+      <label
+        className="flex items-center gap-2 text-[11px] text-fg-2"
+        title="Remplace le dernier commit (message et fichiers indexés)"
+      >
+        <input
+          type="checkbox"
+          checked={git?.amend ?? false}
+          onChange={(e) => panel.setAmend(projectId, e.target.checked)}
+          data-testid="commit-amend"
+        />
+        Modifier le dernier commit
+      </label>
       <div className="flex gap-2">
         <Button
           variant="ghost"
@@ -61,7 +73,7 @@ export function CommitBox({ projectId }: { projectId: string }) {
           onClick={() => void panel.commit(projectId)}
           data-testid="commit-button"
         >
-          Commit
+          {git?.amend ? 'Modifier' : 'Commit'}
         </Button>
       </div>
     </section>

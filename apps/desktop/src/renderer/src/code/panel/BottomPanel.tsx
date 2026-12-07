@@ -4,6 +4,8 @@ import { useChat, useRuntime } from '../../chat/runtime';
 import { IconChevron } from '../../shell/icons';
 import { PANEL_MIN } from '../panel-logic';
 import { DiffPanel } from './DiffPanel';
+import { GitBanners, GitToolbar } from './GitToolbar';
+import { HistoryPanel } from './HistoryPanel';
 import { TerminalPanel } from './TerminalPanel';
 import { BrowserSurface } from '../../browser/BrowserSurface';
 
@@ -74,7 +76,7 @@ export function BottomPanel({
           title="Afficher le panneau (Ctrl+J)"
         >
           <IconChevron />
-          Diff · Terminal
+          Diff · Historique · Terminal
         </button>
         {projectName && (
           <span
@@ -110,7 +112,7 @@ export function BottomPanel({
         onPointerUp={onPointerUp}
         onKeyDown={onHandleKey}
       />
-      <div className="flex shrink-0 items-center gap-2 px-3 pb-1">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 pb-1">
         <div role="tablist" aria-label="Panneau" className="flex gap-1">
           <button
             type="button"
@@ -126,6 +128,16 @@ export function BottomPanel({
                 {count}
               </span>
             ) : null}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'history'}
+            data-testid="tab-history"
+            className={tabClass(tab === 'history')}
+            onClick={() => panel.show('history')}
+          >
+            Historique
           </button>
           <button
             type="button"
@@ -162,8 +174,11 @@ export function BottomPanel({
             {projectName}
           </span>
         )}
-        <div className="ml-auto flex items-center gap-2 text-xs">
-          {tab === 'diff' && projectId && state === 'repo' && (
+        {(tab === 'diff' || tab === 'history') && projectId && state === 'repo' && (
+          <GitToolbar projectId={projectId} />
+        )}
+        <div className="ml-auto flex shrink-0 items-center gap-2 text-xs">
+          {(tab === 'diff' || tab === 'history') && projectId && state === 'repo' && (
             <>
               <div
                 role="group"
@@ -188,7 +203,11 @@ export function BottomPanel({
                 data-testid="diff-refresh"
                 disabled={loading}
                 className="rounded border border-line px-2 py-1 text-fg-2 hover:text-fg disabled:opacity-40"
-                onClick={() => void panel.refresh(projectId)}
+                onClick={() =>
+                  void (tab === 'history'
+                    ? Promise.all([panel.refresh(projectId), panel.loadLog(projectId)])
+                    : panel.refresh(projectId))
+                }
               >
                 {loading ? 'Actualisation…' : 'Actualiser'}
               </button>
@@ -215,9 +234,17 @@ export function BottomPanel({
           </p>
         ) : (
           <>
-            <div className="h-full" hidden={tab !== 'diff'}>
-              <DiffPanel projectId={projectId} />
-            </div>
+            {(tab === 'diff' || tab === 'history') && (
+              <div className="flex h-full min-h-0 flex-col">
+                <GitBanners projectId={projectId} />
+                <div className="min-h-0 flex-1" hidden={tab !== 'diff'}>
+                  <DiffPanel projectId={projectId} />
+                </div>
+                <div className="min-h-0 flex-1" hidden={tab !== 'history'}>
+                  <HistoryPanel projectId={projectId} visible={tab === 'history'} />
+                </div>
+              </div>
+            )}
             <div className="h-full" hidden={tab !== 'terminal'}>
               <TerminalPanel projectId={projectId} visible={tab === 'terminal'} />
             </div>

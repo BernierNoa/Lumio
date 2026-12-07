@@ -1,11 +1,5 @@
 import { z } from 'zod';
-import {
-  VoiceEngine,
-  VoiceId,
-  VoiceInputMode,
-  VoiceLanguage,
-  WhisperModelId,
-} from './voice';
+import { VoiceEngine, VoiceId, VoiceInputMode, VoiceLanguage, WhisperModelId } from './voice';
 
 export const SessionKind = z.enum(['chat', 'code']);
 export type SessionKind = z.infer<typeof SessionKind>;
@@ -191,6 +185,10 @@ export type GitFile = z.infer<typeof GitFile>;
 /** `not_repo` : proposer `git.init` ; `nested` : le dossier est dans un dépôt parent (opérations refusées). */
 export const GitState = z.enum(['repo', 'not_repo', 'nested']);
 
+/** Opération Git en cours (après un conflit) : à terminer (`git.continue`) ou à abandonner (`git.abort`). */
+export const GitOperation = z.enum(['merge', 'rebase', 'cherry-pick', 'revert']);
+export type GitOperation = z.infer<typeof GitOperation>;
+
 export const GitStatus = z.object({
   state: GitState,
   branch: z.string().nullable(),
@@ -198,8 +196,90 @@ export const GitStatus = z.object({
   files: z.array(GitFile),
   /** Plus de fichiers que la limite : la liste est tronquée. */
   truncated: z.boolean(),
+  /** Branche distante suivie (`origin/main`), `null` si aucune. */
+  upstream: z.string().nullable().optional(),
+  /** Commits locaux pas encore poussés / commits distants pas encore tirés (dernier `fetch`). */
+  ahead: z.number().int().nonnegative().optional(),
+  behind: z.number().int().nonnegative().optional(),
+  operation: GitOperation.nullable().optional(),
 });
 export type GitStatus = z.infer<typeof GitStatus>;
+
+/** Nom de branche ou référence fourni par le client (revalidé par le cœur : `validateBranchName`). */
+export const GitRefName = z.string().min(1).max(250);
+/** Identifiant de commit (hexadécimal, abrégé ou complet). */
+export const GitHash = z.string().regex(/^[0-9a-f]{4,64}$/i, 'Identifiant de commit invalide');
+
+export const GitBranch = z.object({
+  /** Nom court : `main`, ou `origin/main` pour une branche distante. */
+  name: z.string(),
+  remote: z.boolean(),
+  current: z.boolean(),
+  commit: z.string(),
+  subject: z.string(),
+  /** Date du dernier commit (ms epoch). */
+  date: z.number().int().nonnegative(),
+  upstream: z.string().nullable(),
+  ahead: z.number().int().nonnegative(),
+  behind: z.number().int().nonnegative(),
+  /** La branche suivie n'existe plus sur le serveur. */
+  gone: z.boolean(),
+});
+export type GitBranch = z.infer<typeof GitBranch>;
+
+export const GitRemote = z.object({
+  name: z.string(),
+  /** Adresse de récupération, sans identifiants (`https://jeton@…` est masqué). */
+  url: z.string(),
+});
+export type GitRemote = z.infer<typeof GitRemote>;
+
+export const GitBranches = z.object({
+  branches: z.array(GitBranch),
+  remotes: z.array(GitRemote),
+});
+export type GitBranches = z.infer<typeof GitBranches>;
+
+export const GitCommit = z.object({
+  hash: z.string(),
+  short: z.string(),
+  parents: z.array(z.string()),
+  author: z.string(),
+  email: z.string(),
+  /** Date d'auteur (ms epoch). */
+  date: z.number().int().nonnegative(),
+  /** Références qui pointent sur ce commit (`HEAD -> main`, `origin/main`, `tag: v1`). */
+  refs: z.array(z.string()),
+  subject: z.string(),
+});
+export type GitCommit = z.infer<typeof GitCommit>;
+
+export const GitCommitFile = z.object({
+  path: z.string(),
+  oldPath: z.string().optional(),
+  status: z.enum(['modified', 'added', 'deleted', 'renamed']),
+  additions: z.number().int().nonnegative(),
+  deletions: z.number().int().nonnegative(),
+  binary: z.boolean(),
+});
+export type GitCommitFile = z.infer<typeof GitCommitFile>;
+
+export const GitCommitDetail = GitCommit.extend({
+  /** Message complet (sujet + corps). */
+  message: z.string(),
+  files: z.array(GitCommitFile),
+  /** Diff du commit (par rapport à son premier parent). */
+  diff: z.object({ text: z.string(), binary: z.boolean(), tooLarge: z.boolean() }),
+});
+export type GitCommitDetail = z.infer<typeof GitCommitDetail>;
+
+export const GitStash = z.object({
+  /** Position dans la pile (`stash@{index}`). */
+  index: z.number().int().nonnegative(),
+  message: z.string(),
+  date: z.number().int().nonnegative(),
+});
+export type GitStash = z.infer<typeof GitStash>;
 
 export const GitDiff = z.object({
   path: z.string().optional(),

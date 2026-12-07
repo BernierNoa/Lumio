@@ -18,12 +18,16 @@ export interface TerminalHost {
   size(): { cols: number; rows: number };
 }
 
+/** Durée d'affichage d'un message de succès Git. */
+const INFO_TTL_MS = 5000;
+
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Actions du panneau Git / Terminal : orchestre le client WebSocket, le store et les terminaux. */
 export class PanelController {
   private readonly seq = new Map<string, number>();
   private readonly diffSeq = new Map<string, number>();
+  private readonly infoTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(
     private readonly client: CoreClient,
@@ -70,7 +74,7 @@ export class PanelController {
     this.store.actions.setPanel({ open: !open });
   }
 
-  show(tab: 'diff' | 'terminal' | 'preview'): void {
+  show(tab: 'diff' | 'history' | 'terminal' | 'preview'): void {
     this.store.actions.setPanel({ open: true, tab });
   }
 
@@ -176,10 +180,12 @@ export class PanelController {
         type: 'git.commit',
         projectId,
         message: g.commitMessage,
+        ...(g.amend ? { amend: true } : {}),
       });
       if (r.command !== 'git.commit') return;
       actions.patchGit(projectId, {
         committing: false,
+        amend: false,
         commitMessage: '',
         lastCommit: r.data.commit,
         status: r.data.status,
@@ -212,6 +218,291 @@ export class PanelController {
     } catch (e) {
       this.store.actions.patchGit(projectId, { error: message(e) });
     }
+  }
+
+  setAmend(projectId: string, amend: boolean): void {
+    this.store.actions.patchGit(projectId, { amend });
+  }
+
+  clearInfo(projectId: string): void {
+    this.store.actions.patchGit(projectId, { info: null, error: null });
+  }
+
+  /**
+   * Opération Git « longue » (une à la fois par projet) : libellé affiché pendant l'exécution, erreur ou résumé
+   * ensuite, puis rafraîchissement du statut, des branches et de l'historique déjà chargés.
+   */
+  private async op<T>(
+    projectId: string,
+    label: string,
+    run: () => Promise<T>,
+    after?: (result: T) => string | null | void,
+  ): Promise<T | undefined> {
+    const { actions } = this.store;
+    if (this.store.getState().git[projectId]?.busy) return undefined;
+    actions.patchGit(projectId, { busy: label, error: null, info: null });
+    try {
+      const result = await run();
+      const info = after?.(result) ?? null;
+      await this.reloadAll(projectId);
+      actions.patchGit(projectId, { busy: null, info });
+      // Un succès s'efface seul ; une erreur reste jusqu'à ce qu'on la ferme.
+      if (info) {
+        clearTimeout(this.infoTimers.get(projectId));
+        this.infoTimers.set(
+          projectId,
+          setTimeout(() => {
+            if (this.store.getState().git[projectId]?.info === info)
+              actions.patchGit(projectId, { info: null });
+          }, INFO_TTL_MS),
+        );
+      }
+      return result;
+    } catch (e) {
+      // Rafraîchir d'abord (l'état a pu changer, ex. conflit) : `refresh` efface l'erreur précédente.
+      await this.reloadAll(projectId).catch(() => undefined);
+      actions.patchGit(projectId, { busy: null, error: message(e) });
+      return undefined;
+    }
+  }
+
+  private async reloadAll(projectId: string): Promise<void> {
+    const g = this.store.getState().git[projectId];
+    await this.refresh(projectId);
+    if (g?.branches) await this.loadBranches(projectId);
+    if (g?.log.length) await this.loadLog(projectId);
+  }
+
+  async loadBranches(projectId: string): Promise<void> {
+    try {
+      const [b, s] = await Promise.all([
+        this.client.request({ type: 'git.branches', projectId }),
+        this.client.request({ type: 'git.stashList', projectId }),
+      ]);
+      if (b.command === 'git.branches')
+        this.store.actions.patchGit(projectId, {
+          branches: { branches: b.data.branches, remotes: b.data.remotes },
+        });
+      if (s.command === 'git.stashList')
+        this.store.actions.patchGit(projectId, { stashes: s.data.stashes });
+    } catch (e) {
+      this.store.actions.patchGit(projectId, { error: message(e) });
+    }
+  }
+
+  async checkout(projectId: string, branch: string): Promise<void> {
+    await this.op(
+      projectId,
+      `Bascule sur ${branch}…`,
+      () => this.client.request({ type: 'git.checkout', projectId, branch }),
+      (r) =>
+        r.command === 'git.checkout' ? `Branche ${r.data.status.branch ?? branch} active.` : null,
+    );
+  }
+
+  async createBranch(projectId: string, name: string, from?: string): Promise<boolean> {
+    const r = await this.op(
+      projectId,
+      `Création de ${name}…`,
+      () =>
+        this.client.request({
+          type: 'git.createBranch',
+          projectId,
+          name,
+          checkout: true,
+          ...(from ? { from } : {}),
+        }),
+      () => `Branche ${name} créée.`,
+    );
+    return r !== undefined;
+  }
+
+  async deleteBranch(projectId: string, name: string, force = false): Promise<void> {
+    await this.op(
+      projectId,
+      `Suppression de ${name}…`,
+      () => this.client.request({ type: 'git.deleteBranch', projectId, name, force }),
+      () => `Branche ${name} supprimée.`,
+    );
+  }
+
+  async merge(projectId: string, branch: string): Promise<void> {
+    await this.op(
+      projectId,
+      `Fusion de ${branch}…`,
+      () => this.client.request({ type: 'git.merge', projectId, branch }),
+      (r) =>
+        r.command === 'git.merge' && r.data.status.operation
+          ? `Conflits pendant la fusion de ${branch} : résous-les puis Continue.`
+          : `${branch} fusionnée.`,
+    );
+  }
+
+  async fetch(projectId: string): Promise<void> {
+    await this.op(
+      projectId,
+      'Récupération…',
+      () => this.client.request({ type: 'git.fetch', projectId }),
+      (r) =>
+        r.command === 'git.fetch'
+          ? r.data.status.behind
+            ? `${r.data.status.behind} commit(s) à tirer.`
+            : 'À jour avec le distant.'
+          : null,
+    );
+  }
+
+  async pull(
+    projectId: string,
+    strategy: 'ff-only' | 'merge' | 'rebase' = 'ff-only',
+  ): Promise<void> {
+    await this.op(
+      projectId,
+      'Tirage…',
+      () => this.client.request({ type: 'git.pull', projectId, strategy }),
+      (r) =>
+        r.command === 'git.pull' && r.data.status.operation
+          ? 'Conflits pendant le tirage : résous-les puis Continue.'
+          : 'Branche mise à jour.',
+    );
+  }
+
+  async push(projectId: string, forceWithLease = false): Promise<void> {
+    await this.op(
+      projectId,
+      forceWithLease ? 'Envoi forcé…' : 'Envoi…',
+      () => this.client.request({ type: 'git.push', projectId, forceWithLease }),
+      (r) =>
+        r.command === 'git.push' ? `Poussé vers ${r.data.status.upstream ?? 'le distant'}.` : null,
+    );
+  }
+
+  async continueOperation(projectId: string): Promise<void> {
+    await this.op(
+      projectId,
+      'Finalisation…',
+      () => this.client.request({ type: 'git.continue', projectId }),
+      () => 'Opération terminée.',
+    );
+  }
+
+  async abortOperation(projectId: string): Promise<void> {
+    await this.op(
+      projectId,
+      'Abandon…',
+      () => this.client.request({ type: 'git.abort', projectId }),
+      () => 'Opération abandonnée : retour à l’état précédent.',
+    );
+  }
+
+  /** Abandon de modifications : appelé seulement après confirmation dans l'interface. */
+  async discard(projectId: string, paths: string[]): Promise<void> {
+    await this.op(
+      projectId,
+      'Abandon des modifications…',
+      () => this.client.request({ type: 'git.discard', projectId, paths }),
+      () => (paths.length > 1 ? `${paths.length} fichiers restaurés.` : `${paths[0]} restauré.`),
+    );
+  }
+
+  async stash(projectId: string, msg?: string): Promise<void> {
+    await this.op(
+      projectId,
+      'Remise…',
+      () =>
+        this.client.request({
+          type: 'git.stash',
+          projectId,
+          includeUntracked: true,
+          ...(msg?.trim() ? { message: msg.trim() } : {}),
+        }),
+      (r) => {
+        if (r.command === 'git.stash')
+          this.store.actions.patchGit(projectId, { stashes: r.data.stashes });
+        return 'Modifications remisées.';
+      },
+    );
+  }
+
+  async stashApply(projectId: string, index: number, pop: boolean): Promise<void> {
+    await this.op(
+      projectId,
+      pop ? 'Restauration de la remise…' : 'Application de la remise…',
+      () => this.client.request({ type: 'git.stashApply', projectId, index, pop }),
+      (r) => {
+        if (r.command === 'git.stashApply')
+          this.store.actions.patchGit(projectId, { stashes: r.data.stashes });
+        return pop ? 'Remise restaurée et retirée.' : 'Remise appliquée.';
+      },
+    );
+  }
+
+  async stashDrop(projectId: string, index: number): Promise<void> {
+    await this.op(
+      projectId,
+      'Suppression de la remise…',
+      () => this.client.request({ type: 'git.stashDrop', projectId, index }),
+      (r) => {
+        if (r.command === 'git.stashDrop')
+          this.store.actions.patchGit(projectId, { stashes: r.data.stashes });
+        return 'Remise supprimée.';
+      },
+    );
+  }
+
+  // ───────── historique ─────────
+
+  private logSeq = new Map<string, number>();
+
+  /** Charge (ou recharge) la première page de l'historique ; `more` ajoute la page suivante. */
+  async loadLog(projectId: string, more = false): Promise<void> {
+    const n = (this.logSeq.get(projectId) ?? 0) + 1;
+    this.logSeq.set(projectId, n);
+    const { actions } = this.store;
+    const g = this.store.getState().git[projectId];
+    const skip = more ? (g?.log.length ?? 0) : 0;
+    actions.patchGit(projectId, { logLoading: true, logError: null });
+    try {
+      const r = await this.client.request({ type: 'git.log', projectId, limit: 100, skip });
+      if (this.logSeq.get(projectId) !== n || r.command !== 'git.log') return;
+      const log = more ? [...(g?.log ?? []), ...r.data.commits] : r.data.commits;
+      actions.patchGit(projectId, { log, logHasMore: r.data.hasMore, logLoading: false });
+      const selected = this.store.getState().git[projectId]?.selectedCommit;
+      if (!more && (!selected || !log.some((c) => c.hash === selected)) && log[0])
+        await this.selectCommit(projectId, log[0].hash);
+    } catch (e) {
+      if (this.logSeq.get(projectId) === n)
+        actions.patchGit(projectId, { logLoading: false, logError: message(e) });
+    }
+  }
+
+  private showSeq = new Map<string, number>();
+
+  async selectCommit(projectId: string, hash: string): Promise<void> {
+    const n = (this.showSeq.get(projectId) ?? 0) + 1;
+    this.showSeq.set(projectId, n);
+    const { actions } = this.store;
+    actions.patchGit(projectId, {
+      selectedCommit: hash,
+      commitDetailLoading: true,
+      commitFile: null,
+    });
+    try {
+      const r = await this.client.request({ type: 'git.show', projectId, commit: hash });
+      if (this.showSeq.get(projectId) !== n || r.command !== 'git.show') return;
+      actions.patchGit(projectId, { commitDetail: r.data.commit, commitDetailLoading: false });
+    } catch (e) {
+      if (this.showSeq.get(projectId) === n)
+        actions.patchGit(projectId, {
+          commitDetail: null,
+          commitDetailLoading: false,
+          logError: message(e),
+        });
+    }
+  }
+
+  selectCommitFile(projectId: string, path: string | null): void {
+    this.store.actions.patchGit(projectId, { commitFile: path });
   }
 
   // ───────── terminal ─────────

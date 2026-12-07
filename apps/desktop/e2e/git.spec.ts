@@ -236,3 +236,69 @@ test('terminal : commande dans le dossier du projet, historique conservé, aucun
   await app.close();
   await expect.poll(() => alive(pidB), { timeout: 10_000 }).toBe(false);
 });
+
+test('Git complet : branche, historique, abandon de modifications, remise', async () => {
+  const repo = makeRealRepo('depot-git');
+  const git = (...args: string[]) =>
+    execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: 'pipe' });
+  const { app, page, errors } = await launch(newUserData(), {
+    LUMIO_E2E_PICK_FOLDER: repo,
+    LUMIO_FAKE_DELAY: '20',
+  });
+  await addProjectAndSession(page);
+  await expect(page.getByTestId('git-toolbar')).toBeVisible();
+  await expect(page.getByTestId('git-current-branch')).toHaveText('main');
+
+  // Créer une branche depuis le menu (la recherche sert aussi à créer)
+  await page.getByTestId('git-branch-button').click();
+  await page.getByTestId('git-branch-search').fill('feat/essai');
+  await page.getByTestId('git-branch-create').click();
+  await expect(page.getByTestId('git-current-branch')).toHaveText('feat/essai');
+  expect(git('branch', '--show-current').trim()).toBe('feat/essai');
+
+  // Abandonner une modification (avec confirmation)
+  writeFileSync(join(repo, 'README.md'), '# Modifié\n');
+  await page.getByTestId('diff-refresh').click();
+  const row = page.locator('[data-testid="git-file"][data-path="README.md"]');
+  await expect(row).toBeVisible();
+  await row.hover();
+  await row.getByTestId('git-discard').click();
+  await page.getByTestId('confirm-action').click();
+  await expect(page.getByTestId('git-clean')).toBeVisible();
+  expect(readFileSync(join(repo, 'README.md'), 'utf8')).toBe('# Projet\n');
+
+  // Remiser puis restaurer
+  writeFileSync(join(repo, 'notes.md'), 'idée\n');
+  await page.getByTestId('diff-refresh').click();
+  await expect(page.locator('[data-testid="git-file"][data-path="notes.md"]')).toBeVisible();
+  await page.getByTestId('git-stash-button').click();
+  await page.getByTestId('git-stash-message').fill('mes notes');
+  await page.getByTestId('git-stash-save').click();
+  await expect(page.getByTestId('git-clean')).toBeVisible();
+  expect(existsSync(join(repo, 'notes.md'))).toBe(false);
+  await page.getByTestId('git-stash-button').click();
+  await expect(page.getByTestId('git-stash-row')).toContainText('mes notes');
+  await page.getByTestId('git-stash-pop').click();
+  await expect(page.locator('[data-testid="git-file"][data-path="notes.md"]')).toBeVisible();
+
+  // Historique : commit puis affichage dans l'onglet
+  git('add', '-A');
+  git('commit', '-q', '-m', 'ajout des notes');
+  await page.getByTestId('tab-history').click();
+  await expect(page.getByTestId('git-commit')).toHaveCount(2);
+  await expect(page.getByTestId('git-commit').first()).toContainText('ajout des notes');
+  await expect(page.getByTestId('commit-detail')).toContainText('ajout des notes');
+  await expect(page.getByTestId('commit-files')).toContainText('notes.md');
+  await page.getByTestId('git-commit').nth(1).click();
+  await expect(page.getByTestId('commit-detail')).toContainText('initial');
+  await snap(page, 'git-history');
+
+  // Revenir sur main
+  await page.getByTestId('git-branch-button').click();
+  await page
+    .locator('[data-testid="git-branch-row"][data-branch="main"] [role="menuitem"]')
+    .click();
+  await expect(page.getByTestId('git-current-branch')).toHaveText('main');
+  expect(errors).toEqual([]);
+  await app.close();
+});

@@ -15,7 +15,10 @@
 - Utiliser une clé API (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `GOOGLE_API_KEY` sont retirées de l'environnement).
 - Laisser des secrets MCP sur le disque : les dossiers temporaires par session (`0700`, fichiers `0600`) générés pour Codex/Antigravity sont supprimés à la fermeture de la session ; pour Codex, les valeurs transitent uniquement par l'environnement enfant, jamais dans `argv`.
 - Lire autre chose que la section `mcpServers` de `~/.claude.json`.
-- Exécuter une commande Git destructive (reset, clean, checkout de fichier, push, force).
+- Exécuter une commande Git destructive de sa propre initiative : jamais de `reset --hard`, de `clean` ni de push
+  `--force` simple. Les opérations du panneau Git qui peuvent perdre des données (abandon de modifications,
+  suppression de branche, `stash drop`, push `--force-with-lease`) ne partent qu'après une confirmation explicite
+  dans l'interface, et l'abandon ne touche que les fichiers choisis (jamais un dossier entier).
 - Laisser l'agent piloter le terminal intégré, ni choisir lui-même un dossier hors projet.
 - Se mettre à jour toute seule ni envoyer de télémétrie.
 
@@ -48,4 +51,5 @@ première connexion, toute modification refusée sans nouvelle confirmation). Mo
 par safeStorage (`remote:<id>`), clé privée laissée sur le PC. Le cœur distant n'écoute que sur 127.0.0.1 du serveur
 (accès par le tunnel SSH, jeton propre au serveur, fichiers 0600 dans `~/.lumio-server/data`). Le paquet installé est
 vérifié par le SHA-256 publié avec la release. Détails : [remote.md](remote.md).
+
 - **Recherche globale** : l'index `search_fts` duplique, dans la même base locale, le texte des messages déjà stocké dans `events` (déjà expurgé des secrets MCP) ; il suit les suppressions de sessions. Les requêtes sont neutralisées (pas de syntaxe FTS5 transmise telle quelle).

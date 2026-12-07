@@ -2,6 +2,8 @@ import { z } from 'zod';
 import {
   Effort,
   Engine,
+  GitHash,
+  GitRefName,
   Id,
   McpEnvName,
   McpHeaderName,
@@ -24,13 +26,7 @@ import {
   ChatProjectName,
   ChatProjectPatch,
 } from './chat-projects';
-import {
-  MEDIA_BASE64_SCHEMA,
-  MEDIA_MAX_PER_MESSAGE,
-  MediaId,
-  MediaName,
-  MediaType,
-} from './media';
+import { MEDIA_BASE64_SCHEMA, MEDIA_MAX_PER_MESSAGE, MediaId, MediaName, MediaType } from './media';
 import {
   VOICE_AUDIO_BASE64_MAX_CHARS,
   VOICE_TTS_MAX_CHARS,
@@ -199,12 +195,69 @@ export const clientCommands = [
     query: z.string().max(200).default(''),
     limit: z.number().int().min(1).max(100).default(30),
   }),
-  /** Git (Phase 5) : exécuté par le core dans le dossier du projet, jamais par le renderer. Aucune commande destructive. */
+  /**
+   * Git : exécuté par le core dans le dossier du projet, jamais par le renderer. Les commandes qui perdent
+   * des modifications (`git.discard`, `git.stashDrop`, `git.deleteBranch`, `git.push` forcé) ne partent
+   * qu'après une confirmation explicite dans l'interface.
+   */
   cmd('git.status', projectRef),
   cmd('git.diff', { ...projectRef, path: RelPath.optional() }),
   cmd('git.stage', { ...projectRef, paths: z.array(RelPath).min(1).max(500) }),
   cmd('git.unstage', { ...projectRef, paths: z.array(RelPath).min(1).max(500) }),
-  cmd('git.commit', { ...projectRef, message: z.string().max(20_000) }),
+  cmd('git.commit', {
+    ...projectRef,
+    message: z.string().max(20_000),
+    /** Remplace le dernier commit (message + fichiers indexés). */
+    amend: z.boolean().optional(),
+  }),
+  /** Abandonne les modifications de fichiers (retour à HEAD ; un fichier nouveau est supprimé). */
+  cmd('git.discard', { ...projectRef, paths: z.array(RelPath).min(1).max(500) }),
+  cmd('git.branches', projectRef),
+  cmd('git.log', {
+    ...projectRef,
+    /** Branche ou référence (défaut : HEAD). */
+    ref: GitRefName.optional(),
+    limit: z.number().int().min(1).max(500).default(100),
+    skip: z.number().int().min(0).max(1_000_000).default(0),
+  }),
+  cmd('git.show', { ...projectRef, commit: GitHash }),
+  /** Bascule sur une branche ; une branche distante (`origin/x`) crée la branche locale qui la suit. */
+  cmd('git.checkout', { ...projectRef, branch: GitRefName }),
+  cmd('git.createBranch', {
+    ...projectRef,
+    name: GitRefName,
+    /** Point de départ (défaut : HEAD). */
+    from: GitRefName.optional(),
+    checkout: z.boolean().default(true),
+  }),
+  /** `git branch -d` : refuse une branche non fusionnée (sauf `force`, après confirmation). */
+  cmd('git.deleteBranch', { ...projectRef, name: GitRefName, force: z.boolean().default(false) }),
+  /** Fusionne une branche dans la branche courante. */
+  cmd('git.merge', { ...projectRef, branch: GitRefName }),
+  cmd('git.fetch', projectRef),
+  cmd('git.pull', {
+    ...projectRef,
+    strategy: z.enum(['ff-only', 'merge', 'rebase']).default('ff-only'),
+  }),
+  /** Pousse la branche courante (crée sa branche distante au premier envoi). */
+  cmd('git.push', { ...projectRef, forceWithLease: z.boolean().default(false) }),
+  /** Termine une fusion / un rebase après résolution des conflits. */
+  cmd('git.continue', projectRef),
+  /** Abandonne la fusion / le rebase en cours (retour à l'état d'avant). */
+  cmd('git.abort', projectRef),
+  cmd('git.stashList', projectRef),
+  cmd('git.stash', {
+    ...projectRef,
+    message: z.string().max(500).optional(),
+    includeUntracked: z.boolean().default(true),
+  }),
+  cmd('git.stashApply', {
+    ...projectRef,
+    index: z.number().int().min(0).max(10_000),
+    /** Retire aussi la remise de la pile (`stash pop`). */
+    pop: z.boolean().default(false),
+  }),
+  cmd('git.stashDrop', { ...projectRef, index: z.number().int().min(0).max(10_000) }),
   /** Jamais déclenché automatiquement : seulement sur demande explicite de l'utilisateur. */
   cmd('git.init', projectRef),
   cmd('git.suggestMessage', projectRef),

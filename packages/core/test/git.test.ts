@@ -281,22 +281,18 @@ describe('ProjectGit (dépôt temporaire)', () => {
     }
   });
 
-  it("n'expose aucune commande destructive", async () => {
+  it('aucune commande destructive globale (reset, clean, --hard, --force brut)', async () => {
     const { readFileSync } = await import('node:fs');
     const src = readFileSync(new URL('../src/git.ts', import.meta.url), 'utf8');
-    for (const forbidden of [
-      '--hard',
-      "'clean'",
-      "'checkout'",
-      "'push'",
-      '--force',
-      "'restore', '--",
-    ]) {
-      if (forbidden === "'restore', '--") continue;
+    for (const forbidden of ['--hard', "'clean'", "'checkout'", "'--force'", "'-f'"]) {
       expect(src).not.toContain(forbidden);
     }
     expect(src).not.toMatch(/'reset'/);
-    expect(src.match(/'restore'/g)?.length).toBe(1); // uniquement `restore --staged`
-    expect(src).toContain("'restore', '--staged'");
+    // Le seul envoi forcé possible est `--force-with-lease` (refusé si le distant a bougé), après confirmation.
+    expect(src.match(/--force(?!-with-lease)/g)).toBeNull();
+    expect(src).toContain("'--force-with-lease'");
+    // `restore` : désindexer, ou abandonner des fichiers NOMMÉS (jamais tout le dépôt).
+    expect(src).toContain("'restore', '--staged', '--'");
+    expect(src).toContain("'restore', '--source=HEAD', '--staged', '--worktree', '--', ...restore");
   });
 });

@@ -6,7 +6,11 @@ import {
   type Effort,
   type CoreInfo,
   type CoreStatus,
+  type GitBranches,
+  type GitCommit,
+  type GitCommitDetail,
   type GitDiff,
+  type GitStash,
   type GitStatus,
   type McpServerInfo,
   type ProjectInfo,
@@ -57,6 +61,24 @@ export interface GitPanelState {
   suggesting: boolean;
   commitError: string | null;
   lastCommit: string | null;
+  /** Le prochain commit remplace le dernier (`--amend`). */
+  amend: boolean;
+  branches: GitBranches | null;
+  stashes: GitStash[];
+  /** Opération Git longue en cours (libellé affiché), une seule à la fois par projet. */
+  busy: string | null;
+  /** Résultat lisible de la dernière opération (fetch, pull, push…). */
+  info: string | null;
+  /** Historique (onglet Historique). */
+  log: GitCommit[];
+  logHasMore: boolean;
+  logLoading: boolean;
+  logError: string | null;
+  selectedCommit: string | null;
+  commitDetail: GitCommitDetail | null;
+  commitDetailLoading: boolean;
+  /** Fichier choisi dans le détail du commit (`null` = tous). */
+  commitFile: string | null;
 }
 
 export const emptyGit = (): GitPanelState => ({
@@ -72,13 +94,26 @@ export const emptyGit = (): GitPanelState => ({
   suggesting: false,
   commitError: null,
   lastCommit: null,
+  amend: false,
+  branches: null,
+  stashes: [],
+  busy: null,
+  info: null,
+  log: [],
+  logHasMore: false,
+  logLoading: false,
+  logError: null,
+  selectedCommit: null,
+  commitDetail: null,
+  commitDetailLoading: false,
+  commitFile: null,
 });
 
 /** Panneau du bas de l'onglet Code (Diff / Terminal). */
 export interface PanelState {
   open: boolean;
   height: number;
-  tab: 'diff' | 'terminal' | 'preview';
+  tab: 'diff' | 'history' | 'terminal' | 'preview';
   viewMode: 'unified' | 'split';
 }
 
@@ -160,7 +195,7 @@ export interface ChatState {
 
 export const DEFAULT_PANEL: PanelState = {
   open: true,
-  height: 220,
+  height: 300,
   tab: 'diff',
   viewMode: 'unified',
 };
@@ -445,15 +480,14 @@ export function createChatStore() {
     setCodeWorkspace(ws: CodeWorkspace) {
       set({ codeWorkspace: ws, selectedCodeId: activeCodeSessionId(ws) });
     },
-    openCodeSession(
-      sessionId: string,
-      mode: 'tab' | 'split' = 'tab',
-      targetPaneId?: string,
-    ) {
+    openCodeSession(sessionId: string, mode: 'tab' | 'split' = 'tab', targetPaneId?: string) {
       set((s) =>
         applyWorkspace(
           s,
-          openInWorkspace(s.codeWorkspace, sessionId, { mode, ...(targetPaneId ? { targetPaneId } : {}) }),
+          openInWorkspace(s.codeWorkspace, sessionId, {
+            mode,
+            ...(targetPaneId ? { targetPaneId } : {}),
+          }),
         ),
       );
     },
@@ -493,9 +527,7 @@ export function createChatStore() {
     },
     setCodeDraft(sessionId: string, text: string) {
       set((s) => ({
-        codeDrafts: text
-          ? { ...s.codeDrafts, [sessionId]: text }
-          : omit(s.codeDrafts, sessionId),
+        codeDrafts: text ? { ...s.codeDrafts, [sessionId]: text } : omit(s.codeDrafts, sessionId),
       }));
     },
     selectCode(sessionId: string | null) {

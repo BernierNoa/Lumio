@@ -32,7 +32,9 @@ export function stagedCount(status: GitStatus | null): number {
 export function commitBlocker(git: GitPanelState | undefined): string | null {
   if (!git?.status || git.status.state !== 'repo') return 'Pas de dépôt Git';
   if (git.committing) return 'Commit en cours…';
-  if (stagedCount(git.status) === 0) return 'Coche au moins un fichier';
+  if (git.status.files.some((f) => f.status === 'conflicted')) return 'Résous d’abord les conflits';
+  if (stagedCount(git.status) === 0 && !git.amend && git.status.operation !== 'merge')
+    return 'Coche au moins un fichier';
   if (!git.commitMessage.trim()) return 'Saisis un message';
   return null;
 }
@@ -93,7 +95,12 @@ export function loadPanelPrefs(): Partial<PanelState> {
     const out: Partial<PanelState> = {};
     if (typeof raw['open'] === 'boolean') out.open = raw['open'];
     if (typeof raw['height'] === 'number') out.height = raw['height'];
-    if (raw['tab'] === 'diff' || raw['tab'] === 'terminal' || raw['tab'] === 'preview')
+    if (
+      raw['tab'] === 'diff' ||
+      raw['tab'] === 'history' ||
+      raw['tab'] === 'terminal' ||
+      raw['tab'] === 'preview'
+    )
       out.tab = raw['tab'];
     if (raw['viewMode'] === 'unified' || raw['viewMode'] === 'split')
       out.viewMode = raw['viewMode'];
@@ -109,3 +116,53 @@ export function savePanelPrefs(panel: PanelState): void {
     /* stockage indisponible : les valeurs par défaut s'appliquent */
   }
 }
+
+/** Découpe un diff multi-fichiers (`git show`) en morceaux par fichier (clé : nouveau chemin). */
+export function splitDiffByFile(text: string): Map<string, string> {
+  const out = new Map<string, string>();
+  const parts = text.split(/^(?=diff --git )/m);
+  for (const part of parts) {
+    if (!part.startsWith('diff --git ')) continue;
+    const plus = /^\+\+\+ b\/(.+)$/m.exec(part)?.[1];
+    const header = /^diff --git a\/.+? b\/(.+)$/m.exec(part)?.[1];
+    const rename = /^rename to (.+)$/m.exec(part)?.[1];
+    const key = plus ?? rename ?? header;
+    if (key) out.set(key, part);
+  }
+  return out;
+}
+
+/** Date relative courte en français (« à l’instant », « il y a 3 h », « 12 mars »). */
+export function relativeDate(ms: number, now: number): string {
+  const s = Math.max(0, Math.round((now - ms) / 1000));
+  if (s < 60) return 'à l’instant';
+  const m = Math.round(s / 60);
+  if (m < 60) return `il y a ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `il y a ${h} h`;
+  const d = Math.round(h / 24);
+  if (d < 7) return `il y a ${d} j`;
+  const date = new Date(ms);
+  const sameYear = new Date(now).getFullYear() === date.getFullYear();
+  return date.toLocaleDateString('fr-FR', {
+    day: 'numeric',
+    month: 'short',
+    ...(sameYear ? {} : { year: 'numeric' }),
+  });
+}
+
+/** Résumé avance / retard d'une branche suivie (`↑2 ↓1`), vide si à jour ou sans suivi. */
+export function syncLabel(status: GitStatus | null | undefined): string {
+  if (!status?.upstream) return '';
+  const parts: string[] = [];
+  if (status.ahead) parts.push(`↑${status.ahead}`);
+  if (status.behind) parts.push(`↓${status.behind}`);
+  return parts.join(' ');
+}
+
+export const OPERATION_LABEL: Record<NonNullable<GitStatus['operation']>, string> = {
+  merge: 'Fusion',
+  rebase: 'Rebase',
+  'cherry-pick': 'Cherry-pick',
+  revert: 'Revert',
+};

@@ -246,6 +246,23 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         launch.statuses = [];
         launch.secretValues = [];
       }
+      // Chat classique : accès au MCP `lumio_agents` (lecture et modification des agents créés) si des agents existent.
+      if (
+        toolsOn &&
+        session.kind === 'chat' &&
+        bound.agentsUrl &&
+        ref.agents?.list().length &&
+        !launch.servers[AGENTS_MCP_NAME]
+      ) {
+        const token = agentToken(agentsSecret, session.id);
+        launch.servers[AGENTS_MCP_NAME] = {
+          type: 'http',
+          url: bound.agentsUrl,
+          headers: { Authorization: `Bearer ${token}`, [AGENTS_SESSION_HEADER]: session.id },
+        };
+        launch.statuses.push({ name: AGENTS_MCP_NAME, status: 'pending' });
+        launch.secretValues.push(token);
+      }
       const browserOn =
         session.browserEnabled ??
         (session.kind === 'chat' ? s.chatTools && s.browserForAgent : s.browserForAgent);
@@ -285,7 +302,12 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     logger,
   });
   ref.agents = agents;
-  const agentsMcp = createAgentsMcpHandler({ agents, secret: agentsSecret, logger });
+  const agentsMcp = createAgentsMcpHandler({
+    agents,
+    secret: agentsSecret,
+    logger,
+    isChatSession: (sid) => repo.getSession(sid)?.kind === 'chat' && !agents.ofSession(sid),
+  });
 
   const browserMcp = createBrowserMcpHandler({ backend: browser, token: browserToken, logger });
   const artifacts = new ArtifactStore();

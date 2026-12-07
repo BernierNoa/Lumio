@@ -1,16 +1,20 @@
 import { AgentDraft, cronMatches, nextCronRun, parseCron, type AgentEvent } from '@lumio/protocol';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
 import { CLAUDE_CAPABILITIES, type AdapterStartOptions } from '../src/adapter';
 import { FakeAdapter } from '../src/adapters/fake';
 import { AgentService, type AgentChange } from '../src/agents';
 import { agentToken } from '../src/agents-mcp';
+import { startCore, type CoreHandle } from '../src/server';
 import { SessionManager } from '../src/session-manager';
 import { openStorage, type Storage } from '../src/storage/db';
 import { Repo } from '../src/storage/repo';
-import { fixture } from './helpers';
+import { fixture, waitFor } from './helpers';
 
 let storage: Storage;
 let chatsDir: string;
@@ -175,5 +179,217 @@ describe('Agents', () => {
   it('jeton du MCP des agents propre à chaque session', () => {
     expect(agentToken('s', 'a')).not.toBe(agentToken('s', 'b'));
     expect(agentToken('s', 'a')).toHaveLength(64);
+  });
+});
+
+describe('MCP lumio_agents depuis une conversation Chat classique', () => {
+  const handles: Array<{ close: () => Promise<void> }> = [];
+  const TOKEN = 'agents-chat-test-token-123456';
+
+  afterEach(async () => {
+    while (handles.length) await handles.pop()!.close();
+  });
+
+  async function setupCore() {
+    const starts: AdapterStartOptions[] = [];
+    const inner = new FakeAdapter({ fixture: fixture('fake-chat.jsonl') });
+    const core: CoreHandle = await startCore({
+      dataDir: ':memory:',
+      token: TOKEN,
+      adapters: {
+        fake: {
+          engine: 'fake',
+          capabilities: CLAUDE_CAPABILITIES,
+          start: (o, sink) => {
+            starts.push(o);
+            return inner.start(o, sink);
+          },
+        },
+      },
+    });
+    const ws = new WebSocket(`${core.url}?token=${TOKEN}`);
+    const messages: Array<Record<string, unknown>> = [];
+    ws.on('message', (d) => messages.push(JSON.parse(String(d))));
+    await new Promise<void>((res, rej) => {
+      ws.once('open', res);
+      ws.once('error', rej);
+    });
+    let seq = 0;
+    const call = (type: string, body: Record<string, unknown> = {}) =>
+      new Promise<Record<string, unknown>>((resolve, reject) => {
+        const id = `r-${++seq}`;
+        const onMsg = (raw: WebSocket.RawData) => {
+          const m = JSON.parse(String(raw)) as Record<string, unknown>;
+          if (m['id'] !== id) return;
+          ws.off('message', onMsg);
+          if (m['type'] === 'error')
+            reject(new Error(String((m['error'] as { message: string }).message)));
+          else resolve(m);
+        };
+        ws.on('message', onMsg);
+        ws.send(JSON.stringify({ id, type, ...body }));
+      });
+    handles.push({
+      close: async () => {
+        ws.close();
+        await core.close();
+      },
+    });
+    return { call, messages, starts };
+  }
+
+  it('n’injecte pas lumio_agents tant qu’aucun agent n’existe', async () => {
+    const { call, starts } = await setupCore();
+    const created = (await call('session.create', {
+      kind: 'chat',
+      engine: 'fake',
+      permissionMode: 'default',
+    })) as { data: { session: { id: string } } };
+    await call('session.send', { sessionId: created.data.session.id, text: 'bonjour' });
+    await waitFor(() => starts.length > 0 || undefined, 5000, 'démarrage chat');
+    expect(starts[0]?.mcpServers?.['lumio_agents']).toBeUndefined();
+    expect(starts[0]?.systemPromptAppend).toBeUndefined();
+  });
+
+  it('permet à un chat classique de lister, lire et modifier un agent existant via MCP', async () => {
+    const { call, messages, starts } = await setupCore();
+    const createdAgent = (await call('agent.create', {
+      draft: {
+        name: 'Veille',
+        role: 'Suit l’actualité tech',
+        instructions: 'Style concis',
+        mission: 'Résumer les news',
+        context: 'Secteur IA',
+        schedule: '0 8 * * *',
+        scheduleEnabled: false,
+      },
+    })) as { data: { agent: { id: string; name: string } } };
+    const agentId = createdAgent.data.agent.id;
+
+    // Un chat avec toolsEnabled=false ne reçoit pas lumio_agents.
+    const noTools = (await call('session.create', {
+      kind: 'chat',
+      engine: 'fake',
+      permissionMode: 'default',
+      toolsEnabled: false,
+    })) as { data: { session: { id: string } } };
+    await call('session.send', { sessionId: noTools.data.session.id, text: 'salut' });
+    await waitFor(() => starts.length >= 1 || undefined, 5000, 'démarrage sans outils');
+    expect(starts[0]?.mcpServers?.['lumio_agents']).toBeUndefined();
+
+    // Un chat classique reçoit lumio_agents + consigne dans le prompt système.
+    const chat = (await call('session.create', {
+      kind: 'chat',
+      engine: 'fake',
+      permissionMode: 'default',
+    })) as { data: { session: { id: string } } };
+    await call('session.send', { sessionId: chat.data.session.id, text: 'modifie mon agent Veille' });
+    await waitFor(() => starts.length >= 2 || undefined, 5000, 'démarrage chat classique');
+    const chatStart = starts[1]!;
+    expect(chatStart.systemPromptAppend).toContain('lumio_agents');
+    const srv = chatStart.mcpServers?.['lumio_agents'] as {
+      type: string;
+      url: string;
+      headers: Record<string, string>;
+    };
+    expect(srv).toMatchObject({ type: 'http' });
+    expect(srv.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp\/agents$/);
+
+    // Sans jeton : refusé (401).
+    const denied = await fetch(srv.url, { method: 'POST', body: '{}' });
+    expect(denied.status).toBe(401);
+
+    // Client MCP connecté avec les en-têtes du chat classique.
+    const client = new Client({ name: 'chat-test', version: '1.0.0' });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(srv.url), {
+        requestInit: { headers: srv.headers },
+      }),
+    );
+
+    const toolNames = (await client.listTools()).tools.map((t) => t.name).sort();
+    expect(toolNames).toEqual(['get_agent', 'list_agents', 'update_agent']);
+
+    const listed = await client.callTool({ name: 'list_agents', arguments: {} });
+    expect(JSON.stringify(listed.content)).toContain('Veille');
+    expect(JSON.stringify(listed.content)).toContain(agentId);
+
+    const got = await client.callTool({ name: 'get_agent', arguments: { agent: 'veille' } });
+    const gotText = (got.content as Array<{ text: string }>)[0]!.text;
+    expect(JSON.parse(gotText)).toMatchObject({
+      id: agentId,
+      name: 'Veille',
+      instructions: 'Style concis',
+      mission: 'Résumer les news',
+      context: 'Secteur IA',
+    });
+
+    // Modification des instructions, mission, contexte et planification.
+    const beforeCount = messages.length;
+    const upd = await client.callTool({
+      name: 'update_agent',
+      arguments: {
+        agent: 'Veille',
+        instructions: 'Style concis avec puces et sources',
+        mission: 'Résumer les 5 actualités majeures',
+        context: 'Secteur IA + Electron',
+        schedule: '0 9 * * 1-5',
+        scheduleEnabled: true,
+      },
+    });
+    expect(upd.isError).toBeFalsy();
+    expect(JSON.stringify(upd.content)).toContain('Veille');
+
+    // Vérifie la diffusion temps réel WebSocket `agent.updated` et la persistance.
+    await waitFor(
+      () =>
+        messages
+          .slice(beforeCount)
+          .find(
+            (m) =>
+              m['type'] === 'agent.updated' &&
+              (m['agent'] as { mission?: string }).mission === 'Résumer les 5 actualités majeures',
+          ),
+      5000,
+      'diffusion agent.updated',
+    );
+    const listedWs = (await call('agent.list')) as {
+      data: { agents: Array<{ id: string; instructions: string; mission: string; context: string; schedule: string; scheduleEnabled: boolean }> };
+    };
+    expect(listedWs.data.agents[0]).toMatchObject({
+      id: agentId,
+      instructions: 'Style concis avec puces et sources',
+      mission: 'Résumer les 5 actualités majeures',
+      context: 'Secteur IA + Electron',
+      schedule: '0 9 * * 1-5',
+      scheduleEnabled: true,
+    });
+
+    // Erreurs gérées proprement : agent inconnu, patch vide.
+    const unknown = await client.callTool({ name: 'get_agent', arguments: { agent: 'Inexistant' } });
+    expect(unknown.isError).toBe(true);
+    const emptyPatch = await client.callTool({ name: 'update_agent', arguments: { agent: 'Veille' } });
+    expect(emptyPatch.isError).toBe(true);
+
+    await client.close();
+
+    // Une session d'agent garde uniquement list_agents + ask_agent (ne peut pas s'auto-modifier via update_agent).
+    await call('agent.run', { agentId });
+    await waitFor(() => starts.length >= 3 || undefined, 5000, 'démarrage agent');
+    const agentSrv = starts[2]!.mcpServers?.['lumio_agents'] as {
+      url: string;
+      headers: Record<string, string>;
+    };
+    const agentClient = new Client({ name: 'agent-test', version: '1.0.0' });
+    await agentClient.connect(
+      new StreamableHTTPClientTransport(new URL(agentSrv.url), {
+        requestInit: { headers: agentSrv.headers },
+      }),
+    );
+    expect((await agentClient.listTools()).tools.map((t) => t.name).sort()).toEqual([
+      'ask_agent',
+      'list_agents',
+    ]);
+    await agentClient.close();
   });
 });

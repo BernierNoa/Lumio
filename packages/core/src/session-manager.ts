@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { AGENTS_MCP_NAME } from './agents-mcp';
 import { classifyError } from './errors';
 import { detectGit, validateMentions, validateProjectDir } from './projects';
 import {
@@ -68,6 +69,8 @@ export type SessionChangeListener = (change: SessionChange) => void;
 
 const DEFAULT_CHAT_TITLE = 'Nouveau chat';
 const DEFAULT_CODE_TITLE = 'Nouvelle session';
+const CHAT_AGENTS_HINT =
+  'Tu disposes des outils MCP `lumio_agents` (`list_agents`, `get_agent`, `update_agent`) pour consulter et modifier les agents Lumio existants (nom, rôle, instructions, mission, contexte, fournisseur, modèle, effort, accès MCP, discussion entre agents, planification cron). Avant toute modification, appelle `get_agent` pour lire la configuration actuelle afin de ne pas écraser involontairement le contenu existant, puis applique uniquement les champs à changer avec `update_agent`.';
 const isDefaultTitle = (t: string) => t === DEFAULT_CHAT_TITLE || t === DEFAULT_CODE_TITLE;
 const snippet = (text: string, max: number) => {
   const t = text.replace(/\s+/g, ' ').trim();
@@ -242,14 +245,20 @@ export class SessionManager {
     if (mcp?.statuses.length)
       this.emit(sessionId, { type: 'mcp.status', servers: mcp.statuses }, live);
     // Projet du Chat / Agent + éventuel résumé de compaction synthétique (avant la création d'engineSessionId).
+    const agentContext =
+      session.kind === 'chat' ? this.options.agents?.contextOf(session.id) : undefined;
     const baseContext =
       session.kind === 'chat'
-        ? (this.options.agents?.contextOf(session.id) ??
-          this.options.chatProjects?.contextOf(session.chatProjectId))
+        ? (agentContext ?? this.options.chatProjects?.contextOf(session.chatProjectId))
+        : undefined;
+    const chatAgentsHint =
+      session.kind === 'chat' && !agentContext && mcp?.servers[AGENTS_MCP_NAME]
+        ? CHAT_AGENTS_HINT
         : undefined;
     const resumeSummary = !session.engineSessionId ? this.repo.getCompactedSummary(sessionId) : null;
     const contextParts = [
       baseContext,
+      chatAgentsHint,
       resumeSummary ? formatCompactedContext(resumeSummary) : undefined,
     ].filter((x): x is string => Boolean(x));
     const context = contextParts.length ? contextParts.join('\n\n') : undefined;

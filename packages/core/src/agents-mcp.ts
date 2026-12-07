@@ -1,3 +1,13 @@
+import {
+  AgentContext,
+  AgentName,
+  AgentPatch,
+  AgentText,
+  CronExpr,
+  Effort,
+  Provider,
+  type AgentInfo,
+} from '@lumio/protocol';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -5,14 +15,16 @@ import { z } from 'zod';
 import type { AgentService } from './agents';
 import type { Logger } from './logger';
 
-/** Nom du serveur dans les sessions d'agents (outils `mcp__lumio_agents__ask_agent`…). */
+/** Nom du serveur dans les sessions d'agents et de chat (outils `mcp__lumio_agents__*`). */
 export const AGENTS_MCP_NAME = 'lumio_agents';
 export const AGENTS_MCP_PATH = '/mcp/agents';
 /** En-tête qui porte la session appelante ; le jeton Bearer en est la signature (HMAC). */
 export const AGENTS_SESSION_HEADER = 'x-lumio-session';
 const MAX_BODY = 1024 * 1024;
 
-/** Jeton propre à une session d'agent : un agent ne peut pas se faire passer pour un autre. */
+export type AgentsMcpMode = 'agent' | 'chat';
+
+/** Jeton propre à une session : une session ne peut pas se faire passer pour une autre. */
 export function agentToken(secret: string, sessionId: string): string {
   return createHmac('sha256', secret).update(sessionId).digest('hex');
 }
@@ -32,12 +44,146 @@ const text = (t: string, isError = false): ToolResult => ({
   ...(isError ? { isError } : {}),
 });
 
+function resolveAgent(agents: AgentService, query: string): AgentInfo | undefined {
+  const q = query.trim();
+  return agents.byName(q) ?? agents.list().find((a) => a.id === q);
+}
+
+function unknownAgentMessage(agents: AgentService, query: string): string {
+  const names = agents.list().map((a) => a.name);
+  return `Agent inconnu : « ${query} ». Agents existants : ${names.join(', ') || 'aucun'}`;
+}
+
 export async function createAgentsMcpServer(
   agents: AgentService,
   sessionId: string,
+  mode: AgentsMcpMode = 'agent',
 ): Promise<McpServer> {
   const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
   const server = new McpServer({ name: AGENTS_MCP_NAME, version: '1.0.0' });
+
+  if (mode === 'chat') {
+    server.registerTool(
+      'list_agents',
+      {
+        description:
+          'Liste tous les agents Lumio actuellement créés (id, nom, rôle, fournisseur, modèle, planification).',
+        inputSchema: {},
+      },
+      () => {
+        const all = agents.list();
+        if (!all.length) return text('Aucun agent créé dans Lumio.');
+        return text(
+          all
+            .map((a) => {
+              const parts = [
+                `${a.name} (id: ${a.id})`,
+                ...(a.role ? [a.role] : []),
+                `fournisseur: ${a.provider}${a.model ? ` (${a.model})` : ''}`,
+                `MCP: ${a.mcp ? 'oui' : 'non'}`,
+                `équipe: ${a.talk ? 'oui' : 'non'}`,
+                ...(a.schedule
+                  ? [`cron ${a.scheduleEnabled ? 'actif' : 'inactif'}: ${a.schedule}`]
+                  : []),
+              ];
+              return `- ${parts.join(' | ')}`;
+            })
+            .join('\n'),
+        );
+      },
+    );
+
+    server.registerTool(
+      'get_agent',
+      {
+        description:
+          'Lit la configuration complète d’un agent Lumio existant (rôle, instructions, mission, contexte, fournisseur, modèle, effort, MCP, équipe, planification) par son nom ou son identifiant. À appeler avant update_agent pour préserver le contenu existant.',
+        inputSchema: {
+          agent: z
+            .string()
+            .min(1)
+            .max(120)
+            .describe('Nom exact (insensible à la casse) ou identifiant de l’agent'),
+        },
+      },
+      ({ agent }) => {
+        const found = resolveAgent(agents, agent);
+        if (!found) return text(unknownAgentMessage(agents, agent), true);
+        return text(JSON.stringify(found, null, 2));
+      },
+    );
+
+    server.registerTool(
+      'update_agent',
+      {
+        description:
+          'Modifie un agent Lumio existant (nom, rôle, instructions, mission, contexte, fournisseur, modèle, effort, accès MCP, discussion entre agents, planification cron). Seuls les champs fournis sont mis à jour ; les changements sont enregistrés et visibles immédiatement dans Lumio.',
+        inputSchema: {
+          agent: z
+            .string()
+            .min(1)
+            .max(120)
+            .describe('Nom exact (insensible à la casse) ou identifiant de l’agent à modifier'),
+          name: AgentName.optional().describe('Nouveau nom de l’agent (unique)'),
+          role: z.string().max(300).optional().describe('Rôle en une phrase'),
+          instructions: AgentText.optional().describe('Instructions complètes (ton, règles, limites)'),
+          mission: AgentText.optional().describe('Mission complète accomplie à chaque exécution'),
+          context: AgentContext.optional().describe(
+            'Contexte complet (connaissances, notes, références)',
+          ),
+          provider: Provider.optional().describe('Fournisseur (claude, codex, agy, ollama)'),
+          model: z
+            .string()
+            .max(120)
+            .nullable()
+            .optional()
+            .describe('Identifiant du modèle, ou null pour le défaut'),
+          effort: Effort.nullable()
+            .optional()
+            .describe('Niveau d’effort (low, medium, high, max), ou null pour le défaut'),
+          mcp: z
+            .boolean()
+            .optional()
+            .describe('Accès aux serveurs MCP globaux et au navigateur intégré'),
+          talk: z.boolean().optional().describe('Autoriser la discussion avec les autres agents'),
+          schedule: CronExpr.nullable()
+            .optional()
+            .describe('Expression cron à 5 champs (min heure jour mois jour-semaine), ou null'),
+          scheduleEnabled: z
+            .boolean()
+            .optional()
+            .describe('Activer ou désactiver la planification cron'),
+          freshSessionOnCron: z
+            .boolean()
+            .optional()
+            .describe('Repartir d’un contexte moteur neuf à chaque exécution planifiée'),
+        },
+      },
+      async (input) => {
+        const found = resolveAgent(agents, input.agent);
+        if (!found) return text(unknownAgentMessage(agents, input.agent), true);
+        const raw: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(input)) {
+          if (k !== 'agent' && v !== undefined) raw[k] = v;
+        }
+        const changed = Object.keys(raw);
+        if (changed.length === 0)
+          return text('Aucun champ à modifier n’a été fourni.', true);
+        try {
+          const patch = AgentPatch.parse(raw);
+          const updated = await agents.update(found.id, patch);
+          return text(
+            `Agent « ${updated.name} » (${updated.id}) mis à jour. Champs modifiés : ${changed.join(', ')}.`,
+          );
+        } catch (e) {
+          return text(e instanceof Error ? e.message : String(e), true);
+        }
+      },
+    );
+
+    return server;
+  }
+
   server.registerTool(
     'list_agents',
     {
@@ -107,12 +253,21 @@ export function createAgentsMcpHandler(opts: {
   agents: AgentService;
   secret: string;
   logger: Logger;
+  /** Indique si la session appelante est une conversation Chat classique (accès lecture/modification d'agents). */
+  isChatSession?: (sessionId: string) => boolean;
 }): (req: IncomingMessage, res: ServerResponse) => boolean {
   return (req, res) => {
     const path = new URL(req.url ?? '/', 'http://localhost').pathname;
     if (path !== AGENTS_MCP_PATH) return false;
     const sessionId = authorized(opts.secret, req);
-    if (!sessionId || !opts.agents.ofSession(sessionId)) {
+    const mode: AgentsMcpMode | null = !sessionId
+      ? null
+      : opts.agents.ofSession(sessionId)
+        ? 'agent'
+        : opts.isChatSession?.(sessionId)
+          ? 'chat'
+          : null;
+    if (!sessionId || !mode) {
       res.writeHead(401, { 'content-type': 'text/plain' }).end('Jeton invalide');
       return true;
     }
@@ -123,7 +278,7 @@ export function createAgentsMcpHandler(opts: {
     void (async () => {
       const { StreamableHTTPServerTransport } =
         await import('@modelcontextprotocol/sdk/server/streamableHttp.js');
-      const server = await createAgentsMcpServer(opts.agents, sessionId);
+      const server = await createAgentsMcpServer(opts.agents, sessionId, mode);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
       res.on('close', () => {
         void transport.close();

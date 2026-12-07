@@ -4,7 +4,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { CLAUDE_CAPABILITIES, type AdapterStartOptions } from '../src/adapter';
 import { FakeAdapter } from '../src/adapters/fake';
@@ -160,6 +160,27 @@ describe('Agents', () => {
     expect(sent.at(-1)).toContain('[Message de l’agent « Chef »]');
     await expect(agents.ask(session.id, 'Chef', 'moi')).rejects.toThrow(/lui-même/);
     await expect(agents.ask(session.id, 'Inconnu', 'x')).rejects.toThrow(/Expert/);
+  });
+
+  it('échec de remise : aucun minuteur ni rejet orphelin (le cœur ne doit pas s’arrêter)', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const orphans: unknown[] = [];
+    const onUnhandled = (e: unknown) => orphans.push(e);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const a = agents.create(draft({ name: 'Chef' }));
+      const b = agents.create(draft({ name: 'Mail' }));
+      const { session } = agents.ensureSession(a.id);
+      vi.spyOn(agents as unknown as { deliver: () => Promise<unknown> }, 'deliver').mockRejectedValueOnce(new Error('conversation occupée'));
+      await expect(agents.ask(session.id, b.name, 'x')).rejects.toThrow(/occupée/);
+      expect(vi.getTimerCount()).toBe(0);
+      await vi.advanceTimersByTimeAsync(11 * 60_000);
+      await new Promise((r) => setImmediate(r));
+      expect(orphans).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+      vi.useRealTimers();
+    }
   });
 
   it('planificateur : déclenche une fois par minute correspondante', async () => {

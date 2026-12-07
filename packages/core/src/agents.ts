@@ -344,8 +344,9 @@ export class AgentService {
     const { session } = this.ensureSession(target.id);
     const texts: string[] = [];
     let unsubscribe = () => {};
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const done = new Promise<string>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      timer = setTimeout(() => {
         unsubscribe();
         reject(new ProtocolError('internal_error', `« ${target.name} » n’a pas répondu à temps`));
       }, ASK_TIMEOUT_MS);
@@ -368,7 +369,10 @@ export class AgentService {
         `${head}\n${message}\n\nRéponds-lui directement et brièvement.`,
       );
     } catch (e) {
+      // Sans ça, le minuteur rejetterait plus tard `done` que personne n'attend : rejet non géré, cœur arrêté.
+      clearTimeout(timer);
       unsubscribe();
+      done.catch(() => undefined);
       this.depth.delete(session.id);
       throw e;
     }

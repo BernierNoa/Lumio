@@ -1,7 +1,7 @@
 # Lumio
 
 [![CI](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml/badge.svg)](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.3.1-8B7CF6)
+![Version](https://img.shields.io/badge/version-0.3.2-8B7CF6)
 ![Electron](https://img.shields.io/badge/Electron-45-47848F)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6)

@@ -30,6 +30,7 @@ const write = (rel: string, content: string) => {
 
 function initRepo(dir: string) {
   run(dir, 'init', '-q', '-b', 'main');
+  run(dir, 'config', 'core.autocrlf', 'false');
   run(dir, 'config', 'commit.gpgsign', 'false');
   run(dir, 'config', 'user.name', 'Tester');
   run(dir, 'config', 'user.email', 'tester@example.com');
@@ -329,6 +330,8 @@ describe('ProjectGit : branches, historique, remises, distant', { timeout: 30_00
     // Un second clone pousse un commit : fetch voit le retard, pull ff-only le rattrape.
     const other = path.join(base, 'other');
     run(base, 'clone', '-q', remote, other);
+    run(other, 'config', 'core.autocrlf', 'false');
+    run(other, 'config', 'commit.gpgsign', 'false');
     run(other, 'config', 'user.name', 'Autre');
     run(other, 'config', 'user.email', 'autre@example.com');
     writeFileSync(path.join(other, 'c.txt'), 'c\n');

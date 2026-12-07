@@ -1,32 +1,39 @@
-// Génère build/icon.png et build/icon.ico depuis build/icon.svg (rendu par Chromium de Playwright).
+// Génère les icônes desktop (build/icon.png, build/icon.ico) et web (src/renderer/public/) depuis build/icon.svg.
 // Usage : node scripts/make-icons.mjs   (les fichiers produits sont commités ; à relancer si le logo change)
 import { chromium } from '@playwright/test';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = join(dirname(fileURLToPath(import.meta.url)), '..', 'build');
+const desktop = join(dirname(fileURLToPath(import.meta.url)), '..');
+const root = join(desktop, 'build');
+const webPublic = join(desktop, 'src', 'renderer', 'public');
 const svg = readFileSync(join(root, 'icon.svg'), 'utf8');
-const sizes = [16, 24, 32, 48, 64, 128, 256, 512];
+const sizes = [16, 24, 32, 48, 64, 128, 192, 256, 512];
 
 const browser = await chromium.launch(
   process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {},
 );
-const png = {};
-for (const size of sizes) {
+async function render(size, bg) {
   const page = await browser.newPage({
     viewport: { width: size, height: size },
     deviceScaleFactor: 1,
   });
   await page.setContent(
-    `<style>html,body{margin:0;background:transparent}svg{display:block;width:${size}px;height:${size}px}</style>${svg}`,
+    `<style>html,body{margin:0;background:${bg}}svg{display:block;width:${size}px;height:${size}px}</style>${svg}`,
   );
-  png[size] = await page.screenshot({
-    omitBackground: true,
+  const buf = await page.screenshot({
+    omitBackground: bg === 'transparent',
     clip: { x: 0, y: 0, width: size, height: size },
   });
   await page.close();
+  return buf;
 }
+
+const png = {};
+for (const size of sizes) png[size] = await render(size, 'transparent');
+// iOS masque les coins lui-même et remplit la transparence en noir : fond opaque aux couleurs du logo.
+const appleTouch = await render(180, '#121220');
 await browser.close();
 
 writeFileSync(join(root, 'icon.png'), png[512]);
@@ -50,8 +57,13 @@ for (const size of icoSizes) {
   offset += png[size].length;
   entries.push(e);
 }
-writeFileSync(
-  join(root, 'icon.ico'),
-  Buffer.concat([header, ...entries, ...icoSizes.map((s) => png[s])]),
-);
-console.log('icônes générées :', icoSizes.join(', '));
+const ico = Buffer.concat([header, ...entries, ...icoSizes.map((s) => png[s])]);
+writeFileSync(join(root, 'icon.ico'), ico);
+
+mkdirSync(webPublic, { recursive: true });
+writeFileSync(join(webPublic, 'favicon.svg'), svg);
+writeFileSync(join(webPublic, 'favicon.ico'), ico);
+writeFileSync(join(webPublic, 'apple-touch-icon.png'), appleTouch);
+writeFileSync(join(webPublic, 'icon-192.png'), png[192]);
+writeFileSync(join(webPublic, 'icon-512.png'), png[512]);
+console.log('icônes générées (desktop + web) :', icoSizes.join(', '), '+ 180, 192, 512');

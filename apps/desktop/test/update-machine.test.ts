@@ -1,6 +1,6 @@
 import type { UpdateState } from '@lumio/protocol';
 import { describe, expect, it } from 'vitest';
-import { reduceUpdate, retryDelayMs } from '../src/main/update-machine';
+import { friendlyUpdateError, reduceUpdate, retryDelayMs } from '../src/main/update-machine';
 
 describe('machine de mise à jour', () => {
   it('cycle complet : recherche → téléchargement → prête', () => {
@@ -28,5 +28,18 @@ describe('machine de mise à jour', () => {
   it('les tentatives s’espacent puis plafonnent à 30 min', () => {
     expect([1, 2, 3].map(retryDelayMs)).toEqual([60_000, 120_000, 240_000]);
     expect(retryDelayMs(20)).toBe(30 * 60_000);
+  });
+});
+
+describe('messages d’erreur de mise à jour', () => {
+  it('traduit les causes courantes', () => {
+    expect(friendlyUpdateError(new Error('Cannot find latest.yml: 404 Not Found'))).toMatch(
+      /introuvable/,
+    );
+    expect(friendlyUpdateError(new Error('net::ERR_INTERNET_DISCONNECTED'))).toBe(
+      'réseau indisponible',
+    );
+    expect(friendlyUpdateError(new Error('délai dépassé'))).toBe('délai dépassé');
+    expect(friendlyUpdateError('boom\nstack')).toBe('boom');
   });
 });

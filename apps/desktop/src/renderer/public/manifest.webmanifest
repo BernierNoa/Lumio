@@ -1,8 +1,13 @@
 {
+  "id": "/lumio/",
   "name": "Lumio",
   "short_name": "Lumio",
-  "start_url": ".",
+  "description": "Lumio — chat, code et agents",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
   "background_color": "#0b0b11",
   "theme_color": "#0b0b11",
   "icons": [

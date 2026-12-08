@@ -1,4 +1,10 @@
-import type { VoiceEngine, VoiceInputMode, VoiceLanguage, WhisperModelId } from '@lumio/protocol';
+import type {
+  VoiceDownloadProgress,
+  VoiceEngine,
+  VoiceInputMode,
+  VoiceLanguage,
+  WhisperModelId,
+} from '@lumio/protocol';
 import { Button } from '@lumio/ui';
 import { useEffect } from 'react';
 import { useChat, useRuntime, useVoice } from '../chat/runtime';
@@ -7,6 +13,17 @@ import { IconCheck, IconDownload, IconStop, IconTrash, IconVolume } from '../she
 const selectCls = 'h-9 rounded-lg border border-line bg-panel-2 px-3 text-sm text-fg';
 
 /** Réglages Voix : catalogue de voix locales Piper + voix système, vitesse, micro et Whisper STT. */
+/** Téléchargement réellement en cours (une erreur laisse l'entrée affichée mais permet de réessayer). */
+const dlBusy = (dl: VoiceDownloadProgress | undefined): boolean =>
+  dl !== undefined && dl.status !== 'error';
+
+const dlLabel = (dl: VoiceDownloadProgress | undefined, idle: string): string => {
+  if (!dl) return idle;
+  if (dl.status === 'error') return 'Réessayer';
+  if (dl.status === 'extracting') return 'Installation…';
+  return `${dl.percent} %`;
+};
+
 export function VoiceSettingsSection() {
   const { app, voice } = useRuntime();
   const settings = useChat((s) => s.settings);
@@ -66,12 +83,12 @@ export function VoiceSettingsSection() {
               <Button
                 variant="ghost"
                 className="h-8 px-3 text-xs"
-                disabled={Boolean(piperDl)}
+                disabled={dlBusy(piperDl)}
                 data-testid="voice-install-piper"
                 onClick={() => void voice.download('piper-bin', 'piper')}
               >
                 <IconDownload />
-                {piperDl ? `${piperDl.percent} %` : 'Installer Piper'}
+                {dlLabel(piperDl, 'Installer Piper')}
               </Button>
             )}
           </div>
@@ -93,12 +110,12 @@ export function VoiceSettingsSection() {
               <Button
                 variant="ghost"
                 className="h-8 px-3 text-xs"
-                disabled={Boolean(whisperDl)}
+                disabled={dlBusy(whisperDl)}
                 data-testid="voice-install-whisper"
                 onClick={() => void voice.download('whisper-bin', 'whisper')}
               >
                 <IconDownload />
-                {whisperDl ? `${whisperDl.percent} %` : 'Installer Whisper'}
+                {dlLabel(whisperDl, 'Installer Whisper')}
               </Button>
             )}
           </div>
@@ -190,11 +207,11 @@ export function VoiceSettingsSection() {
                       <Button
                         variant="ghost"
                         className="h-7 px-2.5 text-xs"
-                        disabled={Boolean(dl)}
+                        disabled={dlBusy(dl)}
                         onClick={() => void voice.download('piper-voice', v.id)}
                       >
                         <IconDownload />
-                        {dl ? `${dl.percent} %` : 'Télécharger'}
+                        {dlLabel(dl, 'Télécharger')}
                       </Button>
                     )}
                   </div>
@@ -280,11 +297,11 @@ export function VoiceSettingsSection() {
                     <Button
                       variant="ghost"
                       className="h-7 px-2.5 text-xs"
-                      disabled={Boolean(dl)}
+                      disabled={dlBusy(dl)}
                       onClick={() => void voice.download('whisper-model', m.id)}
                     >
                       <IconDownload />
-                      {dl ? `${dl.percent} %` : 'Télécharger'}
+                      {dlLabel(dl, 'Télécharger')}
                     </Button>
                   )}
                 </div>

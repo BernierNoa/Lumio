@@ -192,6 +192,10 @@ export function piperBinaryAsset(
   return null;
 }
 
+/** Archive des sources (Linux/macOS : aucun binaire précompilé publié, whisper-cli est compilé sur place). */
+export const WHISPER_SOURCE_URL =
+  'https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.7.5.tar.gz';
+
 export function whisperBinaryAsset(
   platform: NodeJS.Platform = process.platform,
 ): BinaryReleaseAsset | null {

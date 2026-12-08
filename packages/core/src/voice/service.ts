@@ -11,6 +11,7 @@ import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
+  copyFileSync,
   createWriteStream,
   existsSync,
   mkdirSync,
@@ -22,6 +23,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { promisify } from 'node:util';
@@ -30,6 +32,7 @@ import { decodeBase64Strict } from '../media';
 import {
   PIPER_VOICES,
   WHISPER_MODELS,
+  WHISPER_SOURCE_URL,
   findPiperVoice,
   findWhisperModel,
   piperBinaryAsset,
@@ -454,13 +457,23 @@ export class LocalVoiceService implements VoiceServiceLike {
         if (bin && process.platform !== 'win32') chmodSync(bin, 0o755);
       } else if (target === 'whisper-bin') {
         const asset = whisperBinaryAsset();
-        if (!asset || !this.whisperBinDir) {
+        if (!this.whisperBinDir) {
           throw new ProtocolError(
             'voice_unavailable',
-            `Installe whisper-cli via le gestionnaire de paquets de ton OS (${process.platform}) ou place-le dans le PATH.`,
+            'Stockage disque indisponible pour la voix.',
           );
         }
-        await this.downloadAndExtract(asset.url, asset.archive, this.whisperBinDir, target, itemId);
+        if (asset) {
+          await this.downloadAndExtract(
+            asset.url,
+            asset.archive,
+            this.whisperBinDir,
+            target,
+            itemId,
+          );
+        } else {
+          await this.buildWhisperFromSource(this.whisperBinDir, target, itemId);
+        }
       }
 
       this.emitProgress({ target, id: itemId, status: 'done', percent: 100 });
@@ -537,6 +550,84 @@ export class LocalVoiceService implements VoiceServiceLike {
         /* ignore */
       }
       throw e;
+    }
+  }
+
+  /**
+   * Linux/macOS : télécharge les sources de whisper.cpp et compile `whisper-cli` (lié statiquement, donc autonome)
+   * dans le dossier des binaires de Lumio. Demande cmake et un compilateur C++ ; sinon, message actionnable.
+   */
+  private async buildWhisperFromSource(
+    binDir: string,
+    target: VoiceDownloadTarget,
+    id: string,
+  ): Promise<void> {
+    const missing = ['cmake', process.platform === 'darwin' ? 'clang++' : 'g++'].filter(
+      (n) => !findInPath([n]),
+    );
+    if (missing.length > 0) {
+      const hint =
+        process.platform === 'darwin'
+          ? 'brew install cmake (et xcode-select --install)'
+          : 'apt install cmake g++ make (ou l’équivalent de ta distribution)';
+      throw new ProtocolError(
+        'voice_unavailable',
+        `Compilation de whisper.cpp impossible : ${missing.join(', ')} introuvable. Installe-les (${hint}), ou place whisper-cli dans le PATH, puis réessaie.`,
+      );
+    }
+    mkdirSync(binDir, { recursive: true });
+    const work = join(binDir, `.build-${randomBytes(4).toString('hex')}`);
+    try {
+      mkdirSync(work, { recursive: true });
+      await this.downloadAndExtract(WHISPER_SOURCE_URL, 'tar.gz', work, target, id);
+      const src = readdirSync(work).find((n) => n.startsWith('whisper.cpp-'));
+      if (!src) throw new Error('archive des sources whisper.cpp inattendue');
+      const srcDir = join(work, src);
+      const opts = { cwd: srcDir, timeout: 30 * 60_000, maxBuffer: 16 * 1024 * 1024 };
+      this.emitProgress({ target, id, status: 'extracting', percent: 92 });
+      await execFileAsync(
+        'cmake',
+        [
+          '-B',
+          'build',
+          '-DCMAKE_BUILD_TYPE=Release',
+          '-DBUILD_SHARED_LIBS=OFF',
+          '-DWHISPER_BUILD_TESTS=OFF',
+        ],
+        opts,
+      );
+      this.emitProgress({ target, id, status: 'extracting', percent: 95 });
+      await execFileAsync(
+        'cmake',
+        [
+          '--build',
+          'build',
+          '--config',
+          'Release',
+          '--target',
+          'whisper-cli',
+          '-j',
+          String(Math.max(1, availableParallelism())),
+        ],
+        opts,
+      );
+      const built = findFileRecursive(join(srcDir, 'build'), ['whisper-cli']);
+      if (!built) throw new Error('whisper-cli introuvable après la compilation');
+      const dest = join(binDir, 'whisper-cli');
+      copyFileSync(built, dest);
+      chmodSync(dest, 0o755);
+    } catch (e) {
+      if (e instanceof ProtocolError) throw e;
+      const detail =
+        e instanceof Error
+          ? ((e as { stderr?: string }).stderr || e.message).toString()
+          : String(e);
+      throw new ProtocolError(
+        'voice_error',
+        `Compilation de whisper.cpp échouée : ${detail.trim().split('\n').slice(-3).join(' ').slice(0, 300)}`,
+      );
+    } finally {
+      rmSync(work, { recursive: true, force: true });
     }
   }
 

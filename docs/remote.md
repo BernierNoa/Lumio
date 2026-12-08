@@ -4,8 +4,6 @@ Lumio peut afficher et piloter une machine distante (un VPS) comme ce PC : proje
 **sur le serveur**, avec le compte Claude du serveur), terminal et fichiers du serveur. Les sessions continuent quand
 Lumio est fermé ou que le PC s'éteint.
 
-![Page Serveurs](screenshots/servers.png)
-
 ## Prérequis sur le serveur
 
 - Linux x86_64 (glibc : Debian, Ubuntu, Fedora… ; pas Alpine) joignable en SSH ;

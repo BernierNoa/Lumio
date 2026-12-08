@@ -2,21 +2,22 @@
 
 [![CI](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml/badge.svg)](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml)
 ![Version](https://img.shields.io/badge/version-0.3.2-8B7CF6)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-22c55e)](LICENSE)
 ![Electron](https://img.shields.io/badge/Electron-45-47848F)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6)
 
 **Un seul poste de travail pour tes agents IA.** Lumio est une application desktop (Windows d'abord, Linux en développement) qui pilote **Claude Code**, **Codex CLI (ChatGPT)** et **Antigravity CLI (Gemini)** avec **tes abonnements personnels** : pas de clé API, et Lumio ne lit jamais tes identifiants.
 
-Chat en streaming, sessions de code avec permissions validées dans l'interface, diff / terminal / commit, registre central de serveurs MCP, navigateur intégré que l'agent peut piloter, agents planifiés, serveurs distants, interface web et voix 100 % locale.
+Chat en streaming, sessions de code avec permissions validées dans l'interface, diff / terminal / commit, registre central de serveurs MCP, navigateur intégré que l'agent peut piloter, agents planifiés, serveurs distants, interface web (desktop & mobile) et voix 100 % locale.
 
-![Session de code : l'agent demande l'autorisation d'écrire un fichier](docs/screenshots/code-permission.png)
+![Espace Code : session d'agent, panneau Diff et outils Git intégrés](docs/screenshots/readme-code.png)
 
-| Chat                                            | Diff                                                 | Registre MCP                                      |
-| ----------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------- |
-| ![Chat](docs/screenshots/chat-conversation.png) | ![Diff côte à côte](docs/screenshots/diff-split.png) | ![Registre MCP](docs/screenshots/mcp-list.png)    |
-| **Navigateur intégré**                          | **Serveurs distants**                                | **Aperçus dans le Chat**                          |
-| ![Navigateur](docs/screenshots/browser.png)     | ![Serveurs](docs/screenshots/servers.png)            | ![Artefacts](docs/screenshots/chat-artifacts.png) |
+| Chat                                             | Historique Git                                     | Agents nommés & planifiés                                                                                  |
+| ------------------------------------------------ | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| ![Chat](docs/screenshots/readme-chat.png)        | ![Historique Git](docs/screenshots/readme-git.png) | ![Agents](docs/screenshots/readme-agents.png)                                                              |
+| **Registre MCP**                                 | **Thèmes & Apparence**                             | **Interface mobile**                                                                                       |
+| ![Registre MCP](docs/screenshots/readme-mcp.png) | ![Thèmes](docs/screenshots/readme-themes.png)      | <p align="center"><img src="docs/screenshots/readme-mobile.png" alt="Interface mobile" height="190" /></p> |
 
 ## Fonctionnalités
 
@@ -140,7 +141,7 @@ Liste complète : [docs/known-limits.md](docs/known-limits.md).
 
 ## Documentation
 
-[Fournisseurs](docs/providers.md) · [Sécurité](docs/security.md) · [Serveurs distants](docs/remote.md) · [Interface web](docs/web.md) · [Voix](docs/voice.md) · [Navigateur](docs/browser.md) · [Secrets MCP](docs/mcp-secrets.md) · [Skills et tokens](docs/skills-et-tokens.md) · [Mises à jour](docs/updates.md) · [Limites connues](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Spikes fournisseurs](docs/spikes-providers.md) · [Checklist MVP](docs/mvp-checklist.md) · Notes de version : [v0.3.0](docs/release-notes-v0.3.0.md)
+[Fournisseurs](docs/providers.md) · [Sécurité](docs/security.md) · [Serveurs distants](docs/remote.md) · [Interface web](docs/web.md) · [Voix](docs/voice.md) · [Navigateur](docs/browser.md) · [Secrets MCP](docs/mcp-secrets.md) · [Skills et tokens](docs/skills-et-tokens.md) · [Mises à jour](docs/updates.md) · [Limites connues](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Spikes fournisseurs](docs/spikes-providers.md) · [Checklist MVP](docs/mvp-checklist.md) · Notes de version : [v0.3.2](docs/release-notes-v0.3.2.md) · Licence : [MIT](LICENSE)
 
 ---
 

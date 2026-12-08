@@ -19,12 +19,11 @@ afterPack: scripts/after-pack.cjs
 npmRebuild: false
 nodeGypRebuild: false
 buildDependenciesFromSource: false
-# Mises à jour : electron-updater lit `latest.yml` à cette adresse (dossier servi par nginx, alimenté par
-# deploy/updates/lumio-sync-updates à chaque release publiée). Aucune publication depuis electron-builder.
-# Adresse non listée, pas de secret : elle donne accès à l'installateur (voir docs/updates.md).
+# Mises à jour : electron-updater lit `latest.yml` depuis la dernière GitHub Release publiée.
+# Aucune publication directe depuis electron-builder (les assets sont attachés par .github/workflows/release.yml).
 publish:
   provider: generic
-  url: https://server.noabernier.fr/lumio-updates/7642807acc781d66adcbd2e0/
+  url: https://github.com/BernierNoa/Lumio/releases/latest/download/
   channel: latest
 win:
   target:

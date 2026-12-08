@@ -45,3 +45,30 @@ describe('recherche globale', () => {
     expect(findShortcut(e)?.id).toBe('search');
   });
 });
+
+import { elapsedLabel, paceVerdict, windowElapsed } from '../src/renderer/src/usage/usage-logic';
+
+describe('quotas : rythme et marqueur « maintenant »', () => {
+  const now = 1_000_000_000_000;
+  const lim = (window: string, utilization: number, resetsAt: number) => ({
+    provider: 'claude' as const,
+    window,
+    utilization,
+    resetsAt,
+    updatedAt: now,
+    expired: false,
+  });
+  it('calcule l’avancement et son libellé', () => {
+    const el = windowElapsed('five_hour', now + 3_600_000 * 3.6, now)!;
+    expect(el).toBeCloseTo(0.28, 2);
+    expect(elapsedLabel('five_hour', el)).toBe('Maintenant : 1 h 24 min sur 5 h');
+    expect(elapsedLabel('seven_day', 0.5)).toBe('Maintenant : jour 4 sur 7');
+    expect(windowElapsed('overage', now + 1, now)).toBeNull();
+  });
+  it('juge le rythme', () => {
+    const half = now + 2.5 * 3_600_000;
+    expect(paceVerdict([lim('five_hour', 0.15, half)], now)?.level).toBe('ok');
+    expect(paceVerdict([lim('five_hour', 0.6, half)], now)?.level).toBe('danger');
+    expect(paceVerdict([], now)).toBeNull();
+  });
+});

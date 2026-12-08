@@ -19,12 +19,16 @@ import {
   cacheHitRate,
   compact,
   connectedProviders,
+  elapsedLabel,
   limitLevel,
+  paceVerdict,
   modelLabel,
   providerLimits,
   relativeAge,
+  resetAtLabel,
   resetIn,
   usd,
+  windowElapsed,
   windowLabel,
 } from './usage-logic';
 
@@ -72,6 +76,7 @@ function WindowGauge({
   const level = limit ? limitLevel(limit) : 'ok';
   const pct = limit?.utilization === undefined ? null : Math.round(limit.utilization * 100);
   const tokens = allTokens(rolling);
+  const elapsed = limit && !limit.expired ? windowElapsed(windowId, limit.resetsAt, now) : null;
 
   return (
     <div
@@ -93,7 +98,7 @@ function WindowGauge({
       </div>
 
       <div
-        className="mt-2 h-1.5 overflow-hidden rounded-full bg-panel-3"
+        className="relative mt-2 h-1.5 rounded-full bg-panel-3"
         role="meter"
         aria-label={`${title} — ${PROVIDER_LABEL[provider]}`}
         aria-valuemin={0}
@@ -104,7 +109,27 @@ function WindowGauge({
           className={`h-full rounded-full transition-all ${limit ? LEVEL_BAR[level] : 'bg-line-strong'}`}
           style={{ width: `${limit && !limit.expired ? Math.min(100, pct ?? 0) : 0}%` }}
         />
+        {elapsed !== null && (
+          <span
+            data-testid="usage-now-marker"
+            className="absolute -top-1 h-3.5 w-0.5 rounded bg-fg"
+            style={{ left: `${elapsed * 100}%` }}
+          />
+        )}
       </div>
+      {elapsed !== null && (
+        <div data-testid="usage-now-label" className="relative mt-1.5 h-4 text-[10px] text-fg-2">
+          <span
+            className="absolute whitespace-nowrap"
+            style={{
+              left: `${elapsed * 100}%`,
+              transform: `translateX(-${Math.round(elapsed * 100)}%)`,
+            }}
+          >
+            {elapsedLabel(windowId, elapsed)}
+          </span>
+        </div>
+      )}
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] text-fg-2">
         <span className="font-mono">
@@ -113,7 +138,9 @@ function WindowGauge({
             : '0 tok mesuré'}
         </span>
         {limit && !limit.expired && limit.resetsAt !== undefined ? (
-          <span className="font-mono">{resetIn(limit.resetsAt, now)}</span>
+          <span className="font-mono">
+            {resetAtLabel(limit.resetsAt, now)} · {resetIn(limit.resetsAt, now)}
+          </span>
         ) : !limit && windowId === 'five_hour' ? (
           <span className="truncate">{MISSING_LIMIT_HINT[provider]}</span>
         ) : null}
@@ -444,9 +471,11 @@ export function UsageView() {
   const now = useChat((s) => s.now);
   const providers = useChat((s) => s.providers);
 
+  // À l'ouverture : relit l'état des CLI et sonde leurs quotas (sans attendre un clic).
   useEffect(() => {
-    void usage.refresh();
-  }, [usage]);
+    void app.checkProviders();
+    void usage.refresh(undefined, undefined, { probe: true });
+  }, [usage, app]);
 
   const t = summary?.totals;
   const maxDay = Math.max(1, ...(summary?.byDay.map(allTokens) ?? [0]));
@@ -473,6 +502,7 @@ export function UsageView() {
   const rollingMap = new Map((summary?.rollingByProvider ?? []).map((r) => [r.provider, r]));
   const statusMap = new Map(providers.map((p) => [p.provider, p]));
   const cacheRate = t ? cacheHitRate(t) : null;
+  const pace = paceVerdict(summary?.limits ?? [], now);
 
   const gridCols =
     activeClis.length === 1
@@ -484,6 +514,15 @@ export function UsageView() {
   return (
     <main className="min-w-0 flex-1 overflow-y-auto bg-bg" aria-label="Quotas">
       <div className="mx-auto max-w-5xl p-8 max-md:p-4">
+        {pace && (
+          <p
+            data-testid="usage-pace"
+            data-level={pace.level}
+            className={`mb-5 border-b border-line pb-3 text-sm font-semibold ${LEVEL_TEXT[pace.level]}`}
+          >
+            {pace.text}
+          </p>
+        )}
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h1 className="text-lg font-semibold">Quotas et consommation</h1>

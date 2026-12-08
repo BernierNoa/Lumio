@@ -161,3 +161,71 @@ export function splitMarks(snippet: string): Array<{ text: string; mark: boolean
 /** Clé d'une alerte de limite : une seule notice par fenêtre et par période. */
 export const limitAlertKey = (window: string, resetsAt: number | undefined): string =>
   `${window}:${resetsAt ?? ''}`;
+
+const WINDOW_MS: Record<string, number> = { five_hour: 5 * 3_600_000, seven_day: 7 * 86_400_000 };
+
+/** Avancement de la fenêtre (0..1) déduit de sa remise à zéro ; null si inconnu ou fenêtre non standard. */
+export function windowElapsed(
+  windowId: string,
+  resetsAt: number | undefined,
+  now: number,
+): number | null {
+  const len = WINDOW_MS[windowId];
+  if (len === undefined || resetsAt === undefined) return null;
+  return Math.min(1, Math.max(0, (len - (resetsAt - now)) / len));
+}
+
+/** « Maintenant : 1 h 23 min sur 5 h » (fenêtre 5 h) ou « Maintenant : jour 4 sur 7 » (semaine). */
+export function elapsedLabel(windowId: string, elapsed: number): string {
+  if (windowId === 'five_hour') {
+    const min = Math.round(elapsed * 300);
+    return `Maintenant : ${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')} min sur 5 h`;
+  }
+  return `Maintenant : jour ${Math.min(7, Math.floor(elapsed * 7) + 1)} sur 7`;
+}
+
+/** « Réinitialisation à 20:00 » (aujourd'hui) ou « Réinitialisation le samedi 10:00 ». */
+export function resetAtLabel(resetsAt: number, now: number): string {
+  const d = new Date(resetsAt);
+  const time = d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+  const sameDay = d.toDateString() === new Date(now).toDateString();
+  if (sameDay) return `Réinitialisation à ${time}`;
+  const tomorrow = new Date(now + 86_400_000).toDateString() === d.toDateString();
+  if (tomorrow) return `Réinitialisation demain ${time}`;
+  return `Réinitialisation le ${d.toLocaleDateString('fr-FR', { weekday: 'long' })} ${time}`;
+}
+
+export interface PaceVerdict {
+  level: 'ok' | 'warn' | 'danger';
+  text: string;
+}
+
+/**
+ * Rythme de consommation : projette l'utilisation à la fin de chaque fenêtre (5 h / semaine) au rythme actuel.
+ * Retourne null s'il n'y a aucune fenêtre exploitable.
+ */
+export function paceVerdict(limits: readonly UsageLimit[], now: number): PaceVerdict | null {
+  let worst: { ratio: number; id: string } | null = null;
+  for (const l of limits) {
+    if ((l.window !== 'five_hour' && l.window !== 'seven_day') || l.expired) continue;
+    if (l.utilization === undefined) continue;
+    const el = windowElapsed(l.window, l.resetsAt, now);
+    if (el === null) continue;
+    // Trop tôt dans la fenêtre : la projection n'est pas fiable, on ne regarde que le niveau actuel.
+    const projected = el < 0.05 ? l.utilization : l.utilization / el;
+    if (!worst || projected > worst.ratio) worst = { ratio: projected, id: l.window };
+  }
+  if (!worst) return null;
+  const reset =
+    worst.id === 'five_hour'
+      ? 'la réinitialisation de la session'
+      : 'la réinitialisation de la semaine';
+  if (worst.ratio >= 1)
+    return {
+      level: 'danger',
+      text: `Attention. Au rythme actuel, vous risquez d’atteindre la limite avant ${reset}.`,
+    };
+  if (worst.ratio >= 0.85)
+    return { level: 'warn', text: `Rythme soutenu. Vous devriez atteindre ${reset} de justesse.` };
+  return { level: 'ok', text: `En bonne voie. Vous devriez atteindre ${reset} avec de la marge.` };
+}

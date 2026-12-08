@@ -15,7 +15,14 @@ import { formatWhen } from '../chat/groups';
 import { useChat, useRuntime } from '../chat/runtime';
 import { ConfirmDialog } from '../shell/ConfirmDialog';
 import { IconBot, IconPlus, IconSend, IconTrash } from '../shell/icons';
-import { describeCron } from './agents-controller';
+import {
+  buildCron,
+  describeCron,
+  parseSchedule,
+  WEEK_DAYS,
+  type ScheduleMode,
+  type ScheduleSpec,
+} from './agents-controller';
 import { useAgents } from './hooks';
 import { openMobileDetail, paneClasses, useMobilePane, useOpenDetailOn } from '../shell/mobile';
 
@@ -280,9 +287,7 @@ function AgentConfig({ agent }: { agent: AgentInfo }) {
   const [form, setForm] = useState(agent);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [custom, setCustom] = useState(
-    () => !!agent.schedule && !CRON_PRESETS.some((p) => p.cron === agent.schedule),
-  );
+  const [spec, setSpec] = useState<ScheduleSpec>(() => parseSchedule(agent.schedule));
   // Formulaire initialisé une fois par agent (AgentPage a `key={agent.id}`) : une diffusion du cœur n'écrase pas
   // une saisie en cours.
 
@@ -325,10 +330,21 @@ function AgentConfig({ agent }: { agent: AgentInfo }) {
     }
   }
 
-  const scheduleOptions = [
-    ...CRON_PRESETS.map((p) => ({ value: p.cron, label: p.label })),
+  const scheduleOptions: Array<{ value: ScheduleMode; label: string }> = [
+    { value: 'hourly', label: 'Toutes les heures' },
+    { value: 'daily', label: 'Tous les jours' },
+    { value: 'weekdays', label: 'Jours ouvrés (lun–ven)' },
+    { value: 'weekly', label: 'Certains jours de la semaine' },
+    { value: 'monthly', label: 'Une fois par mois' },
     { value: 'custom', label: 'Personnalisée (cron)…' },
   ];
+  const updateSpec = (change: Partial<ScheduleSpec>) => {
+    const next = { ...spec, ...change };
+    setSpec(next);
+    const cron = buildCron(next);
+    if (cron) set('schedule', cron);
+  };
+  const timeValue = `${String(spec.hour).padStart(2, '0')}:${String(spec.minute).padStart(2, '0')}`;
 
   return (
     <form
@@ -433,18 +449,56 @@ function AgentConfig({ agent }: { agent: AgentInfo }) {
               <Field label="Fréquence">
                 <Select
                   ariaLabel="Fréquence"
-                  value={custom ? 'custom' : (form.schedule ?? '')}
+                  value={spec.mode}
                   options={scheduleOptions}
-                  onChange={(v) => {
-                    if (v === 'custom') setCustom(true);
-                    else {
-                      setCustom(false);
-                      set('schedule', v);
-                    }
-                  }}
+                  onChange={(v) => updateSpec({ mode: v as ScheduleMode })}
                 />
               </Field>
-              {custom && (
+              {spec.mode === 'hourly' && (
+                <Field label="À la minute">
+                  <Input
+                    type="number"
+                    min={0}
+                    max={59}
+                    value={spec.minute}
+                    data-testid="agent-minute"
+                    onChange={(e) =>
+                      updateSpec({ minute: Math.min(59, Math.max(0, Number(e.target.value) || 0)) })
+                    }
+                  />
+                </Field>
+              )}
+              {spec.mode !== 'hourly' && spec.mode !== 'custom' && (
+                <Field label="Heure d’exécution">
+                  <Input
+                    type="time"
+                    value={timeValue}
+                    data-testid="agent-time"
+                    onChange={(e) => {
+                      const [h, m] = e.target.value.split(':').map(Number);
+                      if (h !== undefined && m !== undefined && !Number.isNaN(h + m))
+                        updateSpec({ hour: h, minute: m });
+                    }}
+                  />
+                </Field>
+              )}
+              {spec.mode === 'monthly' && (
+                <Field label="Jour du mois" hint="Les mois plus courts sont ignorés (ex. 31)">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={31}
+                    value={spec.dayOfMonth}
+                    data-testid="agent-dom"
+                    onChange={(e) =>
+                      updateSpec({
+                        dayOfMonth: Math.min(31, Math.max(1, Number(e.target.value) || 1)),
+                      })
+                    }
+                  />
+                </Field>
+              )}
+              {spec.mode === 'custom' && (
                 <Field label="Expression cron" hint="min heure jour mois jour-semaine">
                   <Input
                     value={form.schedule ?? ''}
@@ -456,6 +510,32 @@ function AgentConfig({ agent }: { agent: AgentInfo }) {
                 </Field>
               )}
             </div>
+            {spec.mode === 'weekly' && (
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Jours de la semaine">
+                {WEEK_DAYS.map((d) => {
+                  const on = spec.days.includes(d.value);
+                  return (
+                    <button
+                      key={d.value}
+                      type="button"
+                      aria-pressed={on}
+                      aria-label={d.label}
+                      title={d.label}
+                      data-testid={`agent-day-${d.value}`}
+                      className={`h-8 w-8 rounded-full border text-xs font-medium ${on ? 'border-accent bg-accent text-white' : 'border-line text-fg-2 hover:bg-line/40'}`}
+                      onClick={() => {
+                        const days = on
+                          ? spec.days.filter((x) => x !== d.value)
+                          : [...spec.days, d.value];
+                        updateSpec({ days: days.length ? days : spec.days });
+                      }}
+                    >
+                      {d.short}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
             <Toggle
               checked={form.freshSessionOnCron}
               testId="agent-fresh-cron"

@@ -157,10 +157,91 @@ export function describeCron(expr: string): string {
     '6,0': 'le week-end',
     '0,6': 'le week-end',
   };
-  if (dom !== '*' || mon !== '*') return expr;
+  if (mon !== '*') return expr;
+  if (/^\d+$/.test(dom) && dow === '*' && /^\d+$/.test(mi) && /^\d+$/.test(h))
+    return `le ${dom === '1' ? '1er' : dom} de chaque mois à ${h} h ${two(mi)}`;
+  if (dom !== '*') return expr;
+  if (/^\d(,\d)+$/.test(dow) && /^\d+$/.test(mi) && /^\d+$/.test(h) && dow !== '6,0' && dow !== '0,6') {
+    const names = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+    const list = [...new Set(dow.split(',').map((d) => Number(d) % 7))]
+      .sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7))
+      .map((d) => names[d]);
+    return `le ${list.join(', ')} à ${h} h ${two(mi)}`;
+  }
   if (/^\d+$/.test(mi) && h === '*' && dow === '*') return `toutes les heures à :${two(mi)}`;
   const every = /^\*\/(\d+)$/.exec(mi);
   if (every && h === '*' && dow === '*') return `toutes les ${every[1]} minutes`;
   if (/^\d+$/.test(mi) && /^\d+$/.test(h) && days[dow]) return `${days[dow]} à ${h} h ${two(mi)}`;
   return expr;
+}
+
+/** Planification éditable sans écrire de cron : fréquence + heure (+ jours). `custom` garde l'expression brute. */
+export type ScheduleMode = 'hourly' | 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'custom';
+export interface ScheduleSpec {
+  mode: ScheduleMode;
+  /** Heure locale 0-23 (ignorée en `hourly`). */
+  hour: number;
+  /** Minute 0-59. */
+  minute: number;
+  /** Jours de la semaine (0 = dimanche … 6 = samedi), pour `weekly`. */
+  days: number[];
+  /** Jour du mois 1-31, pour `monthly`. */
+  dayOfMonth: number;
+}
+
+export const WEEK_DAYS: ReadonlyArray<{ value: number; short: string; label: string }> = [
+  { value: 1, short: 'L', label: 'Lundi' },
+  { value: 2, short: 'M', label: 'Mardi' },
+  { value: 3, short: 'M', label: 'Mercredi' },
+  { value: 4, short: 'J', label: 'Jeudi' },
+  { value: 5, short: 'V', label: 'Vendredi' },
+  { value: 6, short: 'S', label: 'Samedi' },
+  { value: 0, short: 'D', label: 'Dimanche' },
+];
+
+const num = (v: string) => (/^\d+$/.test(v) ? Number(v) : null);
+
+/** Décompose une expression cron en `ScheduleSpec` ; `custom` si elle ne rentre pas dans les modes simples. */
+export function parseSchedule(expr: string | null): ScheduleSpec {
+  const base: ScheduleSpec = { mode: 'daily', hour: 8, minute: 0, days: [1], dayOfMonth: 1 };
+  if (!expr) return base;
+  const p = expr.trim().split(/\s+/);
+  if (p.length !== 5) return { ...base, mode: 'custom' };
+  const [mi, h, dom, mon, dow] = p as [string, string, string, string, string];
+  const minute = num(mi);
+  const hour = num(h);
+  if (minute === null || mon !== '*') return { ...base, mode: 'custom' };
+  if (h === '*' && dom === '*' && dow === '*') return { ...base, mode: 'hourly', minute };
+  if (hour === null) return { ...base, mode: 'custom' };
+  const time = { ...base, hour, minute };
+  if (dom === '*' && dow === '*') return { ...time, mode: 'daily' };
+  if (dom === '*' && dow === '1-5') return { ...time, mode: 'weekdays' };
+  if (dom === '*' && /^\d(,\d)*$/.test(dow)) {
+    const days = [...new Set(dow.split(',').map((d) => Number(d) % 7))];
+    if (days.every((d) => d >= 0 && d <= 6)) return { ...time, mode: 'weekly', days };
+  }
+  const day = num(dom);
+  if (day !== null && dow === '*') return { ...time, mode: 'monthly', dayOfMonth: day };
+  return { ...base, mode: 'custom' };
+}
+
+/** Expression cron correspondant à la planification (null pour `custom` : l'expression est saisie à la main). */
+export function buildCron(s: ScheduleSpec): string | null {
+  const hm = `${s.minute} ${s.hour}`;
+  switch (s.mode) {
+    case 'hourly':
+      return `${s.minute} * * * *`;
+    case 'daily':
+      return `${hm} * * *`;
+    case 'weekdays':
+      return `${hm} * * 1-5`;
+    case 'weekly': {
+      const days = s.days.length ? [...s.days].sort((a, b) => a - b) : [1];
+      return `${hm} * * ${days.join(',')}`;
+    }
+    case 'monthly':
+      return `${hm} ${s.dayOfMonth} * *`;
+    case 'custom':
+      return null;
+  }
 }

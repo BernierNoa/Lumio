@@ -27,6 +27,7 @@ import { activeMachine } from '../remote/machine';
 import { SkillsController } from '../skills/skills-controller';
 import { ProjectsController } from '../projects/projects-controller';
 import { AgentsController } from '../agents/agents-controller';
+import { WorkflowsController } from '../workflows/workflows-controller';
 import { UsageController } from '../usage/usage-controller';
 import { LIMIT_WARN, limitAlertKey, windowLabel } from '../usage/usage-logic';
 import { CONNECT_TIMEOUT_MS, RemoteController } from '../remote/remote-controller';
@@ -49,6 +50,7 @@ export interface Runtime {
   /** Projets du Chat (instructions + connaissances). */
   projects: ProjectsController;
   agents: AgentsController;
+  workflows: WorkflowsController;
   /** Quotas et recherche globale de la machine affichée. */
   usage: UsageController;
   /** Voix locale (multi-voix Piper/système + Chat vocal Whisper). */
@@ -144,6 +146,7 @@ export function createRuntime(): Runtime {
     skills: new SkillsController(client),
     projects: new ProjectsController(client, store, getEngine),
     agents: new AgentsController(client, store, (id) => controller.select(id)),
+    workflows: new WorkflowsController(client, store),
     usage: new UsageController(client),
     voice: new VoiceController(client, store, controller),
     engine: getEngine,
@@ -170,6 +173,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
     const stopBrowser = runtime.browser.start();
     const stopProjects = runtime.projects.start();
     const stopAgents = runtime.agents.start();
+    const stopWorkflows = runtime.workflows.start();
 
     // Une session de code non affichée qui attend ta réponse : pastille dans la liste + notification système.
     const stopWatch = runtime.store.subscribe((state, prev) => {
@@ -248,6 +252,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
       stopBrowser();
       stopProjects();
       stopAgents();
+      stopWorkflows();
       clearInterval(clock);
       stopRemote();
       stopRemoteRefresh();

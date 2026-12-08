@@ -19,6 +19,7 @@ import { UsageView } from './usage/UsageView';
 import { RemoteFolderPicker } from './remote/RemoteFolderPicker';
 import { ProjectsView } from './projects/ProjectsView';
 import { AgentsView } from './agents/AgentsView';
+import { WorkflowsView } from './workflows/WorkflowsView';
 
 // Page /design : chargée uniquement en développement (code mort éliminé du build).
 const DesignPage = import.meta.env.DEV ? lazy(() => import('./pages/Design')) : null;
@@ -34,6 +35,7 @@ const ACCENT: Record<Route, 'chat' | 'code'> = {
   skills: 'code',
   usage: 'code',
   servers: 'code',
+  workflows: 'chat',
   settings: 'chat',
   design: 'chat',
 };
@@ -101,6 +103,7 @@ export function App() {
           )}
           {route === 'projects' && <ProjectsView />}
           {route === 'agents' && <AgentsView />}
+          {route === 'workflows' && <WorkflowsView />}
           {route === 'mcp' && <McpView />}
           {route === 'skills' && <SkillsView />}
           {route === 'usage' && <UsageView />}

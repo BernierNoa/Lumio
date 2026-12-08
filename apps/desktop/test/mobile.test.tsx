@@ -105,7 +105,7 @@ describe('mise en page mobile', () => {
 
   it('les pages en deux colonnes ont un nom de liste pour le bouton retour', () => {
     expect(Object.keys(MASTER_DETAIL).sort()).toEqual(
-      ['agents', 'chat', 'code', 'mcp', 'settings'].sort(),
+      ['agents', 'chat', 'code', 'mcp', 'settings', 'workflows'].sort(),
     );
   });
 

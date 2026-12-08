@@ -121,7 +121,7 @@ function AgentModelSelect({
   );
 }
 
-function Modal({
+export function Modal({
   title,
   onClose,
   children,
@@ -154,7 +154,15 @@ function Modal({
   );
 }
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+export function Field({
+  label,
+  hint,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  children: ReactNode;
+}) {
   return (
     <label className="block">
       <span className="text-sm font-medium text-fg">{label}</span>
@@ -164,10 +172,10 @@ function Field({ label, hint, children }: { label: string; hint?: string; childr
   );
 }
 
-const textareaCls =
+export const textareaCls =
   'w-full resize-y rounded-lg border border-line bg-panel-2 px-3 py-2 text-sm text-fg placeholder:text-fg-2/80 hover:border-line-strong focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/25';
 
-function Toggle({
+export function Toggle({
   checked,
   onChange,
   label,

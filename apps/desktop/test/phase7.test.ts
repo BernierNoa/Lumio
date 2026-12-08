@@ -312,8 +312,8 @@ describe('navigation ergonomique', () => {
   it('Ctrl+1…9 suivent l’ordre du rail ; chaque page a son raccourci', async () => {
     const { NAV_PAGES, keysOfRoute } = await import('../src/renderer/src/shortcuts');
     NAV_PAGES.slice(0, 9).forEach((p, i) => expect(keysOfRoute(p.route)).toBe(`Ctrl+${i + 1}`));
-    // Dixième page : Réglages, joignable par Ctrl+,.
-    expect(NAV_PAGES.map((p) => p.route)[9]).toBe('settings');
+    // Dixième page : Workflows (sans raccourci numérique) ; onzième : Réglages, joignable par Ctrl+,.
+    expect(NAV_PAGES.map((p) => p.route).slice(9)).toEqual(['workflows', 'settings']);
     expect(keysOfRoute('settings')).toBe('Ctrl+,');
   });
   it('la palette propose les sessions récentes, la plus récente d’abord', async () => {

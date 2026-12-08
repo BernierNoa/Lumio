@@ -52,6 +52,8 @@ import { listDirs } from './fs-list';
 import { SkillsService } from './skills';
 import { ChatProjectService } from './chat-projects';
 import { AgentService } from './agents';
+import { WorkflowService } from './workflows';
+import { WORKFLOWS_MCP_NAME, WORKFLOWS_MCP_PATH, createWorkflowsMcpHandler } from './workflows-mcp';
 import { FakeVoiceService, LocalVoiceService, type VoiceServiceLike } from './voice';
 import {
   AGENTS_MCP_NAME,
@@ -169,7 +171,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const voice: VoiceServiceLike =
     options.voice ??
     (isFakeOnly ? new FakeVoiceService() : new LocalVoiceService(options.dataDir, logger));
-  const ref: { mcp?: McpRegistry; agents?: AgentService } = {};
+  const ref: { mcp?: McpRegistry; agents?: AgentService; workflows?: WorkflowService } = {};
   const rawAdapters: Partial<Record<Engine, AgentAdapter>> = options.adapters ?? {
     claude: new ClaudeAdapter(),
     codex: new CodexAdapter(),
@@ -205,7 +207,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     Promise.all(chatProjects.sessionIdsOf(id).map((sid) => manager.refreshContext(sid)));
 
   // Adresse du MCP navigateur, connue une fois le port ouvert.
-  const bound: { url?: string; agentsUrl?: string } = {};
+  const bound: { url?: string; agentsUrl?: string; workflowsUrl?: string } = {};
   /**
    * Ajoute le navigateur intégré (MCP `lumio_browser`, HTTP local + jeton) aux serveurs d'une session de code, si
    * le navigateur existe (Electron) et que le réglage « Navigateur pour l'agent » est actif. Un serveur du registre
@@ -258,6 +260,22 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         launch.statuses.push({ name: AGENTS_MCP_NAME, status: 'pending' });
         launch.secretValues.push(token);
       }
+      // Chat et Code : l'IA peut créer et gérer des workflows (jamais depuis une étape de workflow : pas de récursion).
+      if (
+        toolsOn &&
+        bound.workflowsUrl &&
+        !ref.workflows?.isWorkflowSession(session.id) &&
+        !launch.servers[WORKFLOWS_MCP_NAME]
+      ) {
+        const token = agentToken(agentsSecret, session.id);
+        launch.servers[WORKFLOWS_MCP_NAME] = {
+          type: 'http',
+          url: bound.workflowsUrl,
+          headers: { Authorization: `Bearer ${token}`, [AGENTS_SESSION_HEADER]: session.id },
+        };
+        launch.statuses.push({ name: WORKFLOWS_MCP_NAME, status: 'pending' });
+        launch.secretValues.push(token);
+      }
       const browserOn =
         session.browserEnabled ??
         (session.kind === 'chat' ? s.chatTools && s.browserForAgent : s.browserForAgent);
@@ -304,6 +322,19 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     isChatSession: (sid) => repo.getSession(sid)?.kind === 'chat' && !agents.ofSession(sid),
   });
 
+  const workflows = new WorkflowService(storage.db, manager, agents, {
+    engineFor: (provider) => (adapters[provider] ? provider : 'fake'),
+    logger,
+  });
+  ref.workflows = workflows;
+  const workflowsMcp = createWorkflowsMcpHandler({
+    workflows,
+    secret: agentsSecret,
+    logger,
+    isEligibleSession: (sid) =>
+      !!repo.getSession(sid) && !agents.ofSession(sid) && !workflows.isWorkflowSession(sid),
+  });
+
   const browserMcp = createBrowserMcpHandler({ backend: browser, token: browserToken, logger });
   const artifacts = new ArtifactStore();
   const artifactPage = createArtifactHandler(artifacts);
@@ -315,6 +346,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     if (
       browserMcp(req, res) ||
       agentsMcp(req, res) ||
+      workflowsMcp(req, res) ||
       artifactPage(req, res) ||
       mediaPage(req, res)
     )
@@ -376,6 +408,17 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         change.type === 'updated'
           ? { type: 'agent.updated', agent: change.agent }
           : { type: 'agent.removed', agentId: change.agentId },
+      );
+  });
+  const unsubscribeWorkflows = workflows.subscribe((change) => {
+    for (const ws of wss.clients)
+      send(
+        ws,
+        change.type === 'updated'
+          ? { type: 'workflow.updated', workflow: change.workflow }
+          : change.type === 'removed'
+            ? { type: 'workflow.removed', workflowId: change.workflowId }
+            : { type: 'workflow.run.updated', run: change.run },
       );
   });
   const unsubscribeChatProjects = chatProjects.subscribe((change) => {
@@ -528,6 +571,37 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           id: m.id,
           command: m.type,
           data: await agents.run(m.agentId, 'manual', m.note),
+        };
+      case 'workflow.list':
+        return { type: 'reply', id: m.id, command: m.type, data: { workflows: workflows.list() } };
+      case 'workflow.create':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { workflow: workflows.create(m.draft) },
+        };
+      case 'workflow.update':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { workflow: workflows.update(m.workflowId, m.patch) },
+        };
+      case 'workflow.remove':
+        workflows.remove(m.workflowId);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'workflow.run': {
+        const { done, run } = workflows.start(m.workflowId, 'manual', m.text);
+        done.catch(() => undefined);
+        return { type: 'reply', id: m.id, command: m.type, data: { run } };
+      }
+      case 'workflow.runs':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { runs: workflows.runs(m.workflowId) },
         };
       case 'chatProject.list':
         return {
@@ -1211,8 +1285,12 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const shownHost = host === '::1' ? '[::1]' : host;
   bound.url = `http://${shownHost}:${port}${BROWSER_MCP_PATH}`;
   bound.agentsUrl = `http://${shownHost}:${port}${AGENTS_MCP_PATH}`;
+  bound.workflowsUrl = `http://${shownHost}:${port}${WORKFLOWS_MCP_PATH}`;
   // Exécutions planifiées des agents (cron, heure locale) ; désactivable pour les tests.
-  if (!options.disableAgentScheduler) agents.startScheduler();
+  if (!options.disableAgentScheduler) {
+    agents.startScheduler();
+    workflows.startScheduler();
+  }
   logger.info('core démarré', { host, port });
 
   return {
@@ -1233,6 +1311,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       unsubscribeChatProjects();
       unsubscribeVoiceProgress();
       unsubscribeAgents();
+      unsubscribeWorkflows();
+      workflows.stopScheduler();
       agents.stopScheduler();
       for (const ws of wss.clients) ws.terminate();
       wss.close();

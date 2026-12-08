@@ -31,6 +31,7 @@ export const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> 
   { id: 'skills', label: 'Skills', icon: <IconSparkles /> },
   { id: 'usage', label: 'Quotas', icon: <IconGauge /> },
   { id: 'servers', label: 'Serveurs', icon: <IconServer /> },
+  { id: 'workflows', label: 'Workflows', icon: <IconFlow /> },
   { id: 'settings', label: 'Réglages', icon: <IconSettings /> },
 ];
 

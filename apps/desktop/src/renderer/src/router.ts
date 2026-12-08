@@ -10,6 +10,7 @@ export type Route =
   | 'skills'
   | 'usage'
   | 'servers'
+  | 'workflows'
   | 'settings'
   | 'design';
 
@@ -23,6 +24,7 @@ const ROUTES: Route[] = [
   'skills',
   'usage',
   'servers',
+  'workflows',
   'settings',
   'design',
 ];

@@ -29,7 +29,7 @@ export function agentToken(secret: string, sessionId: string): string {
   return createHmac('sha256', secret).update(sessionId).digest('hex');
 }
 
-function authorized(secret: string, req: IncomingMessage): string | null {
+export function authorized(secret: string, req: IncomingMessage): string | null {
   const sessionId = req.headers[AGENTS_SESSION_HEADER];
   const given = /^Bearer (.+)$/.exec(req.headers.authorization ?? '')?.[1] ?? '';
   if (typeof sessionId !== 'string' || !sessionId || !given) return null;
@@ -39,7 +39,7 @@ function authorized(secret: string, req: IncomingMessage): string | null {
 }
 
 type ToolResult = { content: Array<{ type: 'text'; text: string }>; isError?: boolean };
-const text = (t: string, isError = false): ToolResult => ({
+export const text = (t: string, isError = false): ToolResult => ({
   content: [{ type: 'text', text: t }],
   ...(isError ? { isError } : {}),
 });
@@ -227,7 +227,7 @@ export async function createAgentsMcpServer(
   return server;
 }
 
-function readJson(req: IncomingMessage): Promise<unknown> {
+export function readJson(req: IncomingMessage): Promise<unknown> {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks: Buffer[] = [];

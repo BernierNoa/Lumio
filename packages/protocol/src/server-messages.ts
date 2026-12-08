@@ -4,6 +4,7 @@ import { BrowserState } from './browser';
 import { SkillDraft, SkillImportItem, SkillInfo } from './skills';
 import { ChatProjectDocInfo, ChatProjectInfo } from './chat-projects';
 import { AgentInfo } from './agents';
+import { WorkflowInfo, WorkflowRun } from './workflows';
 import { MediaRef } from './media';
 import { VoiceDownloadProgress, VoiceStatus } from './voice';
 import { SearchHit, UsageSummary } from './usage';
@@ -49,6 +50,7 @@ export const ErrorCode = z.enum([
   'unknown_skill',
   'unknown_chat_project',
   'unknown_agent',
+  'unknown_workflow',
   'capacity_exceeded',
   'unsupported_capability',
   'adapter_error',
@@ -98,6 +100,12 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('agent.remove', z.object({})),
   reply('agent.session', z.object({ agent: AgentInfo, session: SessionInfo })),
   reply('agent.run', z.object({ agent: AgentInfo, session: SessionInfo })),
+  reply('workflow.list', z.object({ workflows: z.array(WorkflowInfo) })),
+  reply('workflow.create', z.object({ workflow: WorkflowInfo })),
+  reply('workflow.update', z.object({ workflow: WorkflowInfo })),
+  reply('workflow.remove', z.object({})),
+  reply('workflow.run', z.object({ run: WorkflowRun })),
+  reply('workflow.runs', z.object({ runs: z.array(WorkflowRun) })),
   reply('artifact.put', z.object({ path: z.string() })),
   reply('media.upload', z.object({ media: MediaRef })),
   reply('usage.summary', z.object({ summary: UsageSummary })),
@@ -257,6 +265,9 @@ export const ServerMessageSchema = z.union([
   z.object({ type: z.literal('chatProject.removed'), chatProjectId: Id }),
   z.object({ type: z.literal('agent.updated'), agent: AgentInfo }),
   z.object({ type: z.literal('agent.removed'), agentId: Id }),
+  z.object({ type: z.literal('workflow.updated'), workflow: WorkflowInfo }),
+  z.object({ type: z.literal('workflow.removed'), workflowId: Id }),
+  z.object({ type: z.literal('workflow.run.updated'), run: WorkflowRun }),
   z.object({ type: z.literal('voice.downloadProgress'), progress: VoiceDownloadProgress }),
 ]);
 export type ServerMessage =
@@ -279,4 +290,7 @@ export type ServerMessage =
   | { type: 'chatProject.removed'; chatProjectId: string }
   | { type: 'agent.updated'; agent: AgentInfo }
   | { type: 'agent.removed'; agentId: string }
+  | { type: 'workflow.updated'; workflow: WorkflowInfo }
+  | { type: 'workflow.removed'; workflowId: string }
+  | { type: 'workflow.run.updated'; run: WorkflowRun }
   | { type: 'voice.downloadProgress'; progress: VoiceDownloadProgress };

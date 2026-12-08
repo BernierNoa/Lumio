@@ -169,3 +169,42 @@ export const mcpBindings = sqliteTable(
   },
   (t) => [index('mcp_bindings_server_idx').on(t.mcpServerId)],
 );
+
+/** Workflows : déclencheur + étapes (JSON). Jamais de secret ici (en-têtes sensibles refusés par le protocole). */
+export const workflows = sqliteTable(
+  'workflows',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    description: text('description').notNull().default(''),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
+    triggerJson: text('trigger_json').notNull(),
+    stepsJson: text('steps_json').notNull(),
+    origin: text('origin', { enum: ['user', 'ai'] })
+      .notNull()
+      .default('user'),
+    lastRunAt: integer('last_run_at'),
+    lastStatus: text('last_status', { enum: ['running', 'success', 'error', 'stopped'] }),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [uniqueIndex('workflows_name_idx').on(t.name)],
+);
+
+/** Historique d'exécution (50 dernières par workflow). */
+export const workflowRuns = sqliteTable(
+  'workflow_runs',
+  {
+    id: text('id').primaryKey(),
+    workflowId: text('workflow_id')
+      .notNull()
+      .references(() => workflows.id, { onDelete: 'cascade' }),
+    trigger: text('trigger', { enum: ['manual', 'schedule', 'ai'] }).notNull(),
+    status: text('status', { enum: ['running', 'success', 'error', 'stopped'] }).notNull(),
+    startedAt: integer('started_at').notNull(),
+    endedAt: integer('ended_at'),
+    resultsJson: text('results_json').notNull().default('[]'),
+    error: text('error'),
+  },
+  (t) => [index('workflow_runs_wf_idx').on(t.workflowId, t.startedAt)],
+);

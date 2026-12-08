@@ -13,6 +13,7 @@ export const MASTER_DETAIL: Partial<Record<Route, string>> = {
   chat: 'Conversations',
   code: 'Projets',
   agents: 'Agents',
+  workflows: 'Workflows',
   mcp: 'Serveurs MCP',
   settings: 'Réglages',
 };

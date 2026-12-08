@@ -54,6 +54,8 @@ describe('SQLite + migrations', () => {
       'search_fts_idx',
       'sessions',
       'settings',
+      'workflow_runs',
+      'workflows',
     ]);
   });
 
@@ -65,7 +67,7 @@ describe('SQLite + migrations', () => {
       const n = again.raw.prepare('select count(*) c from __drizzle_migrations').get() as {
         c: number;
       };
-      expect(n.c).toBe(11);
+      expect(n.c).toBe(12);
       again.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

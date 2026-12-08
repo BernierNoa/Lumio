@@ -19,6 +19,7 @@ import { BrowserUrl } from './browser';
 import { RemoteHostInput, RemoteHostPatch } from './remote';
 import { SkillDraft, SkillName } from './skills';
 import { AgentDraft, AgentPatch } from './agents';
+import { WorkflowDraft, WorkflowPatch } from './workflows';
 import {
   ChatProjectDescription,
   ChatProjectDocContent,
@@ -382,6 +383,14 @@ export const clientCommands = [
   cmd('agent.session', { agentId: Id }),
   /** Exécute la mission maintenant (comme une échéance planifiée) ; consigne facultative en plus. */
   cmd('agent.run', { agentId: Id, note: z.string().max(10_000).optional() }),
+  /** Workflows : déclencheur (manuel, cron) + étapes (IA ou non) ; créables ici comme par l'IA (MCP `lumio_workflows`). */
+  cmd('workflow.list', {}),
+  cmd('workflow.create', { draft: WorkflowDraft }),
+  cmd('workflow.update', { workflowId: Id, patch: WorkflowPatch }),
+  cmd('workflow.remove', { workflowId: Id }),
+  /** Lance le workflow maintenant (répond dès le démarrage ; la progression arrive par `workflow.run.updated`). */
+  cmd('workflow.run', { workflowId: Id, text: z.string().max(10_000).optional() }),
+  cmd('workflow.runs', { workflowId: Id }),
   cmd('artifact.put', { html: z.string().min(1).max(2_000_000) }),
   /** Dépose une image ou un PDF auprès du cœur ; renvoie une référence légère (`MediaRef`) pour `session.send`. */
   cmd('media.upload', {

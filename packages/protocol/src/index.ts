@@ -11,6 +11,7 @@ export * from './remote';
 export * from './skills';
 export * from './chat-projects';
 export * from './agents';
+export * from './workflows';
 export * from './usage';
 export * from './media';
 export * from './voice';

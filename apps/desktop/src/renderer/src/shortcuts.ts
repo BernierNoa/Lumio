@@ -23,6 +23,11 @@ export const NAV_PAGES: ReadonlyArray<{ route: Route; label: string; keywords?: 
   { route: 'skills', label: 'Skills', keywords: 'compétences' },
   { route: 'usage', label: 'Quotas', keywords: 'tokens limites consommation usage' },
   { route: 'servers', label: 'Serveurs', keywords: 'vps distants ssh' },
+  {
+    route: 'workflows',
+    label: 'Workflows',
+    keywords: 'automatisation déclencheur étapes n8n flux cron',
+  },
   { route: 'settings', label: 'Réglages', keywords: 'préférences options paramètres' },
 ];
 

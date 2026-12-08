@@ -265,7 +265,7 @@ test('Git complet : branche, historique, abandon de modifications, remise', asyn
   await row.getByTestId('git-discard').click();
   await page.getByTestId('confirm-action').click();
   await expect(page.getByTestId('git-clean')).toBeVisible();
-  expect(readFileSync(join(repo, 'README.md'), 'utf8')).toBe('# Projet\n');
+  expect(readFileSync(join(repo, 'README.md'), 'utf8').replace(/\r\n/g, '\n')).toBe('# Projet\n');
 
   // Remiser puis restaurer
   writeFileSync(join(repo, 'notes.md'), 'idée\n');

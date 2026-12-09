@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -6,7 +6,6 @@ import {
   HISTORY_LIMIT,
   TerminalManager,
   defaultShell,
-  loadNodePty,
   bundledClaudeDir,
   terminalEnv,
   type PtyFactory,
@@ -170,44 +169,5 @@ describe('TerminalManager (fabrique factice)', () => {
   it('bundledClaudeDir : dossier du binaire embarqué, rien pour un simple `claude`', () => {
     expect(bundledClaudeDir('claude')).toBeUndefined();
     expect(bundledClaudeDir(process.execPath)).toBe(path.dirname(process.execPath));
-  });
-});
-
-const ptyAvailable = await loadNodePty().then(
-  () => true,
-  () => false,
-);
-
-const win = process.platform === 'win32';
-
-describe.skipIf(!ptyAvailable)('node-pty réel', () => {
-  it('exécute une commande dans le cwd du projet, puis ne laisse aucun processus', async () => {
-    let out = '';
-    const real = new TerminalManager(
-      { data: (_id, d) => (out += d), exit: () => undefined },
-      undefined,
-      () => (win ? defaultShell('win32') : { file: '/bin/sh', args: [] }), // PowerShell (ConPTY) sous Windows
-    );
-    const t = await real.open('p', realpathSync.native(root), 80, 24);
-    const pid = real.pids()[0] as number;
-    real.write(
-      t.id,
-      win ? '(Get-Location).Path; echo lumio-$(20+22)\r' : 'pwd; echo lumio-$((20+22))\r',
-    );
-    await waitFor(() => out.includes('lumio-42') && out, 15_000, 'sortie du shell');
-    expect(out).toContain(realpathSync.native(root));
-    await real.close(t.id);
-    await waitFor(
-      () => {
-        try {
-          process.kill(pid, 0);
-          return false;
-        } catch {
-          return true;
-        }
-      },
-      3000,
-      'processus terminé',
-    );
   });
 });

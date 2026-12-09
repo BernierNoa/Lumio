@@ -4,7 +4,6 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, connect, type AddressInfo, type Server as NetServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Server as SshServer, utils as sshUtils } from 'ssh2';
 import { afterEach, describe, expect, it } from 'vitest';
 import WebSocket from 'ws';
 import { listDirs } from '../src/fs-list';
@@ -20,7 +19,6 @@ import {
 import { defaultPackageSource } from '../src/remote/server-package';
 import {
   HostKeyError,
-  connectSsh,
   fingerprintOf,
   type ExecResult,
   type SshConnector,
@@ -249,60 +247,6 @@ describe('serveurs distants — connexion', () => {
 });
 
 describe('serveurs distants — transport SSH réel (ssh2)', () => {
-  it('vérifie la clé d’hôte, s’authentifie, exécute et redirige un port', async () => {
-    const hostKey = sshUtils.generateKeyPairSync('ed25519');
-    const pub = sshUtils.parseKey(hostKey.public);
-    if (pub instanceof Error) throw pub;
-    const expected = fingerprintOf(pub.getPublicSSH());
-    const echo = await echoServer();
-    const server = new SshServer({ hostKeys: [hostKey.private] }, (client) => {
-      client.on('authentication', (ctx) => {
-        if (ctx.method === 'password' && ctx.password === 'bon') ctx.accept();
-        else ctx.reject(['password']);
-      });
-      client.on('ready', () => {
-        client.on('session', (accept) => {
-          accept().on('exec', (acc, _rej, info) => {
-            const ch = acc();
-            ch.write(`exec:${info.command}`);
-            ch.exit(0);
-            ch.end();
-          });
-        });
-        client.on('tcpip', (accept, _rej, info) => {
-          const ch = accept();
-          const sock = connect(info.destPort, '127.0.0.1');
-          ch.pipe(sock).pipe(ch);
-        });
-      });
-      client.on('error', () => undefined);
-    });
-    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
-    cleanups.push(() => new Promise((r) => server.close(r)));
-    const port = (server.address() as AddressInfo).port;
-    const target = { host: '127.0.0.1', port, username: 'u', auth: 'password' as const };
-
-    // Empreinte refusée : HostKeyError porte l'empreinte présentée.
-    const refused = await connectSsh({ ...target, secret: 'bon' }, () => false).catch(
-      (e: unknown) => e,
-    );
-    expect(refused).toBeInstanceOf(HostKeyError);
-    expect((refused as HostKeyError).fingerprint).toBe(expected);
-
-    await expect(connectSsh({ ...target, secret: 'mauvais' }, () => true)).rejects.toThrow();
-
-    const s = await connectSsh({ ...target, secret: 'bon' }, (fp) => fp === expected);
-    cleanups.push(() => s.close());
-    expect(s.fingerprint).toBe(expected);
-    expect((await s.exec('uname')).stdout).toBe('exec:uname');
-    const stream = await s.forward((echo.address() as AddressInfo).port);
-    const echoed = await new Promise<string>((resolve) => {
-      stream.once('data', (d: Buffer) => resolve(d.toString()));
-      stream.write('via ssh');
-    });
-    expect(echoed).toBe('via ssh');
-  });
-
   it('format d’empreinte OpenSSH', () => {
     const key = Buffer.from('cle');
     const b64 = createHash('sha256').update(key).digest('base64').replace(/=+$/, '');

@@ -47,7 +47,7 @@ jobs:
           cat "$data/server.json"
           grep -q '"port"' "$data/server.json"
           kill "$pid"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: lumio-server
           path: apps/desktop/release/lumio-server-linux-x64-*.tar.gz
@@ -102,7 +102,7 @@ jobs:
           }
           [System.IO.File]::WriteAllText("$PWD/$dir/SHA256SUMS.txt", ($lines -join ''))
           Get-Content "$dir/SHA256SUMS.txt"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Lumio-Setup
           path: |

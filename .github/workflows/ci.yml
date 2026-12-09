@@ -32,7 +32,7 @@ jobs:
         run: pnpm e2e
       - name: Résultats e2e (diagnostic en cas d'échec)
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-test-results
           path: apps/desktop/test-results

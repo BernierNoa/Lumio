@@ -59,16 +59,24 @@ function run(binary: string): Promise<AgentEventDraft[]> {
   });
 }
 
-describe('agy : reprise quand le processus s’arrête en plein tour', () => {
-  it('relance la conversation si agy quitte (code 0) sans résultat', async () => {
-    const events = await run(fakeAgy('exit0'));
-    expect(events.some((e) => e.type === 'message.completed' && e.text === 'Terminé.')).toBe(true);
-    expect(events.at(-1)).toMatchObject({ type: 'turn.completed', reason: 'completed' });
-  }, 20_000);
+// Le faux `agy` est un script à shebang : non exécutable directement sous Windows (comme fake-agy-deny.mjs).
+describe.skipIf(process.platform === 'win32')(
+  'agy : reprise quand le processus s’arrête en plein tour',
+  () => {
+    it('relance la conversation si agy quitte (code 0) sans résultat', async () => {
+      const events = await run(fakeAgy('exit0'));
+      expect(events.some((e) => e.type === 'message.completed' && e.text === 'Terminé.')).toBe(
+        true,
+      );
+      expect(events.at(-1)).toMatchObject({ type: 'turn.completed', reason: 'completed' });
+    }, 20_000);
 
-  it('relance si le tour finit sur un outil sans texte final', async () => {
-    const events = await run(fakeAgy('tool-then-result'));
-    expect(events.some((e) => e.type === 'message.completed' && e.text === 'Terminé.')).toBe(true);
-    expect(events.filter((e) => e.type === 'turn.completed')).toHaveLength(1);
-  }, 20_000);
-});
+    it('relance si le tour finit sur un outil sans texte final', async () => {
+      const events = await run(fakeAgy('tool-then-result'));
+      expect(events.some((e) => e.type === 'message.completed' && e.text === 'Terminé.')).toBe(
+        true,
+      );
+      expect(events.filter((e) => e.type === 'turn.completed')).toHaveLength(1);
+    }, 20_000);
+  },
+);

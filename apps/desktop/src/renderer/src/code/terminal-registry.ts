@@ -21,7 +21,7 @@ function themeFromTokens(): ITheme {
     foreground: v('--color-fg'),
     cursor: v('--color-code'),
     cursorAccent: v('--color-bg'),
-    selectionBackground: v('--color-line'),
+    selectionBackground: v('--color-selection') || v('--color-line'),
     brightBlack: v('--color-fg-2'),
     red: v('--color-danger'),
     green: v('--color-ok'),

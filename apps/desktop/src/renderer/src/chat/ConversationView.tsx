@@ -55,7 +55,7 @@ export function Message({
   if (item.kind === 'user') {
     return (
       <div className="msg-in flex justify-end" data-testid="msg-user">
-        <div className="max-w-[85%] rounded-2xl rounded-br-md border border-accent/30 bg-gradient-to-br from-accent/20 to-accent/10 px-4 py-2.5 text-[0.9375rem] leading-relaxed break-words whitespace-pre-wrap shadow-[0_6px_18px_-10px_rgb(0_0_0/0.8)]">
+        <div className="max-w-[85%] rounded-2xl rounded-br-md border border-accent/30 bg-gradient-to-br from-accent/20 to-accent/10 px-4 py-2.5 text-[0.9375rem] leading-relaxed break-words whitespace-pre-wrap shadow-[var(--shadow-card)]">
           {item.media && item.media.length > 0 && <MessageMedia media={item.media} />}
           {item.text}
         </div>

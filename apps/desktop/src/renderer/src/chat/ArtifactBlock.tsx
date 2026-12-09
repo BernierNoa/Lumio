@@ -150,7 +150,7 @@ export const ArtifactBlock = memo(function ArtifactBlock({
 
   return (
     <div
-      className="my-3 overflow-hidden rounded-xl border border-line-strong bg-panel-2 shadow-[0_8px_24px_-14px_rgb(0_0_0/0.8)]"
+      className="my-3 overflow-hidden rounded-xl border border-line-strong bg-panel-2 shadow-[var(--shadow-card)]"
       data-testid="artifact-block"
       data-kind={kind}
     >

@@ -412,7 +412,24 @@ export const OllamaUrl = z
     }
   }, 'URL Ollama http(s) invalide');
 
-export const ThemeId = z.enum(['system', 'neon', 'obsidian', 'mocha', 'nord', 'daylight', 'paper']);
+export const ThemeId = z.enum([
+  'system',
+  'neon',
+  'mocha',
+  'cyber',
+  'aurora',
+  'forest',
+  'ocean',
+  'sunset',
+  'monochrome',
+  'retro',
+  'contrast-dark',
+  'editorial',
+  'paper',
+  'pastel',
+  'matcha',
+  'contrast-light',
+]);
 export type ThemeId = z.infer<typeof ThemeId>;
 
 export const AppSettings = z.object({

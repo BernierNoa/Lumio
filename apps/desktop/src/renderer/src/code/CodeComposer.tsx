@@ -182,7 +182,7 @@ export function CodeComposer(p: CodeComposerProps) {
           onDragOver={media.onDragOver}
           onDragLeave={media.onDragLeave}
           onDrop={media.onDrop}
-          className={`flex flex-col gap-1 rounded-2xl border bg-panel p-2 shadow-[0_8px_24px_-12px_rgb(0_0_0/0.7)] transition focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20 ${
+          className={`flex flex-col gap-1 rounded-2xl border bg-panel p-2 shadow-[var(--shadow-card)] transition focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20 ${
             media.dragging ? 'border-accent ring-2 ring-accent/30' : 'border-line-strong'
           }`}
         >

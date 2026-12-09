@@ -1,7 +1,7 @@
 # Lumio
 
 [![CI](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml/badge.svg)](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.3.2-8B7CF6)
+![Version](https://img.shields.io/badge/version-0.5.0-8B7CF6)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-22c55e)](LICENSE)
 ![Electron](https://img.shields.io/badge/Electron-45-47848F)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB)
@@ -59,6 +59,10 @@ Chat en streaming, sessions de code avec permissions validées dans l'interface,
 
 - Synthèse Piper TTS (7 voix neurales FR/EN) et reconnaissance whisper.cpp, **100 % locales et gratuites** : dictée, lecture des réponses, Chat vocal avec détection de la voix et interruption. Voir [docs/voice.md](docs/voice.md).
 
+**Mémoire (v0.5.0)**
+
+- Faits durables (préférences, décisions, conventions) retenus d'une conversation à l'autre, globaux ou par projet ; résumé borné (~400 tokens) injecté au démarrage des sessions, page Mémoire pour les consulter, exporter et importer.
+
 **Application**
 
 - Mise à jour automatique, thèmes, raccourcis clavier (`Ctrl+/`), notifications système.
@@ -108,6 +112,10 @@ Modèle de sécurité détaillé : [docs/security.md](docs/security.md). Plan de
 
 La CI (GitHub Actions, Windows) enchaîne lint, typecheck, tests, build, chargement de `node-pty` dans Electron, tests e2e Playwright avec un moteur factice, puis un test de démarrage de l'application empaquetée. Un tag `vX.Y.Z` produit l'installateur Windows et le paquet serveur Linux.
 
+## Statut du projet
+
+Lumio est un projet personnel, jeune (0.x) et développé principalement sous Linux. Les retours et rapports de bugs sont bienvenus via les [issues](https://github.com/BernierNoa/Lumio/issues). Lumio n'est affilié ni à Anthropic, ni à OpenAI, ni à Google ; « Claude », « Codex » et « Gemini » désignent des produits tiers que Lumio pilote via leurs CLI officiels.
+
 ## Installation (Windows)
 
 1. Installe et connecte au moins un CLI : `claude login`, `codex login` ou `agy`. Lumio vérifie seulement que la connexion fonctionne.
@@ -139,9 +147,13 @@ pnpm --filter @lumio/desktop pack:dir && pnpm --filter @lumio/desktop smoke:pack
 
 Liste complète : [docs/known-limits.md](docs/known-limits.md).
 
+## Contribuer
+
+Voir [CONTRIBUTING.md](CONTRIBUTING.md). Vulnérabilité : [SECURITY.md](SECURITY.md) (ne pas ouvrir d'issue publique).
+
 ## Documentation
 
-[Fournisseurs](docs/providers.md) · [Sécurité](docs/security.md) · [Serveurs distants](docs/remote.md) · [Interface web](docs/web.md) · [Voix](docs/voice.md) · [Navigateur](docs/browser.md) · [Secrets MCP](docs/mcp-secrets.md) · [Skills et tokens](docs/skills-et-tokens.md) · [Mises à jour](docs/updates.md) · [Limites connues](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Spikes fournisseurs](docs/spikes-providers.md) · [Checklist MVP](docs/mvp-checklist.md) · Notes de version : [v0.3.2](docs/release-notes-v0.3.2.md) · Licence : [MIT](LICENSE)
+[Fournisseurs](docs/providers.md) · [Sécurité](docs/security.md) · [Serveurs distants](docs/remote.md) · [Interface web](docs/web.md) · [Voix](docs/voice.md) · [Navigateur](docs/browser.md) · [Secrets MCP](docs/mcp-secrets.md) · [Skills et tokens](docs/skills-et-tokens.md) · [Mises à jour](docs/updates.md) · [Limites connues](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Spikes fournisseurs](docs/spikes-providers.md) · [Checklist MVP](docs/mvp-checklist.md) · Notes de version : [v0.5.0](docs/release-notes-v0.5.0.md) · [Contribuer](CONTRIBUTING.md) · [Sécurité](SECURITY.md) · Licence : [MIT](LICENSE)
 
 ---
 

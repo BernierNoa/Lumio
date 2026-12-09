@@ -42,7 +42,7 @@
     "result": {
       "subtype": "success",
       "denials": 1,
-      "text": "Je n'ai pas créé `d.txt`. Le plan est rédigé dans `/root/.claude/plans/cr-e-d-txt-contenant-d-parsed-whisper.md`, mais l"
+      "text": "Je n'ai pas créé `d.txt`. Le plan est rédigé dans `<plan>.md`, mais l"
     }
   },
   "switchMode": {

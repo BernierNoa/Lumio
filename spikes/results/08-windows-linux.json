@@ -4,7 +4,7 @@
   "node": "v22.23.3",
   "checks": {
     "claudeOnPath": [
-      "/root/.local/bin/claude"
+      "claude"
     ],
     "spawnNoShell": {
       "status": 0,
@@ -24,7 +24,7 @@
     },
     "nodePty": {
       "ok": false,
-      "error": "Failed to load native module: pty.node, checked: build/Release, build/Debug, prebuilds/linux-x64: Error: Cannot find module './prebuilds/linux-x64//pty.node'\nRequire stack:\n- /root/projects/lumio/spik"
+      "error": "Failed to load native module: pty.node, checked: build/Release, build/Debug, prebuilds/linux-x64: Error: Cannot find module './prebuilds/linux-x64//pty.node'\nRequire stack:\n- <repo>/spik"
     },
     "nodePtyPrebuilds": [
       "darwin-arm64",

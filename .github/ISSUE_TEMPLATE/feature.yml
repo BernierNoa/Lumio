@@ -1,0 +1,14 @@
+name: Idée / fonctionnalité
+description: Proposer une amélioration
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Le besoin
+      description: Quel problème veux-tu résoudre ?
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: Proposition

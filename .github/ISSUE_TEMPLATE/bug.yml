@@ -1,0 +1,35 @@
+name: Bug
+description: Signaler un comportement incorrect
+labels: [bug]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version de Lumio
+      placeholder: '0.5.0'
+    validations: { required: true }
+  - type: dropdown
+    id: os
+    attributes:
+      label: Système
+      options: [Windows, Linux, Interface web (navigateur), Autre]
+    validations: { required: true }
+  - type: dropdown
+    id: provider
+    attributes:
+      label: Fournisseur concerné
+      options: [Claude, ChatGPT (Codex), Gemini (Antigravity), Ollama, Aucun / tous]
+  - type: textarea
+    id: what
+    attributes:
+      label: Ce qui se passe et ce que tu attendais
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: Étapes pour reproduire
+  - type: textarea
+    id: logs
+    attributes:
+      label: Diagnostic ou logs
+      description: Dans Réglages → Diagnostic, clique sur « Copier » (il masque ton nom d'utilisateur). Retire tout secret avant de coller.

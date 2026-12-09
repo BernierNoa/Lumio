@@ -16,6 +16,17 @@ let resolvedTheme: ConcreteThemeId = 'neon';
 const listeners = new Set<() => void>();
 let mediaBound = false;
 let windowSynced = false;
+let transitionTimer: ReturnType<typeof setTimeout> | undefined;
+
+function pulseThemeTransition(): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  root.classList.add('theme-transitioning');
+  if (transitionTimer) clearTimeout(transitionTimer);
+  transitionTimer = setTimeout(() => {
+    root.classList.remove('theme-transitioning');
+  }, 220);
+}
 
 export function systemPrefersDark(): boolean {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
@@ -69,6 +80,17 @@ export function applyTheme(theme: ThemeId, persistCache = true): ConcreteThemeId
   selectedTheme = theme;
   if (persistCache) writeCachedTheme(theme);
   const next = resolveThemeId(theme, systemPrefersDark());
+  if (next !== resolvedTheme && typeof document !== 'undefined' && windowSynced) {
+    pulseThemeTransition();
+  }
+  applyResolved(next);
+  return next;
+}
+
+/** Prévisualise un thème sans le persister (ex. survol d'une carte dans Apparence). */
+export function previewTheme(theme: ThemeId): ConcreteThemeId {
+  const next = resolveThemeId(theme, systemPrefersDark());
+  if (next !== resolvedTheme) pulseThemeTransition();
   applyResolved(next);
   return next;
 }

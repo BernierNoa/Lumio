@@ -1,7 +1,7 @@
 import { THEME_LIST, type ThemeDefinition, type ThemeId } from '@lumio/ui';
 import { useChat, useRuntime } from '../chat/runtime';
 import { IconCheck, IconMonitor } from '../shell/icons';
-import { applyTheme, systemPrefersDark, useResolvedTheme } from './theme';
+import { applyTheme, previewTheme, systemPrefersDark, useResolvedTheme } from './theme';
 
 /** Mini-aperçu fidèle d'une fenêtre Lumio rendu avec les tokens propres à ce thème. */
 function ThemePreview({ theme }: { theme: ThemeDefinition }) {
@@ -116,10 +116,12 @@ function ThemeCard({
   theme,
   selected,
   onSelect,
+  onPreview,
 }: {
   theme: ThemeDefinition;
   selected: boolean;
   onSelect: () => void;
+  onPreview: () => void;
 }) {
   const swatches = [
     theme.tokens.bg,
@@ -134,6 +136,8 @@ function ThemeCard({
       aria-pressed={selected}
       data-testid={`theme-card-${theme.id}`}
       onClick={onSelect}
+      onMouseEnter={onPreview}
+      onFocus={onPreview}
       className={`group flex flex-col rounded-[var(--radius-card)] border p-3 text-left transition ${
         selected
           ? 'border-accent bg-panel-3 shadow-accent'
@@ -185,6 +189,10 @@ export function AppearanceSection() {
     void app.updateSettings({ theme: id });
   };
 
+  const restoreSaved = () => {
+    applyTheme(current, false);
+  };
+
   const darkThemes = THEME_LIST.filter((t) => t.scheme === 'dark');
   const lightThemes = THEME_LIST.filter((t) => t.scheme === 'light');
 
@@ -219,8 +227,8 @@ export function AppearanceSection() {
           <div>
             <div className="text-sm font-medium text-fg">Suivre le thème du système</div>
             <div className="mt-0.5 text-xs text-fg-2">
-              Bascule automatiquement entre Néon (sombre) et Clair selon l’OS (actuellement{' '}
-              {systemPrefersDark() ? 'sombre' : 'clair'} → {resolved.name}).
+              Bascule automatiquement entre Néon (sombre) et Encre &amp; Lin (clair) selon l’OS
+              (actuellement {systemPrefersDark() ? 'sombre' : 'clair'} → {resolved.name}).
             </div>
           </div>
         </div>
@@ -235,34 +243,36 @@ export function AppearanceSection() {
       </button>
 
       {/* Thèmes sombres */}
-      <section className="mt-6" aria-label="Thèmes sombres">
+      <section className="mt-6" aria-label="Thèmes sombres" onMouseLeave={restoreSaved}>
         <h2 className="mb-3 text-xs font-medium tracking-wider text-fg-2 uppercase">
-          Thèmes sombres
+          Thèmes sombres ({darkThemes.length})
         </h2>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {darkThemes.map((t) => (
             <ThemeCard
               key={t.id}
               theme={t}
               selected={current === t.id}
               onSelect={() => choose(t.id)}
+              onPreview={() => previewTheme(t.id)}
             />
           ))}
         </div>
       </section>
 
       {/* Thèmes clairs */}
-      <section className="mt-6" aria-label="Thèmes clairs">
+      <section className="mt-6" aria-label="Thèmes clairs" onMouseLeave={restoreSaved}>
         <h2 className="mb-3 text-xs font-medium tracking-wider text-fg-2 uppercase">
-          Thèmes clairs
+          Thèmes clairs ({lightThemes.length})
         </h2>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {lightThemes.map((t) => (
             <ThemeCard
               key={t.id}
               theme={t}
               selected={current === t.id}
               onSelect={() => choose(t.id)}
+              onPreview={() => previewTheme(t.id)}
             />
           ))}
         </div>

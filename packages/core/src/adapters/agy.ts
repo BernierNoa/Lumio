@@ -15,6 +15,10 @@ import { AgyEventMapper, agyConversationIdOf } from './agy-mapper';
 
 /** Relances automatiques après un outil en erreur, par message de l'utilisateur. */
 export const AGY_MAX_AUTO_CONTINUE = 2;
+/** Reprises automatiques quand le processus agy s'arrête (ou se fige) en plein tour, par message. */
+export const AGY_MAX_RESUMES = 2;
+/** Silence total du processus pendant un tour au-delà duquel il est considéré comme figé. */
+export const AGY_STALL_MS = 8 * 60_000;
 
 /** Empreinte normalisée d'une erreur d'outil : évite de brûler une relance sur le même échec répété. */
 export function agyErrorSignature(tool: string, reason: string): string {
@@ -63,6 +67,14 @@ class AgySession implements AdapterSession {
   private autoRetries = 0;
   /** Empreintes d'erreurs déjà relancées pour le message en cours (évite de payer 2 fois le même échec). */
   private seenErrors = new Set<string>();
+  /** Un message utilisateur est en cours de traitement (aucun `turn.completed` émis depuis). */
+  private turnActive = false;
+  private resumes = 0;
+  private lastActivity = Date.now();
+  private watchdog: NodeJS.Timeout | null = null;
+  /** Dernier pas du tour : un outil sans texte du modèle après lui = tour interrompu à mi-chemin. */
+  private toolSinceText = false;
+  private silentContinues = 0;
 
   constructor(
     private readonly opts: AgyAdapterOptions,
@@ -158,6 +170,7 @@ class AgySession implements AdapterSession {
           if (trimmed.startsWith('jetski:')) this.denial = trimmed.slice(0, 500);
           return;
         }
+        this.lastActivity = Date.now();
         const cid = agyConversationIdOf(parsed);
         if (cid && !this.convId) {
           this.convId = cid;
@@ -165,13 +178,21 @@ class AgySession implements AdapterSession {
         }
         this.trackTurn(parsed);
         let drafts = this.mapper.map(parsed);
-        if (drafts.some((d) => d.type === 'turn.completed') && this.shouldContinue()) {
+        const completes = drafts.some((d) => d.type === 'turn.completed');
+        if (completes && this.shouldContinue()) {
           drafts = drafts.filter((d) => d.type !== 'turn.completed');
           this.continueAfterError();
-        } else if (drafts.some((d) => d.type === 'turn.completed')) {
+        } else if (completes && this.stoppedMidWay(drafts)) {
+          drafts = drafts.filter((d) => d.type !== 'turn.completed');
+          this.silentContinues += 1;
+          this.sendUser(
+            '[Lumio] Ta réponse s’est arrêtée juste après un outil, sans conclusion. Poursuis la tâche là où tu t’es arrêté, puis conclus.',
+          );
+        } else if (completes) {
           this.resetTurn();
           this.autoRetries = 0;
           this.seenErrors.clear();
+          this.endTurn();
         }
         for (const draft of drafts) {
           this.sink.emit(draft);
@@ -195,7 +216,11 @@ class AgySession implements AdapterSession {
         this.interrupted = false;
         this.sink.emit({ type: 'turn.completed', reason: 'interrupted', durationMs: 0 });
         if (this.convId) this.spawnProcess();
+      } else if ((code === 0 || code === null) && this.turnActive) {
+        // Sortie « propre » (ou tuée) sans résultat : le tour n'est pas fini, on reprend la conversation.
+        this.resumeAfterExit(code);
       } else if (code !== 0 && code !== null) {
+        this.endTurn();
         const msg = redactSecrets(
           stderrBuf.trim() || `Antigravity CLI terminé avec le code ${code}`,
           this.start.secretValues ?? [],
@@ -209,6 +234,13 @@ class AgySession implements AdapterSession {
     const m = raw as { event?: unknown; step_update?: Record<string, unknown> };
     const su = m.step_update;
     if (m.event !== 'step_update' || !su) return;
+    if (su['step_type'] === 'tool') this.toolSinceText = true;
+    else if (
+      su['step_type'] === 'agent_response' &&
+      typeof su['text_delta'] === 'string' &&
+      su['text_delta'].trim()
+    )
+      this.toolSinceText = false;
     if (su['step_type'] === 'tool' && su['state'] === 'ERROR') {
       const info = su['tool_info'] as Record<string, unknown> | undefined;
       const output = typeof info?.['output'] === 'string' ? info['output'] : '';
@@ -274,6 +306,68 @@ class AgySession implements AdapterSession {
     this.child?.stdin?.write(`${payload}\n`);
   }
 
+  private sendUser(content: string): void {
+    this.lastActivity = Date.now();
+    const payload = JSON.stringify({ event: 'user', message: { role: 'user', content } });
+    this.child?.stdin?.write(`${payload}\n`);
+  }
+
+  /** Tour terminé « normalement » mais sur un outil, sans texte final du modèle : relance (1 fois par message). */
+  private stoppedMidWay(drafts: readonly { type: string; reason?: string }[]): boolean {
+    const done = drafts.find((d) => d.type === 'turn.completed');
+    return (
+      done?.reason === 'completed' &&
+      this.toolSinceText &&
+      this.silentContinues < 1 &&
+      !this.interrupted &&
+      !this.closed &&
+      this.child !== null
+    );
+  }
+
+  private startWatchdog(): void {
+    if (this.watchdog) return;
+    this.watchdog = setInterval(() => {
+      const child = this.child;
+      if (!this.turnActive || !child || this.restarting || this.interrupted) return;
+      if (Date.now() - this.lastActivity < AGY_STALL_MS) return;
+      // Processus figé : on le tue ; la sortie déclenche la reprise (ou l'erreur explicite).
+      this.lastActivity = Date.now();
+      child.kill('SIGTERM');
+      setTimeout(() => {
+        if (!child.killed || child.exitCode === null) child.kill('SIGKILL');
+      }, 5000).unref();
+    }, 30_000);
+    this.watchdog.unref();
+  }
+
+  private endTurn(): void {
+    this.turnActive = false;
+    this.toolSinceText = false;
+    if (this.watchdog) {
+      clearInterval(this.watchdog);
+      this.watchdog = null;
+    }
+  }
+
+  private resumeAfterExit(code: number | null): void {
+    if (this.convId && this.resumes < AGY_MAX_RESUMES) {
+      this.resumes += 1;
+      this.spawnProcess();
+      this.sendUser(
+        '[Lumio] Le processus Antigravity s’est interrompu en cours de tâche. Reprends exactement là où tu t’étais arrêté et termine la tâche.',
+      );
+      return;
+    }
+    this.endTurn();
+    this.sink.emit({
+      type: 'error',
+      code: 'agy_error',
+      message: `Antigravity s’est arrêté en cours de réponse (${code === null ? 'processus interrompu' : `code ${code}`}) et n’a pas pu reprendre. Envoie un nouveau message pour continuer.`,
+    });
+    this.sink.emit({ type: 'turn.completed', reason: 'error', durationMs: 0 });
+  }
+
   send(text: string, media?: readonly AdapterMedia[]): void {
     if (this.closed) return;
     if (this.modeDirty) {
@@ -293,6 +387,12 @@ class AgySession implements AdapterSession {
     this.resetTurn();
     this.autoRetries = 0;
     this.seenErrors.clear();
+    this.resumes = 0;
+    this.silentContinues = 0;
+    this.toolSinceText = false;
+    this.turnActive = true;
+    this.lastActivity = Date.now();
+    this.startWatchdog();
     const prefixParts: string[] = [];
     for (const m of media ?? []) {
       if (m.kind === 'image') {
@@ -325,6 +425,7 @@ class AgySession implements AdapterSession {
 
   async interrupt(): Promise<void> {
     if (!this.child) return;
+    this.endTurn();
     this.interrupted = true;
     this.mapper.markInterrupted();
     this.child.kill('SIGINT');
@@ -347,6 +448,7 @@ class AgySession implements AdapterSession {
 
   async close(): Promise<void> {
     this.closed = true;
+    this.endTurn();
     if (this.child) {
       try {
         this.child.stdin?.end();

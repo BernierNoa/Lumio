@@ -113,6 +113,8 @@ export class SessionManager {
       };
       /** Agents : contexte (rôle, instructions, mission, connaissances, équipe) de la conversation d'un agent. */
       agents?: { contextOf: (sessionId: string) => string | undefined };
+      /** Mémoire persistante : bloc compact de faits durables (global + projet) injecté au démarrage d'une session. */
+      memory?: { contextOf: (session: SessionInfo) => string | undefined };
       /** Stockage des médias (images et PDF joints aux messages). */
       media?: MediaStore;
       /** Seuil de compaction automatique (0 = désactivée ; ex. 0.7 = 70 % de la fenêtre). */
@@ -260,6 +262,7 @@ export class SessionManager {
       : null;
     const contextParts = [
       baseContext,
+      agentContext ? undefined : this.options.memory?.contextOf(session),
       chatAgentsHint,
       resumeSummary ? formatCompactedContext(resumeSummary) : undefined,
     ].filter((x): x is string => Boolean(x));

@@ -45,6 +45,12 @@ describe('SQLite + migrations', () => {
       'events',
       'mcp_bindings',
       'mcp_servers',
+      'memories',
+      'memory_fts',
+      'memory_fts_config',
+      'memory_fts_data',
+      'memory_fts_docsize',
+      'memory_fts_idx',
       'projects',
       'search_fts',
       'search_fts_config',
@@ -67,7 +73,7 @@ describe('SQLite + migrations', () => {
       const n = again.raw.prepare('select count(*) c from __drizzle_migrations').get() as {
         c: number;
       };
-      expect(n.c).toBe(12);
+      expect(n.c).toBe(13);
       again.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

@@ -452,6 +452,11 @@ export const AppSettings = z.object({
    * ex. 0.7 = 70 %). Fonctionne sur tous les fournisseurs (natif sur Claude, synthétique sur les autres).
    */
   autoCompactRatio: z.number().min(0).max(0.95).default(0),
+  /**
+   * Mémoire persistante : faits durables (préférences, décisions) retenus d'une conversation à l'autre et
+   * injectés (≈ 400 tokens max) au démarrage d'une session ; l'IA les gère via le MCP `lumio_memory`.
+   */
+  memoryEnabled: z.boolean().default(true),
   /** Thème visuel de l'interface (`system` suit la préférence clair/sombre du système). */
   theme: ThemeId,
   /** Voix sélectionnée pour Lumio (ex. `fr_FR-siwis-medium` ou `system:...`). */
@@ -498,6 +503,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   chatTools: true,
   skillFilter: true,
   autoCompactRatio: 0,
+  memoryEnabled: true,
   theme: 'neon',
   voiceId: 'fr_FR-siwis-medium',
   voiceEngine: 'piper',

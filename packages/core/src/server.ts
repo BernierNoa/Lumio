@@ -52,6 +52,8 @@ import { listDirs } from './fs-list';
 import { SkillsService } from './skills';
 import { ChatProjectService } from './chat-projects';
 import { AgentService } from './agents';
+import { MemoryService, projectScopeId } from './memory';
+import { MEMORY_MCP_NAME, MEMORY_MCP_PATH, createMemoryMcpHandler } from './memory-mcp';
 import { WorkflowService } from './workflows';
 import { WORKFLOWS_MCP_NAME, WORKFLOWS_MCP_PATH, createWorkflowsMcpHandler } from './workflows-mcp';
 import { FakeVoiceService, LocalVoiceService, type VoiceServiceLike } from './voice';
@@ -171,6 +173,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const voice: VoiceServiceLike =
     options.voice ??
     (isFakeOnly ? new FakeVoiceService() : new LocalVoiceService(options.dataDir, logger));
+  const memory = new MemoryService(storage.raw);
   const ref: { mcp?: McpRegistry; agents?: AgentService; workflows?: WorkflowService } = {};
   const rawAdapters: Partial<Record<Engine, AgentAdapter>> = options.adapters ?? {
     claude: new ClaudeAdapter(),
@@ -198,6 +201,10 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       contextOf: (id) => chatProjects.contextOf(id),
     },
     agents: { contextOf: (sessionId) => ref.agents?.contextOf(sessionId) },
+    memory: {
+      contextOf: (session) =>
+        settings.get().memoryEnabled ? memory.contextOf(session) : undefined,
+    },
     media,
     autoCompactRatio: () => settings.get().autoCompactRatio,
     voiceConcisePrompt: () => settings.get().voiceConcisePrompt,
@@ -207,7 +214,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     Promise.all(chatProjects.sessionIdsOf(id).map((sid) => manager.refreshContext(sid)));
 
   // Adresse du MCP navigateur, connue une fois le port ouvert.
-  const bound: { url?: string; agentsUrl?: string; workflowsUrl?: string } = {};
+  const bound: { url?: string; agentsUrl?: string; workflowsUrl?: string; memoryUrl?: string } = {};
   /**
    * Ajoute le navigateur intégré (MCP `lumio_browser`, HTTP local + jeton) aux serveurs d'une session de code, si
    * le navigateur existe (Electron) et que le réglage « Navigateur pour l'agent » est actif. Un serveur du registre
@@ -276,6 +283,23 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         launch.statuses.push({ name: WORKFLOWS_MCP_NAME, status: 'pending' });
         launch.secretValues.push(token);
       }
+      // Mémoire persistante : remember / recall / forget (jamais pour un agent ni une étape de workflow).
+      if (
+        toolsOn &&
+        settings.get().memoryEnabled &&
+        bound.memoryUrl &&
+        !ref.workflows?.isWorkflowSession(session.id) &&
+        !launch.servers[MEMORY_MCP_NAME]
+      ) {
+        const token = agentToken(agentsSecret, session.id);
+        launch.servers[MEMORY_MCP_NAME] = {
+          type: 'http',
+          url: bound.memoryUrl,
+          headers: { Authorization: `Bearer ${token}`, [AGENTS_SESSION_HEADER]: session.id },
+        };
+        launch.statuses.push({ name: MEMORY_MCP_NAME, status: 'pending' });
+        launch.secretValues.push(token);
+      }
       const browserOn =
         session.browserEnabled ??
         (session.kind === 'chat' ? s.chatTools && s.browserForAgent : s.browserForAgent);
@@ -335,6 +359,18 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       !!repo.getSession(sid) && !agents.ofSession(sid) && !workflows.isWorkflowSession(sid),
   });
 
+  const memoryMcp = createMemoryMcpHandler({
+    memory,
+    secret: agentsSecret,
+    logger,
+    scopeOf: (sid) => {
+      const sess = repo.getSession(sid);
+      return sess && !agents.ofSession(sid) && !workflows.isWorkflowSession(sid)
+        ? projectScopeId(sess)
+        : null;
+    },
+  });
+
   const browserMcp = createBrowserMcpHandler({ backend: browser, token: browserToken, logger });
   const artifacts = new ArtifactStore();
   const artifactPage = createArtifactHandler(artifacts);
@@ -347,6 +383,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       browserMcp(req, res) ||
       agentsMcp(req, res) ||
       workflowsMcp(req, res) ||
+      memoryMcp(req, res) ||
       artifactPage(req, res) ||
       mediaPage(req, res)
     )
@@ -1286,6 +1323,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   bound.url = `http://${shownHost}:${port}${BROWSER_MCP_PATH}`;
   bound.agentsUrl = `http://${shownHost}:${port}${AGENTS_MCP_PATH}`;
   bound.workflowsUrl = `http://${shownHost}:${port}${WORKFLOWS_MCP_PATH}`;
+  bound.memoryUrl = `http://${shownHost}:${port}${MEMORY_MCP_PATH}`;
   // Exécutions planifiées des agents (cron, heure locale) ; désactivable pour les tests.
   if (!options.disableAgentScheduler) {
     agents.startScheduler();

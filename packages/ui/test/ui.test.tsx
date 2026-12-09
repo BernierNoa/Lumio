@@ -43,22 +43,42 @@ describe('@lumio/ui — contrastes (≥ 4.5:1, PLAN §4)', () => {
     });
   }
 
-  it('tokens par défaut = thème Néon et tous les tokens sont des hex valides', () => {
+  it('tokens par défaut = thème Néon et tous les tokens couleur sont des hex valides', () => {
     expect(tokens.bg).toBe('#09090E');
     for (const theme of THEME_LIST) {
-      for (const hex of Object.values(theme.tokens)) {
+      const { shadowCard, ...colors } = theme.tokens;
+      expect(shadowCard.length).toBeGreaterThan(0);
+      for (const hex of Object.values(colors)) {
         expect(hex).toMatch(/^#[0-9A-Fa-f]{6}$/);
       }
     }
   });
 
+  it('tous les thèmes respectent WCAG AA (texte >= 4.5:1 sur surfaces et boutons)', () => {
+    for (const t of THEME_LIST) {
+      const c = t.tokens;
+      for (const surface of [c.bg, c.panel, c.panel2, c.panel3]) {
+        expect(contrastRatio(c.fg, surface)).toBeGreaterThanOrEqual(4.5);
+        expect(contrastRatio(c.fg2, surface)).toBeGreaterThanOrEqual(4.5);
+      }
+      expect(contrastRatio(c.ink, c.chatBtn)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(c.ink, c.codeBtn)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(c.chat, c.bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(c.code, c.bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(c.danger, c.bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(c.warn, c.bg)).toBeGreaterThanOrEqual(4.5);
+      expect(contrastRatio(c.ok, c.bg)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   it('résolution du thème (dont system clair/sombre) et validation', () => {
     expect(resolveThemeId('system', true)).toBe('neon');
-    expect(resolveThemeId('system', false)).toBe('daylight');
-    expect(resolveThemeId('obsidian', false)).toBe('obsidian');
+    expect(resolveThemeId('system', false)).toBe('editorial');
+    expect(resolveThemeId('aurora', false)).toBe('aurora');
     expect(getTheme('paper').scheme).toBe('light');
     expect(isThemeId('mocha')).toBe(true);
     expect(isThemeId('system')).toBe(true);
+    expect(isThemeId('obsidian')).toBe(false);
     expect(isThemeId('inconnu')).toBe(false);
     expect(isThemeId(42)).toBe(false);
   });

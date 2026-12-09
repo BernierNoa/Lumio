@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   applyTheme,
   getResolvedTheme,
+  previewTheme,
   readCachedTheme,
   subscribeTheme,
 } from '../src/renderer/src/app/theme';
@@ -37,22 +38,34 @@ describe('thèmes visuels de Lumio', () => {
   it('applyTheme applique data-theme, met en cache, notifie les abonnés et synchronise la fenêtre', () => {
     const spy = vi.fn();
     const off = subscribeTheme(spy);
-    const resolved = applyTheme('daylight');
-    expect(resolved).toBe('daylight');
-    expect(document.documentElement.dataset['theme']).toBe('daylight');
-    expect(readCachedTheme()).toBe('daylight');
-    expect(getResolvedTheme().id).toBe('daylight');
+    const resolved = applyTheme('editorial');
+    expect(resolved).toBe('editorial');
+    expect(document.documentElement.dataset['theme']).toBe('editorial');
+    expect(readCachedTheme()).toBe('editorial');
+    expect(getResolvedTheme().id).toBe('editorial');
     expect(getResolvedTheme().shiki).toBe('github-light');
     expect(spy).toHaveBeenCalledTimes(1);
     expect(window.lumio.setWindowTheme).toHaveBeenCalledWith({
-      backgroundColor: THEMES.daylight.tokens.bg,
-      titleBarColor: THEMES.daylight.tokens.panel2,
-      symbolColor: THEMES.daylight.tokens.fg2,
+      backgroundColor: THEMES.editorial.tokens.bg,
+      titleBarColor: THEMES.editorial.tokens.panel2,
+      symbolColor: THEMES.editorial.tokens.fg2,
     });
     off();
   });
 
-  it('system suit prefers-color-scheme (clair → daylight, sombre → neon)', () => {
+  it('previewTheme applique temporairement sans écraser le cache localStorage', () => {
+    applyTheme('neon');
+    expect(previewTheme('cyber')).toBe('cyber');
+    expect(document.documentElement.dataset['theme']).toBe('cyber');
+    expect(readCachedTheme()).toBe('neon');
+  });
+
+  it('readCachedTheme retombe sur neon si un thème supprimé était en cache', () => {
+    window.localStorage.setItem('lumio:theme', 'obsidian');
+    expect(readCachedTheme()).toBe('neon');
+  });
+
+  it('system suit prefers-color-scheme (clair → editorial, sombre → neon)', () => {
     const mockMatch = (dark: boolean) => {
       window.matchMedia = vi.fn().mockReturnValue({
         matches: dark,
@@ -60,8 +73,8 @@ describe('thèmes visuels de Lumio', () => {
       }) as unknown as typeof window.matchMedia;
     };
     mockMatch(false);
-    expect(applyTheme('system')).toBe('daylight');
-    expect(document.documentElement.dataset['theme']).toBe('daylight');
+    expect(applyTheme('system')).toBe('editorial');
+    expect(document.documentElement.dataset['theme']).toBe('editorial');
 
     mockMatch(true);
     expect(applyTheme('system')).toBe('neon');

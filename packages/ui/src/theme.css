@@ -330,8 +330,8 @@
   --color-code-btn: #1d4ed8;
   --color-ink: #fcfbf8;
   --color-danger: #b91c1c;
-  --color-warn: #a16207;
-  --color-ok: #15803d;
+  --color-warn: #854d0e;
+  --color-ok: #166534;
   --color-selection: #ddd6fe;
   --color-scrollbar: #c4beb0;
   --shadow-halo: 0 2px 10px rgb(126 34 206 / 0.16);
@@ -386,7 +386,7 @@
   --color-code-btn: #2563eb;
   --color-ink: #ffffff;
   --color-danger: #be123c;
-  --color-warn: #a16207;
+  --color-warn: #854d0e;
   --color-ok: #0f766e;
   --color-selection: #ddd6fe;
   --color-scrollbar: #bfb7db;
@@ -408,14 +408,14 @@
   --color-fg: #152016;
   --color-fg-2: #445946;
   --color-fg-muted: #687f6a;
-  --color-chat: #15803d;
-  --color-chat-btn: #15803d;
+  --color-chat: #166534;
+  --color-chat-btn: #166534;
   --color-code: #0f766e;
   --color-code-btn: #0f766e;
   --color-ink: #ffffff;
   --color-danger: #b91c1c;
   --color-warn: #9a5b06;
-  --color-ok: #15803d;
+  --color-ok: #166534;
   --color-selection: #c6e7ce;
   --color-scrollbar: #b0c7ab;
   --shadow-halo: 0 2px 10px rgb(21 128 61 / 0.16);

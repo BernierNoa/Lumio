@@ -86,10 +86,12 @@ describe('réglages globaux et surcharges par projet', () => {
     expect(new SettingsService(repo).get().defaultPermissionMode).toBe('plan');
     repo.setSetting('defaultModel', 12345); // valeur invalide en base : le défaut s'applique
     expect(settings.get().defaultModel).toBe(DEFAULT_SETTINGS.defaultModel);
-    expect(settings.update({ theme: 'obsidian' }).theme).toBe('obsidian');
-    expect(new SettingsService(repo).get().theme).toBe('obsidian');
+    expect(settings.update({ theme: 'aurora' }).theme).toBe('aurora');
+    expect(new SettingsService(repo).get().theme).toBe('aurora');
     expect(settings.update({ theme: 'system' }).theme).toBe('system');
     repo.setSetting('theme', 'inexistant'); // valeur invalide : repli sur le défaut
+    expect(settings.get().theme).toBe(DEFAULT_SETTINGS.theme);
+    repo.setSetting('theme', 'obsidian'); // ancien thème supprimé : repli propre sur le défaut
     expect(settings.get().theme).toBe(DEFAULT_SETTINGS.theme);
     expect(settings.update({ ollamaUrl: 'http://127.0.0.1:11435' }).ollamaUrl).toBe(
       'http://127.0.0.1:11435',

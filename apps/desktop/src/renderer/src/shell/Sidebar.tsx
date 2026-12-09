@@ -17,6 +17,7 @@ import {
   IconGlobe,
   IconPlug,
   IconServer,
+  IconBrain,
   IconSettings,
   IconSparkles,
 } from './icons';
@@ -32,6 +33,7 @@ export const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> 
   { id: 'usage', label: 'Quotas', icon: <IconGauge /> },
   { id: 'servers', label: 'Serveurs', icon: <IconServer /> },
   { id: 'workflows', label: 'Workflows', icon: <IconFlow /> },
+  { id: 'memory', label: 'Mémoire', icon: <IconBrain /> },
   { id: 'settings', label: 'Réglages', icon: <IconSettings /> },
 ];
 

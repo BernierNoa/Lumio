@@ -24,6 +24,7 @@ import { McpController } from '../mcp/mcp-controller';
 import { xtermHost } from '../code/terminal-registry';
 import { BrowserController } from '../browser/browser-controller';
 import { activeMachine } from '../remote/machine';
+import { MemoryController } from '../memory/memory-controller';
 import { SkillsController } from '../skills/skills-controller';
 import { ProjectsController } from '../projects/projects-controller';
 import { AgentsController } from '../agents/agents-controller';
@@ -47,6 +48,7 @@ export interface Runtime {
   browser: BrowserController;
   /** Skills de la machine affichée. */
   skills: SkillsController;
+  memory: MemoryController;
   /** Projets du Chat (instructions + connaissances). */
   projects: ProjectsController;
   agents: AgentsController;
@@ -144,6 +146,7 @@ export function createRuntime(): Runtime {
     browser: new BrowserController(client, store),
     remote,
     skills: new SkillsController(client),
+    memory: new MemoryController(client),
     projects: new ProjectsController(client, store, getEngine),
     agents: new AgentsController(client, store, (id) => controller.select(id)),
     workflows: new WorkflowsController(client, store),

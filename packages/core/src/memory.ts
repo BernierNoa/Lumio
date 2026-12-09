@@ -112,6 +112,33 @@ export class MemoryService {
       .run(`%${normalize(q).replace(/[\\%_]/g, '\\$&')}%`, scopeId).changes;
   }
 
+  /** Toutes les portées (page Mémoire, export). */
+  listAll(): MemoryItem[] {
+    return (
+      this.raw
+        .prepare('SELECT * FROM memories ORDER BY pinned DESC, updated_at DESC')
+        .all() as Row[]
+    ).map(toItem);
+  }
+
+  clear(): number {
+    return this.raw.prepare('DELETE FROM memories').run().changes;
+  }
+
+  /** Importe des faits (doublons fusionnés) ; retourne le nombre de faits traités. */
+  importMany(
+    items: Array<{ content: string; scope: MemoryScope; scopeId: string; pinned: boolean }>,
+  ): number {
+    let n = 0;
+    this.raw.transaction(() => {
+      for (const i of items) {
+        this.remember(i.content, { scope: i.scope, scopeId: i.scopeId, pinned: i.pinned });
+        n++;
+      }
+    })();
+    return n;
+  }
+
   setPinned(id: string, pinned: boolean): void {
     this.raw.prepare('UPDATE memories SET pinned = ? WHERE id = ?').run(pinned ? 1 : 0, id);
   }

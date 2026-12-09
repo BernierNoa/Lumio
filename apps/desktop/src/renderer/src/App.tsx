@@ -19,6 +19,7 @@ import { UsageView } from './usage/UsageView';
 import { RemoteFolderPicker } from './remote/RemoteFolderPicker';
 import { ProjectsView } from './projects/ProjectsView';
 import { AgentsView } from './agents/AgentsView';
+import { MemoryView } from './memory/MemoryView';
 import { WorkflowsView } from './workflows/WorkflowsView';
 
 // Page /design : chargée uniquement en développement (code mort éliminé du build).
@@ -36,6 +37,7 @@ const ACCENT: Record<Route, 'chat' | 'code'> = {
   usage: 'code',
   servers: 'code',
   workflows: 'chat',
+  memory: 'chat',
   settings: 'chat',
   design: 'chat',
 };
@@ -104,6 +106,7 @@ export function App() {
           {route === 'projects' && <ProjectsView />}
           {route === 'agents' && <AgentsView />}
           {route === 'workflows' && <WorkflowsView />}
+          {route === 'memory' && <MemoryView />}
           {route === 'mcp' && <McpView />}
           {route === 'skills' && <SkillsView />}
           {route === 'usage' && <UsageView />}

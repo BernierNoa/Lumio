@@ -12,6 +12,7 @@ export * from './skills';
 export * from './chat-projects';
 export * from './agents';
 export * from './workflows';
+export * from './memory';
 export * from './usage';
 export * from './media';
 export * from './voice';

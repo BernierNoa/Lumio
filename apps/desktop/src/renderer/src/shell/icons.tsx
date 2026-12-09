@@ -62,6 +62,12 @@ export const IconFlow = () => (
     <path d="M8.5 6H14a3 3 0 0 1 3 3v6.5" />
   </Svg>
 );
+export const IconBrain = () => (
+  <Svg>
+    <path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a2 2 0 0 0-3-1Z" />
+    <path d="M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1" />
+  </Svg>
+);
 export const IconGlobe = () => (
   <Svg>
     <circle cx="12" cy="12" r="9" />

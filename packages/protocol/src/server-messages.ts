@@ -5,6 +5,7 @@ import { SkillDraft, SkillImportItem, SkillInfo } from './skills';
 import { ChatProjectDocInfo, ChatProjectInfo } from './chat-projects';
 import { AgentInfo } from './agents';
 import { WorkflowInfo, WorkflowRun } from './workflows';
+import { MemoryItemInfo } from './memory';
 import { MediaRef } from './media';
 import { VoiceDownloadProgress, VoiceStatus } from './voice';
 import { SearchHit, UsageSummary } from './usage';
@@ -100,6 +101,12 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('agent.remove', z.object({})),
   reply('agent.session', z.object({ agent: AgentInfo, session: SessionInfo })),
   reply('agent.run', z.object({ agent: AgentInfo, session: SessionInfo })),
+  reply('memory.list', z.object({ items: z.array(MemoryItemInfo) })),
+  reply('memory.add', z.object({ items: z.array(MemoryItemInfo) })),
+  reply('memory.pin', z.object({ items: z.array(MemoryItemInfo) })),
+  reply('memory.remove', z.object({ items: z.array(MemoryItemInfo) })),
+  reply('memory.clear', z.object({ items: z.array(MemoryItemInfo) })),
+  reply('memory.import', z.object({ imported: z.number().int(), items: z.array(MemoryItemInfo) })),
   reply('workflow.list', z.object({ workflows: z.array(WorkflowInfo) })),
   reply('workflow.create', z.object({ workflow: WorkflowInfo })),
   reply('workflow.update', z.object({ workflow: WorkflowInfo })),

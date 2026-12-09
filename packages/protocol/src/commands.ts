@@ -20,6 +20,7 @@ import { RemoteHostInput, RemoteHostPatch } from './remote';
 import { SkillDraft, SkillName } from './skills';
 import { AgentDraft, AgentPatch } from './agents';
 import { WorkflowDraft, WorkflowPatch } from './workflows';
+import { MEMORY_IMPORT_MAX, MemoryContent, MemoryImportItem, MemoryScope } from './memory';
 import {
   ChatProjectDescription,
   ChatProjectDocContent,
@@ -312,6 +313,19 @@ export const clientCommands = [
   /** Lecture SEULE de `~/.claude/skills` (skills de l'utilisateur) avant import. */
   cmd('skills.importPreview', {}),
   cmd('skills.import', { names: z.array(SkillName).min(1).max(200) }),
+  /** Mémoire persistante (faits durables injectés au démarrage des sessions ; aussi gérée par l'IA via `lumio_memory`). */
+  cmd('memory.list', {}),
+  cmd('memory.add', {
+    content: MemoryContent,
+    scope: MemoryScope.default('global'),
+    scopeId: z.string().max(200).optional(),
+    pinned: z.boolean().optional(),
+  }),
+  cmd('memory.pin', { memoryId: Id, pinned: z.boolean() }),
+  cmd('memory.remove', { memoryId: Id }),
+  /** Vide toute la mémoire (le client demande confirmation). */
+  cmd('memory.clear', {}),
+  cmd('memory.import', { items: z.array(MemoryImportItem).min(1).max(MEMORY_IMPORT_MAX) }),
   cmd('settings.get', {}),
   cmd('settings.update', { patch: AppSettingsPatch }),
   /** Vérifie que Claude Code est utilisable et connecté (booléen constaté, aucun identifiant lu). */

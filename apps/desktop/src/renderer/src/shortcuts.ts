@@ -28,6 +28,11 @@ export const NAV_PAGES: ReadonlyArray<{ route: Route; label: string; keywords?: 
     label: 'Workflows',
     keywords: 'automatisation déclencheur étapes n8n flux cron',
   },
+  {
+    route: 'memory',
+    label: 'Mémoire',
+    keywords: 'souvenirs faits préférences contexte export import',
+  },
   { route: 'settings', label: 'Réglages', keywords: 'préférences options paramètres' },
 ];
 

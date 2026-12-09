@@ -1,5 +1,6 @@
 import {
   HOME_TERMINAL_ID,
+  MemoryImportItem,
   PDF_MAX_BYTES,
   ProtocolError,
   decodeClientMessage,
@@ -8,6 +9,7 @@ import {
   type ClaudeCheck,
   type ClientMessage,
   type Engine,
+  type MemoryItemInfo,
   type ProviderStatus,
   type ServerMessage,
   type SessionInfo,
@@ -174,6 +176,17 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     options.voice ??
     (isFakeOnly ? new FakeVoiceService() : new LocalVoiceService(options.dataDir, logger));
   const memory = new MemoryService(storage.raw);
+  /** Faits de toutes les portées, avec le nom lisible du projet concerné. */
+  const memoryItems = (): MemoryItemInfo[] =>
+    memory.listAll().map((i) => {
+      const [kind, id] = i.scopeId.split(':', 2);
+      const label = !id
+        ? ''
+        : kind === 'code'
+          ? (repo.getProject(id)?.name ?? '')
+          : (chatProjects.list().find((p) => p.id === id)?.name ?? '');
+      return { ...i, scopeLabel: label };
+    });
   const ref: { mcp?: McpRegistry; agents?: AgentService; workflows?: WorkflowService } = {};
   const rawAdapters: Partial<Record<Engine, AgentAdapter>> = options.adapters ?? {
     claude: new ClaudeAdapter(),
@@ -1142,6 +1155,37 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           command: m.type,
           data: { skills: skills.import(m.names) },
         };
+      case 'memory.list':
+        return { type: 'reply', id: m.id, command: m.type, data: { items: memoryItems() } };
+      case 'memory.add':
+        try {
+          memory.remember(m.content, {
+            scope: m.scope,
+            ...(m.scopeId ? { scopeId: m.scopeId } : {}),
+            ...(m.pinned ? { pinned: true } : {}),
+          });
+        } catch (e) {
+          throw new ProtocolError('invalid_message', e instanceof Error ? e.message : String(e));
+        }
+        return { type: 'reply', id: m.id, command: m.type, data: { items: memoryItems() } };
+      case 'memory.pin':
+        memory.setPinned(m.memoryId, m.pinned);
+        return { type: 'reply', id: m.id, command: m.type, data: { items: memoryItems() } };
+      case 'memory.remove':
+        memory.forget(m.memoryId);
+        return { type: 'reply', id: m.id, command: m.type, data: { items: memoryItems() } };
+      case 'memory.clear':
+        memory.clear();
+        return { type: 'reply', id: m.id, command: m.type, data: { items: memoryItems() } };
+      case 'memory.import': {
+        const imported = memory.importMany(m.items.map((i) => MemoryImportItem.parse(i)));
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { imported, items: memoryItems() },
+        };
+      }
       case 'settings.get':
         return { type: 'reply', id: m.id, command: m.type, data: { settings: settings.get() } };
       case 'settings.update':

@@ -2,166 +2,159 @@
 
 [![CI](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml/badge.svg)](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml)
 ![Version](https://img.shields.io/badge/version-0.5.0-8B7CF6)
-[![Licence: MIT](https://img.shields.io/badge/licence-MIT-22c55e)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](LICENSE)
 ![Electron](https://img.shields.io/badge/Electron-45-47848F)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6)
 
-**Un seul poste de travail pour tes agents IA.** Lumio est une application desktop (Windows d'abord, Linux en développement) qui pilote **Claude Code**, **Codex CLI (ChatGPT)** et **Antigravity CLI (Gemini)** avec **tes abonnements personnels** : pas de clé API, et Lumio ne lit jamais tes identifiants.
+[Français](README.fr.md) · **English**
 
-Chat en streaming, sessions de code avec permissions validées dans l'interface, diff / terminal / commit, registre central de serveurs MCP, navigateur intégré que l'agent peut piloter, agents planifiés, serveurs distants, interface web (desktop & mobile) et voix 100 % locale.
+**One workstation for your AI agents.** Lumio is a desktop app (Windows first, Linux in development) that drives **Claude Code**, **Codex CLI (ChatGPT)** and **Antigravity CLI (Gemini)** using **your own subscriptions**: no API key, and Lumio never reads your credentials.
 
-![Espace Code : session d'agent, panneau Diff et outils Git intégrés](docs/screenshots/readme-code.png)
+Streaming chat, coding sessions with permissions approved in the UI, diff / terminal / commit, a central MCP server registry, a built-in browser the agent can drive, scheduled agents, remote servers, a web interface (desktop and mobile) and 100% local voice.
 
-| Chat                                             | Historique Git                                     | Agents nommés & planifiés                                                                                  |
-| ------------------------------------------------ | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| ![Chat](docs/screenshots/readme-chat.png)        | ![Historique Git](docs/screenshots/readme-git.png) | ![Agents](docs/screenshots/readme-agents.png)                                                              |
-| **Registre MCP**                                 | **Thèmes & Apparence**                             | **Interface mobile**                                                                                       |
-| ![Registre MCP](docs/screenshots/readme-mcp.png) | ![Thèmes](docs/screenshots/readme-themes.png)      | <p align="center"><img src="docs/screenshots/readme-mobile.png" alt="Interface mobile" height="190" /></p> |
+![Code workspace: agent session, Diff panel and built-in Git tools](docs/screenshots/readme-code.png)
 
-## Fonctionnalités
+| Chat                                             | Git history                                     | Named & scheduled agents                                                                                   |
+| ------------------------------------------------ | ----------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| ![Chat](docs/screenshots/readme-chat.png)        | ![Git history](docs/screenshots/readme-git.png) | ![Agents](docs/screenshots/readme-agents.png)                                                              |
+| **MCP registry**                                 | **Themes & Appearance**                         | **Mobile interface**                                                                                       |
+| ![MCP registry](docs/screenshots/readme-mcp.png) | ![Themes](docs/screenshots/readme-themes.png)   | <p align="center"><img src="docs/screenshots/readme-mobile.png" alt="Mobile interface" height="190" /></p> |
+
+## Features
 
 **Chat**
 
-- Réponses en streaming, Markdown et coloration syntaxique, aperçu des pages HTML, SVG et documents Markdown générés (exécutés sans accès réseau).
-- **Projets du Chat** : instructions et documents (texte, code, PDF) partagés entre conversations ; images collées, PDF joints.
-- Recherche globale, palette de commandes (`Ctrl+K`), barre d'effort, jauge de contexte et compaction (manuelle ou automatique).
+- Streaming replies, Markdown and syntax highlighting, preview of generated HTML, SVG and Markdown documents (run without network access).
+- **Chat projects**: instructions and documents (text, code, PDF) shared across conversations; pasted images and attached PDFs.
+- Global search, command palette (`Ctrl+K`), effort bar, context gauge and compaction (manual or automatic).
 
 **Code**
 
-- Sessions de code sur un dossier local, en onglets ou côte à côte, plusieurs en parallèle.
-- **Chaque action sensible passe par l'interface** : autoriser une fois, toujours pour la session, ou refuser ; modes Demander / Plan / Auto.
-- Panneau Diff (unifié ou côte à côte), terminal intégré (`node-pty` + xterm.js), commit (et `--amend`) depuis l'application.
-- **Git complet** : historique des commits avec détail par fichier, branches (création, bascule, suppression), fetch / pull / push, remises (`stash`), reprise d'une fusion ou d'un rebase interrompu ; toute opération qui peut perdre des données est confirmée dans l'interface.
+- Coding sessions on a local folder, in tabs or side by side, several in parallel.
+- **Every sensitive action goes through the UI**: allow once, always for the session, or deny; Ask / Plan / Auto modes.
+- Diff panel (unified or side by side), integrated terminal (`node-pty` + xterm.js), commit (and `--amend`) from the app.
+- **Full Git**: commit history with per-file details, branches (create, switch, delete), fetch / pull / push, stash, resuming an interrupted merge or rebase; any operation that can lose data is confirmed in the UI.
 
-**Fournisseurs**
+**Providers**
 
-- Claude (Claude Agent SDK), ChatGPT (`codex exec --json`), Gemini (`agy`, stream-json), Ollama en local.
-- L'interface s'adapte aux capacités déclarées par chaque adaptateur : ce qu'un fournisseur ne sait pas faire est désactivé et expliqué, jamais simulé. Tableau complet : [docs/providers.md](docs/providers.md).
-- Page **Quotas** : fenêtres de 5 h et hebdomadaires, détail des tokens par CLI et par modèle.
+- Claude (Claude Agent SDK), ChatGPT (`codex exec --json`), Gemini (`agy`, stream-json), local Ollama.
+- The UI adapts to the capabilities each adapter declares: what a provider cannot do is disabled and explained, never simulated. Full table: [docs/providers.md](docs/providers.md).
+- **Quotas** page: 5-hour and weekly windows, token breakdown per CLI and per model.
 
-**Outils**
+**Tools**
 
-- **Registre MCP central** : serveurs stdio / HTTP ajoutés une fois et injectés dans chaque session, secrets chiffrés par l'OS ; import depuis `~/.claude.json`, test de connexion et liste des outils.
-- **Navigateur intégré** (profil isolé) que l'agent peut piloter : navigation, lecture de page, clics, captures.
-- **Skills** : choix des skills présentés à l'agent pour réduire les tokens (−46 % mesurés au premier tour, voir [docs/skills-et-tokens.md](docs/skills-et-tokens.md)).
+- **Central MCP registry**: stdio / HTTP servers added once and injected into every session, secrets encrypted by the OS; import from `~/.claude.json`, connection test and tool listing.
+- **Built-in browser** (isolated profile) the agent can drive: navigation, page reading, clicks, screenshots.
+- **Skills**: choose which skills are shown to the agent to cut tokens (−46% measured on the first turn, see [docs/skills-et-tokens.md](docs/skills-et-tokens.md)).
 
 **Agents**
 
-- Agents nommés avec leurs instructions, leur mission, leur contexte et leurs outils MCP ; lancement à la demande ou **planifié (cron)**, notification système en fin d'exécution, échanges entre agents (`ask_agent`).
+- Named agents with their own instructions, mission, context and MCP tools; run on demand or **scheduled (cron)**, system notification when done, agent-to-agent calls (`ask_agent`).
 
-**Au-delà du PC**
+**Beyond the PC**
 
-- **Serveurs distants** : Lumio installe son cœur sur un VPS par SSH (empreinte de clé d'hôte vérifiée) et affiche ses projets, sessions, terminal et fichiers ; les sessions continuent quand le PC est éteint. Voir [docs/remote.md](docs/remote.md).
-- **Interface web** : le cœur d'un serveur peut servir l'interface à un navigateur (PC sans l'app, tablette, téléphone) derrière un reverse proxy HTTPS. Voir [docs/web.md](docs/web.md).
+- **Remote servers**: Lumio installs its core on a VPS over SSH (host key fingerprint verified) and shows its projects, sessions, terminal and files; sessions keep running while your PC is off. See [docs/remote.md](docs/remote.md).
+- **Web interface**: a server's core can serve the UI to a browser (PC without the app, tablet, phone) behind an HTTPS reverse proxy. See [docs/web.md](docs/web.md).
 
-**Voix (v0.3.0)**
+**Voice (v0.3.0)**
 
-- Synthèse Piper TTS (7 voix neurales FR/EN) et reconnaissance whisper.cpp, **100 % locales et gratuites** : dictée, lecture des réponses, Chat vocal avec détection de la voix et interruption. Voir [docs/voice.md](docs/voice.md).
+- Piper TTS (7 neural FR/EN voices) and whisper.cpp recognition, **100% local and free**: dictation, reading replies aloud, voice Chat with voice detection and interruption. See [docs/voice.md](docs/voice.md).
 
-**Mémoire (v0.5.0)**
+**Memory (v0.5.0)**
 
-- Faits durables (préférences, décisions, conventions) retenus d'une conversation à l'autre, globaux ou par projet ; résumé borné (~400 tokens) injecté au démarrage des sessions, page Mémoire pour les consulter, exporter et importer.
+- Durable facts (preferences, decisions, conventions) kept from one conversation to the next, global or per project; a bounded summary (~400 tokens) is injected when sessions start; a Memory page to browse, export and import them.
 
 **Application**
 
-- Mise à jour automatique, thèmes, raccourcis clavier (`Ctrl+/`), notifications système.
+- Automatic updates, themes, keyboard shortcuts (`Ctrl+/`), system notifications.
 
 ## Architecture
 
 ```text
 ┌──────────────── Electron ─────────────────┐
-│ main  : fenêtre, safeStorage, supervision │──utilityProcess──▶ cœur (Node, sans Electron)
-│ preload (minimal)                         │                    ├─ WebSocket 127.0.0.1 + jeton 256 bits
-│ renderer (React, sandbox) ── WebSocket ───┼───────────────────▶├─ SessionManager · adaptateurs (Claude, Codex, Gemini, Ollama)
+│ main  : window, safeStorage, supervision  │──utilityProcess──▶ core (Node, no Electron)
+│ preload (minimal)                         │                    ├─ WebSocket 127.0.0.1 + 256-bit token
+│ renderer (React, sandbox) ── WebSocket ───┼───────────────────▶├─ SessionManager · adapters (Claude, Codex, Gemini, Ollama)
 └───────────────────────────────────────────┘                    ├─ SQLite (Drizzle) · git · node-pty
-                                                                 ├─ registre MCP · SecretStore (pont → safeStorage)
-                                                                 └─ voix locale (Piper, whisper.cpp)
+                                                                 ├─ MCP registry · SecretStore (bridge → safeStorage)
+                                                                 └─ local voice (Piper, whisper.cpp)
 ```
 
-Principes qui structurent tout le projet :
+Principles that shape the whole project:
 
-1. **Le renderer ne parle qu'au cœur, et seulement par WebSocket.** Aucun IPC métier ; une règle ESLint et l'outil `tools/arch-check` interdisent au renderer d'importer le cœur, Electron ou Node.
-2. **Le cœur ne dépend pas d'Electron.** Il démarre seul (`node packages/core/dist/bin.js --data-dir <dossier>`), ce qui permet de le déporter sur un serveur et de servir l'interface web sans rien réécrire.
-3. **Un format d'événements commun**, défini en schémas Zod dans `@lumio/protocol`, pour tous les fournisseurs : l'interface ne connaît jamais le format natif d'un CLI.
-4. **Binaires et SDK officiels uniquement** : Lumio ne lit, ne copie ni ne réutilise aucun jeton OAuth ; les clés API présentes dans l'environnement sont retirées.
+1. **The renderer only talks to the core, and only over WebSocket.** No business IPC; an ESLint rule and the `tools/arch-check` tool forbid the renderer from importing the core, Electron or Node.
+2. **The core does not depend on Electron.** It starts on its own (`node packages/core/dist/bin.js --data-dir <folder>`), so it can run on a server and serve the web UI without a rewrite.
+3. **A common event format**, defined as Zod schemas in `@lumio/protocol`, for every provider: the UI never knows a CLI's native format.
+4. **Official binaries and SDKs only**: Lumio never reads, copies or reuses any OAuth token; API keys found in the environment are stripped.
 
-| Paquet              | Rôle                                                                                           |
-| ------------------- | ---------------------------------------------------------------------------------------------- |
-| `apps/desktop`      | Electron + electron-vite + React 19 + Tailwind CSS 4                                           |
-| `packages/core`     | cœur Node : adaptateurs, sessions, stockage, MCP, git, terminal, serveur distant, voix         |
-| `packages/protocol` | schémas Zod des messages WebSocket et des événements d'agent                                   |
-| `packages/ui`       | composants d'interface partagés                                                                |
-| `tools/arch-check`  | vérification des frontières entre paquets                                                      |
-| `spikes/`           | prototypes de validation (auth, streaming, permissions, reprise, MCP, CLI…) avant chaque phase |
+| Package             | Role                                                                                       |
+| ------------------- | ------------------------------------------------------------------------------------------ |
+| `apps/desktop`      | Electron + electron-vite + React 19 + Tailwind CSS 4                                       |
+| `packages/core`     | Node core: adapters, sessions, storage, MCP, git, terminal, remote server, voice           |
+| `packages/protocol` | Zod schemas for WebSocket messages and agent events                                        |
+| `packages/ui`       | shared UI components                                                                       |
+| `tools/arch-check`  | package boundary checks                                                                    |
+| `spikes/`           | validation prototypes (auth, streaming, permissions, resume, MCP, CLIs…) before each phase |
 
-Modèle de sécurité détaillé : [docs/security.md](docs/security.md). Plan de conception : [PLAN.md](PLAN.md).
+Detailed security model: [docs/security.md](docs/security.md). Design plan: [PLAN.md](PLAN.md).
 
 ## Stack
 
-| Rôle        | Technologie                                                               |
-| ----------- | ------------------------------------------------------------------------- |
-| Monorepo    | pnpm workspaces, TypeScript strict                                        |
-| Application | Electron 45, electron-vite, electron-builder (NSIS), electron-updater     |
-| Interface   | React 19, Tailwind CSS 4, xterm.js, Shiki                                 |
-| Agents      | `@anthropic-ai/claude-agent-sdk`, Codex CLI, Antigravity CLI, Ollama      |
-| Données     | SQLite (`better-sqlite3` + Drizzle ORM, migrations versionnées)           |
-| Système     | `node-pty`, `simple-git`, `ssh2`, `safeStorage`                           |
-| MCP         | `@modelcontextprotocol/sdk`                                               |
-| Qualité     | Vitest (60+ fichiers de tests), Playwright sur Electron, ESLint, Prettier |
+| Role        | Technology                                                            |
+| ----------- | --------------------------------------------------------------------- |
+| Monorepo    | pnpm workspaces, strict TypeScript                                    |
+| Application | Electron 45, electron-vite, electron-builder (NSIS), electron-updater |
+| UI          | React 19, Tailwind CSS 4, xterm.js, Shiki                             |
+| Agents      | `@anthropic-ai/claude-agent-sdk`, Codex CLI, Antigravity CLI, Ollama  |
+| Data        | SQLite (`better-sqlite3` + Drizzle ORM, versioned migrations)         |
+| System      | `node-pty`, `simple-git`, `ssh2`, `safeStorage`                       |
+| MCP         | `@modelcontextprotocol/sdk`                                           |
+| Quality     | Vitest (60+ test files), Playwright on Electron, ESLint, Prettier     |
 
-La CI (GitHub Actions, Windows) enchaîne lint, typecheck, tests, build, chargement de `node-pty` dans Electron, tests e2e Playwright avec un moteur factice, puis un test de démarrage de l'application empaquetée. Un tag `vX.Y.Z` produit l'installateur Windows et le paquet serveur Linux.
+The CI (GitHub Actions, Windows) runs lint, typecheck, tests, build, a check that `node-pty` loads in Electron, Playwright e2e tests with a fake engine, then a startup test of the packaged app. A `vX.Y.Z` tag produces the Windows installer and the Linux server package.
 
-## Statut du projet
+## Project status
 
-Lumio est un projet personnel, jeune (0.x) et développé principalement sous Linux. Les retours et rapports de bugs sont bienvenus via les [issues](https://github.com/BernierNoa/Lumio/issues). Lumio n'est affilié ni à Anthropic, ni à OpenAI, ni à Google ; « Claude », « Codex » et « Gemini » désignent des produits tiers que Lumio pilote via leurs CLI officiels.
+Lumio is a young (0.x) personal project, developed mainly on Linux. Feedback and bug reports are welcome through [issues](https://github.com/BernierNoa/Lumio/issues). Lumio is not affiliated with Anthropic, OpenAI or Google; "Claude", "Codex" and "Gemini" refer to third-party products that Lumio drives through their official CLIs.
 
 ## Installation (Windows)
 
-1. Installe et connecte au moins un CLI : `claude login`, `codex login` ou `agy`. Lumio vérifie seulement que la connexion fonctionne.
-2. Télécharge `Lumio-Setup-<version>.exe` depuis les releases GitHub et lance-le. Installation **par utilisateur**, sans droits administrateur ; les versions suivantes se mettent à jour toutes seules.
-3. L'installateur n'est **pas signé** : SmartScreen avertit → _Informations complémentaires_ → _Exécuter quand même_. Intégrité : `SHA256SUMS.txt`. Détails : [docs/installation-windows.md](docs/installation-windows.md).
+1. Install and sign in to at least one CLI: `claude login`, `codex login` or `agy`. Lumio only checks that the login works.
+2. Download `Lumio-Setup-<version>.exe` from the GitHub releases and run it. **Per-user** install, no admin rights; later versions update themselves.
+3. The installer is **not signed**: SmartScreen warns you → _More info_ → _Run anyway_. Integrity: `SHA256SUMS.txt`. Details: [docs/installation-windows.md](docs/installation-windows.md).
 
-Au premier lancement, l'écran d'accueil vérifie les fournisseurs disponibles et explique comment connecter ceux qui manquent.
+On first launch, the welcome screen checks which providers are available and explains how to connect the missing ones.
 
-## Développement
+## Development
 
-Prérequis : Node.js ≥ 22, pnpm 12. Sous Linux, `node-pty` se compile (`g++` requis).
+Requirements: Node.js ≥ 22, pnpm 12. On Linux, `node-pty` is compiled locally (`g++` required).
 
 ```bash
 pnpm install
-pnpm dev            # application (cœur compilé + electron-vite)
-pnpm dev:fake       # moteur factice : aucun appel à un fournisseur
+pnpm dev            # app (compiled core + electron-vite)
+pnpm dev:fake       # fake engine: no provider calls
 pnpm lint && pnpm typecheck && pnpm test && pnpm build
-pnpm e2e            # Playwright (Electron, moteur factice) ; LUMIO_E2E_CLAUDE=1 pour les tests réels
-pnpm --filter @lumio/desktop pack:win     # installateur NSIS (Windows)
-pnpm --filter @lumio/desktop pack:dir && pnpm --filter @lumio/desktop smoke:packaged   # application empaquetée + test de démarrage
+pnpm e2e            # Playwright (Electron, fake engine); LUMIO_E2E_CLAUDE=1 for real tests
+pnpm --filter @lumio/desktop pack:win     # NSIS installer (Windows)
+pnpm --filter @lumio/desktop pack:dir && pnpm --filter @lumio/desktop smoke:packaged   # packaged app + startup test
 ```
 
-## Limites connues
+## Known limitations
 
-- Développé principalement sous Linux : plusieurs parcours Windows (installation, ConPTY, DPAPI) restent à valider en conditions réelles.
-- Installateur non signé et volumineux (~280 Mo, à cause du binaire Claude Code embarqué par le SDK).
-- Codex et Gemini n'ont que des permissions statiques en mode non interactif (pas de validation outil par outil).
-- Usage **personnel** : chaque CLI est lancé tel quel, sur action de l'utilisateur, avec son propre abonnement.
+- Developed mainly on Linux: several Windows flows (install, ConPTY, DPAPI) still need validation in real conditions.
+- Unsigned and large installer (~280 MB, because of the Claude Code binary embedded by the SDK).
+- Codex and Gemini only have static permissions in non-interactive mode (no per-tool approval).
+- **Personal** use: each CLI is launched as-is, on the user's action, with their own subscription.
 
-Liste complète : [docs/known-limits.md](docs/known-limits.md).
+Full list: [docs/known-limits.md](docs/known-limits.md).
 
-## Contribuer
+## Contributing
 
-Voir [CONTRIBUTING.md](CONTRIBUTING.md). Vulnérabilité : [SECURITY.md](SECURITY.md) (ne pas ouvrir d'issue publique).
+See [CONTRIBUTING.md](CONTRIBUTING.md). For a vulnerability: [SECURITY.md](SECURITY.md) (do not open a public issue).
 
 ## Documentation
 
-[Fournisseurs](docs/providers.md) · [Sécurité](docs/security.md) · [Serveurs distants](docs/remote.md) · [Interface web](docs/web.md) · [Voix](docs/voice.md) · [Navigateur](docs/browser.md) · [Secrets MCP](docs/mcp-secrets.md) · [Skills et tokens](docs/skills-et-tokens.md) · [Mises à jour](docs/updates.md) · [Limites connues](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Spikes fournisseurs](docs/spikes-providers.md) · [Checklist MVP](docs/mvp-checklist.md) · Notes de version : [v0.5.0](docs/release-notes-v0.5.0.md) · [Contribuer](CONTRIBUTING.md) · [Sécurité](SECURITY.md) · Licence : [MIT](LICENSE)
+Most documents are written in French.
 
----
-
-## English (short)
-
-**Lumio** is a desktop app (Electron, React 19, TypeScript) that drives **Claude Code**, **Codex CLI** and **Antigravity CLI (Gemini)** through the user's own subscriptions, without API keys and without ever touching OAuth tokens.
-
-- **Chat and coding sessions** with streaming, in-app tool permission prompts, diff viewer, integrated terminal and commits; several sessions in parallel.
-- **Central MCP registry** with OS-encrypted secrets, an **agent-controllable built-in browser**, scheduled named agents, quota tracking, and fully local voice (Piper TTS + whisper.cpp).
-- **Architecture**: a sandboxed React renderer talks only to an Electron-free Node core over an authenticated local WebSocket with Zod-validated messages, so the same core can run on a remote VPS (installed over SSH) and serve a web UI.
-- **Quality**: strict TypeScript monorepo, Vitest, Playwright end-to-end tests on Electron with a fake engine, and a Windows CI that smoke-tests the packaged app.
+[Providers](docs/providers.md) · [Security](docs/security.md) · [Remote servers](docs/remote.md) · [Web interface](docs/web.md) · [Voice](docs/voice.md) · [Browser](docs/browser.md) · [MCP secrets](docs/mcp-secrets.md) · [Skills and tokens](docs/skills-et-tokens.md) · [Updates](docs/updates.md) · [Known limitations](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Provider spikes](docs/spikes-providers.md) · [MVP checklist](docs/mvp-checklist.md) · Release notes: [v0.5.0](docs/release-notes-v0.5.0.md) · License: [MIT](LICENSE)

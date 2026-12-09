@@ -15,9 +15,12 @@ export function TitleBar({ route }: { route: Route }) {
   const pane = useMobilePane(route);
   const listName = MASTER_DETAIL[route];
   const back = listName && pane === 'detail';
+  // Version web (navigateur / PWA) : pas de barre de titre (le navigateur a la sienne). Seul le retour vers la
+  // liste, indispensable en mobile pour les pages à deux colonnes, garde une fine barre.
+  if (isWeb() && !back) return null;
   return (
     <header
-      className="flex h-10 shrink-0 items-center border-b border-line bg-panel-2 select-none max-md:box-content max-md:h-12 max-md:pt-[env(safe-area-inset-top)]"
+      className={`flex h-10 shrink-0 items-center border-b border-line bg-panel-2 select-none max-md:box-content max-md:h-12 max-md:pt-[env(safe-area-inset-top)] ${isWeb() ? 'md:hidden' : ''}`}
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
       <div

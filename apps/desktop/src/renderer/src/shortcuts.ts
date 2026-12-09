@@ -19,8 +19,11 @@ export const NAV_PAGES: ReadonlyArray<{ route: Route; label: string; keywords?: 
   { route: 'agents', label: 'Agents', keywords: 'ia autonome planification cron mission équipe' },
   { route: 'code', label: 'Code', keywords: 'session projet agent' },
   { route: 'browser', label: 'Navigateur', keywords: 'web internet' },
-  { route: 'mcp', label: 'MCP', keywords: 'serveurs outils' },
-  { route: 'skills', label: 'Skills', keywords: 'compétences' },
+  {
+    route: 'tools',
+    label: 'MCP & Skills',
+    keywords: 'mcp serveurs outils skills compétences',
+  },
   { route: 'usage', label: 'Quotas', keywords: 'tokens limites consommation usage' },
   { route: 'servers', label: 'Serveurs', keywords: 'vps distants ssh' },
   {

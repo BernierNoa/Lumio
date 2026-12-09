@@ -8,7 +8,8 @@ const snap = async (page: Page, name: string) => {
 
 test('skills : créer, modifier, désactiver, économie de tokens', async () => {
   const { app, page, errors } = await launch(newUserData());
-  await page.getByRole('button', { name: 'Skills', exact: true }).click();
+  await page.getByRole('button', { name: 'MCP & Skills', exact: true }).click();
+  await page.getByRole('tab', { name: 'Skills', exact: true }).click();
   await expect(page.getByTestId('skills-empty')).toBeVisible();
   await expect(page.getByTestId('skills-claude-empty')).toBeVisible();
   await expect(page.getByTestId('skill-filter')).toHaveAttribute('aria-checked', 'true');

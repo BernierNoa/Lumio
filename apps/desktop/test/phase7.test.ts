@@ -106,7 +106,7 @@ describe('raccourcis et palette', () => {
     expect(findShortcut(key('k'))?.id).toBe('palette');
     expect(findShortcut(key('K'))?.id).toBe('palette');
     expect(findShortcut(key('/'))?.id).toBe('help');
-    expect(findShortcut(key('6'))?.id).toBe('go-mcp');
+    expect(findShortcut(key('6'))?.id).toBe('go-tools');
     expect(findShortcut(key('3'))?.id).toBe('go-agents');
     expect(findShortcut(key('4'))?.id).toBe('go-code');
     expect(findShortcut(key('k', { ctrlKey: false, metaKey: true }))?.id).toBe('palette');
@@ -312,8 +312,8 @@ describe('navigation ergonomique', () => {
   it('Ctrl+1…9 suivent l’ordre du rail ; chaque page a son raccourci', async () => {
     const { NAV_PAGES, keysOfRoute } = await import('../src/renderer/src/shortcuts');
     NAV_PAGES.slice(0, 9).forEach((p, i) => expect(keysOfRoute(p.route)).toBe(`Ctrl+${i + 1}`));
-    // Dixième page : Workflows, onzième : Mémoire (sans raccourci numérique) ; douzième : Réglages, joignable par Ctrl+,.
-    expect(NAV_PAGES.map((p) => p.route).slice(9)).toEqual(['workflows', 'memory', 'settings']);
+    // Dixième page : Mémoire (sans raccourci numérique) ; onzième : Réglages, joignable par Ctrl+,.
+    expect(NAV_PAGES.map((p) => p.route).slice(9)).toEqual(['memory', 'settings']);
     expect(keysOfRoute('settings')).toBe('Ctrl+,');
   });
   it('la palette propose les sessions récentes, la plus récente d’abord', async () => {
@@ -345,7 +345,7 @@ describe('pastilles d’activité du rail', () => {
     ];
     expect(activityOf(sessions, 'chat')).toEqual({ waiting: 1, working: 1 });
     expect(activityOf(sessions, 'code')).toEqual({ waiting: 0, working: 2 });
-    expect(activityOf(sessions, 'mcp')).toEqual({ waiting: 0, working: 0 });
+    expect(activityOf(sessions, 'tools')).toEqual({ waiting: 0, working: 0 });
     // Conversations d'agents : comptées dans Agents, plus dans Chat.
     const agentIds = new Set(['c1', 'c2']);
     expect(activityOf(sessions, 'agents', agentIds)).toEqual({ waiting: 1, working: 1 });

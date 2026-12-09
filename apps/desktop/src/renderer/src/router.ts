@@ -6,8 +6,7 @@ export type Route =
   | 'agents'
   | 'code'
   | 'browser'
-  | 'mcp'
-  | 'skills'
+  | 'tools'
   | 'usage'
   | 'servers'
   | 'workflows'
@@ -21,8 +20,7 @@ const ROUTES: Route[] = [
   'agents',
   'code',
   'browser',
-  'mcp',
-  'skills',
+  'tools',
   'usage',
   'servers',
   'workflows',
@@ -32,7 +30,9 @@ const ROUTES: Route[] = [
 ];
 
 function parse(hash: string): Route {
-  const id = hash.replace(/^#\/?/, '') as Route;
+  const raw = hash.replace(/^#\/?/, '');
+  if (raw === 'mcp' || raw === 'skills') return 'tools';
+  const id = raw as Route;
   // `/design` n'existe qu'en développement.
   if (id === 'design' && !import.meta.env.DEV) return 'chat';
   return ROUTES.includes(id) ? id : 'chat';

@@ -21,7 +21,7 @@ const claudeJson = `{
   "projects": { "/x": { "mcpServers": { "local-only": { "command": "CANARY-PROJECT-SERVER" } } } }
 }`;
 
-const goMcp = (page: Page) => page.getByRole('button', { name: 'MCP', exact: true }).click();
+const goMcp = (page: Page) => page.getByRole('button', { name: 'MCP & Skills', exact: true }).click();
 const goCode = (page: Page) => page.getByRole('button', { name: 'Code', exact: true }).click();
 const waitIdle = (page: Page) =>
   expect(page.getByRole('button', { name: 'Envoyer' })).toBeVisible();

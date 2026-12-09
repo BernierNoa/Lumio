@@ -8,13 +8,12 @@ import { ChatRuntimeProvider, useChat, useRuntime } from './chat/runtime';
 import { applyTheme } from './app/theme';
 import { ChatView } from './chat/ChatView';
 import { CodeView } from './code/CodeView';
-import { McpView } from './mcp/McpView';
+import { McpSkillsView } from './mcp/McpSkillsView';
 import { BrowserSurface } from './browser/BrowserSurface';
 import { GlobalShortcuts } from './shell/Overlays';
 import { SettingsView } from './app/SettingsView';
 import { ClaudeWatcher, WelcomeGate } from './app/WelcomeGate';
 import { ServersView } from './remote/ServersView';
-import { SkillsView } from './skills/SkillsView';
 import { UsageView } from './usage/UsageView';
 import { RemoteFolderPicker } from './remote/RemoteFolderPicker';
 import { ProjectsView } from './projects/ProjectsView';
@@ -32,8 +31,7 @@ const ACCENT: Record<Route, 'chat' | 'code'> = {
   agents: 'chat',
   code: 'code',
   browser: 'code',
-  mcp: 'code',
-  skills: 'code',
+  tools: 'code',
   usage: 'code',
   servers: 'code',
   workflows: 'chat',
@@ -107,8 +105,7 @@ export function App() {
           {route === 'agents' && <AgentsView />}
           {route === 'workflows' && <WorkflowsView />}
           {route === 'memory' && <MemoryView />}
-          {route === 'mcp' && <McpView />}
-          {route === 'skills' && <SkillsView />}
+          {route === 'tools' && <McpSkillsView />}
           {route === 'usage' && <UsageView />}
           {route === 'servers' && <ServersView />}
           {route === 'settings' && <SettingsView />}

@@ -19,7 +19,6 @@ import {
   IconServer,
   IconBrain,
   IconSettings,
-  IconSparkles,
 } from './icons';
 
 export const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> = [
@@ -28,8 +27,7 @@ export const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> 
   { id: 'agents', label: 'Agents', icon: <IconBot /> },
   { id: 'code', label: 'Code', icon: <IconCode /> },
   { id: 'browser', label: 'Navigateur', icon: <IconGlobe /> },
-  { id: 'mcp', label: 'MCP', icon: <IconPlug /> },
-  { id: 'skills', label: 'Skills', icon: <IconSparkles /> },
+  { id: 'tools', label: 'MCP & Skills', icon: <IconPlug /> },
   { id: 'usage', label: 'Quotas', icon: <IconGauge /> },
   { id: 'servers', label: 'Serveurs', icon: <IconServer /> },
   { id: 'workflows', label: 'Workflows', icon: <IconFlow /> },

@@ -14,7 +14,7 @@ export const MASTER_DETAIL: Partial<Record<Route, string>> = {
   code: 'Projets',
   agents: 'Agents',
   workflows: 'Workflows',
-  mcp: 'Serveurs MCP',
+  tools: 'Serveurs MCP',
   settings: 'Réglages',
 };
 

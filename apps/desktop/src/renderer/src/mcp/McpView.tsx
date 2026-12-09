@@ -244,10 +244,10 @@ export function McpView() {
   const link = useChat((s) => s.link);
   const [importing, setImporting] = useState(false);
   const names = Object.fromEntries(Object.values(projects).map((p) => [p.id, p.name]));
-  useOpenDetailOn('mcp', selectedId);
-  const cls = paneClasses(useMobilePane('mcp'));
+  useOpenDetailOn('tools', selectedId);
+  const cls = paneClasses(useMobilePane('tools'));
   const select = (id: string) => {
-    openMobileDetail('mcp');
+    openMobileDetail('tools');
     mcp.select(id);
   };
 

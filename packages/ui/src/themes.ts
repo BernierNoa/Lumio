@@ -559,7 +559,7 @@ export function isThemeId(value: unknown): value is ThemeId {
 /** Résout `system` selon la préférence OS (sombre → `neon`, clair → `editorial`). */
 export function resolveThemeId(theme: ThemeId, prefersDark: boolean): ConcreteThemeId {
   if (theme === 'system') return prefersDark ? 'neon' : 'editorial';
-  return isThemeId(theme) && theme !== 'system' ? theme : 'neon';
+  return isThemeId(theme) ? theme : 'neon';
 }
 
 export function getTheme(theme: ThemeId, prefersDark = true): ThemeDefinition {

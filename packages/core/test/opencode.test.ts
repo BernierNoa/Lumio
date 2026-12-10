@@ -14,6 +14,7 @@ import { classifyError } from '../src/errors';
 import { checkDeepseek, checkOpencode, parseOpencodeModels } from '../src/providers-check';
 import {
   DEEPSEEK_SECRET_KEY,
+  OPENCODE_SECRET_KEY,
   OPENCODE_VERSION,
   ProviderSetup,
   extractFromTar,
@@ -93,12 +94,110 @@ describe('modèles et configuration', () => {
     expect(cfg.mcp['a']).toMatchObject({ type: 'remote', url: 'http://127.0.0.1:1/mcp' });
     expect(cfg.mcp['b']).toMatchObject({ type: 'local', command: ['node', 'x.js'] });
   });
-  it('analyse `opencode models`', () => {
+  it('analyse `opencode models` (repli texte brut) avec noms lisibles et catégories', () => {
     expect(
       parseOpencodeModels('opencode/big-pickle\nwarning: x\ndeepseek/deepseek-flash\n'),
     ).toEqual([
-      { id: 'opencode/big-pickle', label: 'opencode/big-pickle' },
-      { id: 'deepseek/deepseek-flash', label: 'deepseek/deepseek-flash' },
+      {
+        id: 'opencode/big-pickle',
+        label: 'Big Pickle',
+        group: 'Modèles gratuits',
+        badge: 'Gratuit',
+        tier: 'free',
+      },
+      {
+        id: 'deepseek/deepseek-flash',
+        label: 'DeepSeek Flash',
+        group: 'DeepSeek',
+        badge: 'DeepSeek',
+        tier: 'other',
+      },
+    ]);
+  });
+  it('analyse `opencode models --verbose` : Go, gratuits, API, autres comptes, efforts et tri', () => {
+    const verbose = [
+      'opencode/claude-opus-5-5',
+      JSON.stringify(
+        {
+          id: 'claude-opus-5-5',
+          providerID: 'opencode',
+          name: 'Claude Opus 5.5',
+          cost: { input: 4, output: 20 },
+          variants: { low: {}, medium: {}, high: {}, xhigh: {}, max: {} },
+        },
+        null,
+        2,
+      ),
+      'opencode/deepseek-v4.1-flash-free',
+      JSON.stringify(
+        {
+          id: 'deepseek-v4.1-flash-free',
+          providerID: 'opencode',
+          name: 'DeepSeek V4.1 Flash Free',
+          cost: { input: 0, output: 0 },
+          variants: { low: {}, high: {}, max: {} },
+        },
+        null,
+        2,
+      ),
+      'opencode-go/claude-haiku-5-5',
+      JSON.stringify(
+        {
+          id: 'claude-haiku-5-5',
+          providerID: 'opencode-go',
+          name: 'Claude Haiku 5.5',
+          cost: { input: 0.1, output: 0.5 },
+          variants: { low: {}, medium: {}, high: {} },
+        },
+        null,
+        2,
+      ),
+      'anthropic/claude-sonnet-4-6',
+      JSON.stringify(
+        {
+          id: 'claude-sonnet-4-6',
+          providerID: 'anthropic',
+          name: 'Claude Sonnet 4.6',
+          cost: { input: 3, output: 15 },
+          variants: {},
+        },
+        null,
+        2,
+      ),
+    ].join('\n');
+
+    expect(parseOpencodeModels(verbose)).toEqual([
+      {
+        id: 'opencode-go/claude-haiku-5-5',
+        label: 'Claude Haiku 5.5',
+        efforts: ['low', 'medium', 'high'],
+        group: 'OpenCode Go',
+        badge: 'Go',
+        tier: 'go',
+      },
+      {
+        id: 'opencode/deepseek-v4.1-flash-free',
+        label: 'DeepSeek V4.1 Flash',
+        efforts: ['low', 'high', 'max'],
+        group: 'Modèles gratuits',
+        badge: 'Gratuit',
+        tier: 'free',
+      },
+      {
+        id: 'anthropic/claude-sonnet-4-6',
+        label: 'Claude Sonnet 4.6',
+        group: 'Anthropic',
+        badge: 'Anthropic',
+        tier: 'other',
+      },
+      {
+        id: 'opencode/claude-opus-5-5',
+        label: 'Claude Opus 5.5',
+        efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+        group: 'OpenCode API',
+        badge: 'API',
+        tier: 'api',
+      },
     ]);
   });
   it('401 DeepSeek est classé « connexion requise »', () => {
@@ -224,6 +323,16 @@ describe('installation (ProviderSetup)', () => {
     expect(again.hasKey('deepseek')).toBe(true);
     expect(await s.setKey('deepseek', '')).toBe(false);
     expect(s.hasKey('deepseek')).toBe(false);
+
+    // Clé OpenCode / OpenCode Go facultative : même isolation dans le SecretStore
+    expect(await s.setKey('opencode', '  sk-oc-go  ')).toBe(true);
+    expect(await secrets.get(OPENCODE_SECRET_KEY)).toBe('sk-oc-go');
+    expect(s.hasKey('opencode')).toBe(true);
+    expect(s.envFor('opencode')).toEqual({ OPENCODE_API_KEY: 'sk-oc-go' });
+    expect(s.opencodeApiKey()).toBe('sk-oc-go');
+    expect(s.secretValues()).toEqual(['sk-oc-go']);
+    expect(await s.setKey('opencode', '')).toBe(false);
+    expect(s.hasKey('opencode')).toBe(false);
   });
 });
 

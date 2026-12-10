@@ -12,6 +12,7 @@ import {
   enabledProviderList,
   ProviderBadge,
   capabilitiesOf,
+  modelSelectOptions,
   modelsForProvider,
 } from '../app/providers-ui';
 import { CompactedDivider, ContextMeter } from '../chat/ContextMeter';
@@ -211,7 +212,8 @@ export function CodeConversation({
                       ? `${PROVIDER_INFO[session.provider].name} ne permet pas de changer de modèle en cours de session.`
                       : 'Changer de modèle pour le tour suivant'
                   }
-                  options={choices.map((c) => ({ value: c.id, label: c.label }))}
+                  options={modelSelectOptions(choices)}
+                  searchPlaceholder="Rechercher un modèle…"
                   onChange={changeModel}
                   className="h-7 max-w-[11rem] shrink-0 border-transparent bg-transparent text-xs"
                 />

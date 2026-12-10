@@ -1,6 +1,11 @@
 import { Button, Input, Select } from '@lumio/ui';
 import type { ProjectInfo, Provider, SessionInfo } from '@lumio/protocol';
-import { PROVIDER_INFO, enabledProviderList, modelsForProvider } from '../app/providers-ui';
+import {
+  PROVIDER_INFO,
+  enabledProviderList,
+  modelSelectOptions,
+  modelsForProvider,
+} from '../app/providers-ui';
 import { useMemo, useState } from 'react';
 import { useChat, useRuntime } from '../chat/runtime';
 import { useAgentSessionIds } from '../agents/hooks';
@@ -569,7 +574,8 @@ export function ProjectList({
             testId="code-model-select"
             placement="top"
             className="h-8 w-full min-w-0 text-xs"
-            options={availableModels.map((m) => ({ value: m.id, label: m.label }))}
+            options={modelSelectOptions(availableModels)}
+            searchPlaceholder="Rechercher un modèle…"
             onChange={setPickedModel}
           />
         </div>

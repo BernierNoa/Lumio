@@ -57,7 +57,9 @@ export {
   parseAgyQuotaOutput,
   parseAgyQuotaWindows,
   parseCodexRateLimits,
+  parseOpencodeQuotaPayload,
   probeAgyQuotas,
+  probeOpencodeQuotas,
   readCodexRolloutLimits,
 } from './quotas';
 export { UsageService, dayKey, totalTokens, type UsageServiceOptions } from './usage';

@@ -11,7 +11,7 @@ import {
 /** Seuil d'alerte : au-delà, la fenêtre est signalée (et une notice est affichée une fois). */
 export const LIMIT_WARN = 0.8;
 
-export const ALL_PROVIDERS: readonly Provider[] = ['claude', 'codex', 'agy'];
+export const ALL_PROVIDERS: readonly Provider[] = ['claude', 'codex', 'agy', 'opencode'];
 
 export const PROVIDER_LABEL: Record<Provider, string> = {
   claude: 'Claude',
@@ -25,6 +25,7 @@ export const PROVIDER_LABEL: Record<Provider, string> = {
 const WINDOW_LABEL: Record<string, string> = {
   five_hour: 'Fenêtre de 5 heures',
   seven_day: 'Semaine',
+  monthly: 'Mensuel (30 j)',
   seven_day_opus: 'Semaine — Opus',
   seven_day_sonnet: 'Semaine — Sonnet',
   seven_day_oauth_apps: 'Semaine — applications',

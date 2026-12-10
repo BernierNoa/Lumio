@@ -49,7 +49,7 @@ import { SessionManager } from './session-manager';
 import { openStorage } from './storage/db';
 import { Repo } from './storage/repo';
 import { SearchService } from './search';
-import { probeAgyQuotas } from './quotas';
+import { probeAgyQuotas, probeOpencodeQuotas } from './quotas';
 import { UsageService } from './usage';
 import type { RemoteManager } from './remote/manager';
 import { listDirs } from './fs-list';
@@ -161,6 +161,18 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   repo.resetStaleStatuses();
   const isFakeOnly = Boolean(options.adapters?.fake && !options.adapters?.claude);
   const codexHome = process.env['CODEX_HOME'] || join(options.homeDir ?? homedir(), '.codex');
+  // Installation des fournisseurs (OpenCode, DeepSeek) et clés API : sur la machine de ce cœur (PC ou serveur distant).
+  const providerSetup = new ProviderSetup({
+    dataDir:
+      options.dataDir === ':memory:' ? join(tmpdir(), 'lumio-providers-mem') : options.dataDir,
+    secrets: secretStore,
+    ...(options.providerFetch ? { fetchFn: options.providerFetch } : {}),
+    onProgress: (progress) => {
+      for (const ws of wss.clients) send(ws, { type: 'providers.setup', progress });
+    },
+    smokeTest: options.providerSmokeTest ?? (async () => true),
+  });
+  void providerSetup.ready();
   const usage = new UsageService(
     storage.raw,
     options.dataDir === ':memory:' || isFakeOnly
@@ -168,6 +180,10 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       : {
           codexSessionsDir: join(codexHome, 'sessions'),
           probeAgy: () => probeAgyQuotas(),
+          probeOpencode: async () => {
+            await providerSetup.ready();
+            return probeOpencodeQuotas({ apiKey: providerSetup.opencodeApiKey() });
+          },
         },
   );
   const search = new SearchService(storage.raw);
@@ -194,24 +210,16 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           : (chatProjects.list().find((p) => p.id === id)?.name ?? '');
       return { ...i, scopeLabel: label };
     });
-  // Installation des fournisseurs (OpenCode, DeepSeek) et clés API : sur la machine de ce cœur (PC ou serveur distant).
-  const providerSetup = new ProviderSetup({
-    dataDir:
-      options.dataDir === ':memory:' ? join(tmpdir(), 'lumio-providers-mem') : options.dataDir,
-    secrets: secretStore,
-    ...(options.providerFetch ? { fetchFn: options.providerFetch } : {}),
-    onProgress: (progress) => {
-      for (const ws of wss.clients) send(ws, { type: 'providers.setup', progress });
-    },
-    smokeTest: options.providerSmokeTest ?? (async () => true),
-  });
-  void providerSetup.ready();
   const ref: { mcp?: McpRegistry; agents?: AgentService; workflows?: WorkflowService } = {};
   const rawAdapters: Partial<Record<Engine, AgentAdapter>> = options.adapters ?? {
     claude: new ClaudeAdapter(),
     codex: new CodexAdapter(),
     agy: new AgyAdapter(),
-    opencode: new OpenCodeAdapter({ engine: 'opencode', binary: () => providerSetup.binary() }),
+    opencode: new OpenCodeAdapter({
+      engine: 'opencode',
+      binary: () => providerSetup.binary(),
+      extraEnv: () => providerSetup.envFor('opencode'),
+    }),
     deepseek: new OpenCodeAdapter({
       engine: 'deepseek',
       binary: () => providerSetup.binary(),
@@ -260,6 +268,12 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
    */
   async function withBrowser(session: SessionInfo, base: Promise<McpLaunch>): Promise<McpLaunch> {
     const launch = await base;
+    const finish = (out: McpLaunch): McpLaunch => {
+      for (const secret of providerSetup.secretValues()) {
+        if (!out.secretValues.includes(secret)) out.secretValues.push(secret);
+      }
+      return out;
+    };
     const agent = ref.agents?.mcpOf(session.id);
     if (agent) {
       // Agent : MCP globaux selon son réglage (indépendant de « Outils dans le Chat »), et le MCP des agents.
@@ -278,7 +292,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         launch.statuses.push({ name: AGENTS_MCP_NAME, status: 'pending' });
         launch.secretValues.push(token);
       }
-      if (!agent.mcp) return launch;
+      if (!agent.mcp) return finish(launch);
     } else {
       const s = settings.get();
       // Surcharge par session : `toolsEnabled` (MCP) et `browserEnabled` (navigateur), sinon défaut global.
@@ -342,7 +356,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         session.browserEnabled ??
         (session.kind === 'chat' ? s.chatTools && s.browserForAgent : s.browserForAgent);
       if (!browserOn || !browser.available || !bound.url || launch.servers[BROWSER_MCP_NAME]) {
-        return launch;
+        return finish(launch);
       }
       launch.servers[BROWSER_MCP_NAME] = {
         type: 'http',
@@ -351,10 +365,10 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       };
       launch.statuses.push({ name: BROWSER_MCP_NAME, status: 'pending' });
       launch.secretValues.push(browserToken);
-      return launch;
+      return finish(launch);
     }
-    if (!browser.available || !bound.url || !settings.get().browserForAgent) return launch;
-    if (launch.servers[BROWSER_MCP_NAME]) return launch;
+    if (!browser.available || !bound.url || !settings.get().browserForAgent) return finish(launch);
+    if (launch.servers[BROWSER_MCP_NAME]) return finish(launch);
     launch.servers[BROWSER_MCP_NAME] = {
       type: 'http',
       url: bound.url,
@@ -362,7 +376,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     };
     launch.statuses.push({ name: BROWSER_MCP_NAME, status: 'pending' });
     launch.secretValues.push(browserToken);
-    return launch;
+    return finish(launch);
   }
 
   const projects = new ProjectService(repo, manager, settings);
@@ -1254,6 +1268,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
               settings: settings.get(),
               includeOllama: !options.serverMode,
               opencodeBinary: providerSetup.binary(),
+              hasOpencodeKey: providerSetup.hasKey('opencode'),
+              opencodeEnv: providerSetup.envFor('opencode'),
               hasDeepseekKey: providerSetup.hasKey('deepseek'),
               deepseekEnv: providerSetup.envFor('deepseek'),
               ...(options.claudeCheck ? { claudeCheck: options.claudeCheck } : {}),
@@ -1282,6 +1298,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           data: await listProviderModels(m.provider, {
             settings: settings.get(),
             opencodeBinary: providerSetup.binary(),
+            hasOpencodeKey: providerSetup.hasKey('opencode'),
+            opencodeEnv: providerSetup.envFor('opencode'),
             hasDeepseekKey: providerSetup.hasKey('deepseek'),
             deepseekEnv: providerSetup.envFor('deepseek'),
           }),

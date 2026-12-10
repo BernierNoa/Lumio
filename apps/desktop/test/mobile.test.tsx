@@ -186,4 +186,52 @@ describe('mise en page mobile', () => {
       spy.mockRestore();
     }
   });
+
+  it('Select affiche les groupes, les pastilles et filtre les options via la recherche', () => {
+    const onChange = vi.fn();
+    render(
+      <Select
+        value="opencode-go/claude-haiku-5-5"
+        ariaLabel="Modèle"
+        testId="model-select"
+        searchable
+        options={[
+          {
+            value: 'opencode-go/claude-haiku-5-5',
+            label: 'Claude Haiku 5.5',
+            group: 'OpenCode Go',
+            hint: 'Go',
+            hintTone: 'accent',
+          },
+          {
+            value: 'opencode-go/deepseek-v4-pro',
+            label: 'DeepSeek V4 Pro',
+            group: 'OpenCode Go',
+            hint: 'Go',
+            hintTone: 'accent',
+          },
+          {
+            value: 'opencode/big-pickle',
+            label: 'Big Pickle',
+            group: 'Modèles gratuits',
+            hint: 'Gratuit',
+            hintTone: 'ok',
+          },
+        ]}
+        onChange={onChange}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('model-select'));
+    const listbox = screen.getByRole('listbox', { name: 'Modèle' });
+    expect(listbox).toHaveTextContent('OpenCode Go');
+    expect(listbox).toHaveTextContent('Modèles gratuits');
+    expect(listbox).toHaveTextContent('Gratuit');
+
+    const search = screen.getByTestId('model-select-search');
+    fireEvent.change(search, { target: { value: 'pickle' } });
+    expect(screen.getAllByRole('option')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('option', { name: /Big Pickle/i }));
+    expect(onChange).toHaveBeenCalledWith('opencode/big-pickle');
+  });
 });

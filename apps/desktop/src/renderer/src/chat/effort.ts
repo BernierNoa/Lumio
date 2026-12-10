@@ -1,4 +1,4 @@
-import { EFFORT_ORDER, type Effort, type ProviderModelInfo } from '@lumio/protocol';
+import { EFFORT_ORDER, type Effort, type ModelTier, type ProviderModelInfo } from '@lumio/protocol';
 
 export const EFFORT_LABEL: Record<Effort, string> = {
   low: 'Faible',
@@ -19,8 +19,14 @@ export interface ModelChoice {
   label: string;
   /** Variantes d'une famille, de la moins à la plus poussée. */
   variants?: Array<{ effort: Effort; id: string }>;
-  /** Niveaux réglables par paramètre (Claude, Codex). */
+  /** Niveaux réglables par paramètre (Claude, Codex, OpenCode). */
   efforts?: readonly Effort[];
+  /** Groupe visuel (ex. « OpenCode Go », « Modèles gratuits »). */
+  group?: string;
+  /** Badge court affiché en regard du modèle. */
+  badge?: string;
+  /** Catégorie source OpenCode. */
+  tier?: ModelTier;
 }
 
 /** Regroupe les variantes « (Low) / (High) » d'un même modèle ; laisse les autres telles quelles. */
@@ -54,6 +60,9 @@ export function groupModels(models: readonly ProviderModelInfo[]): ModelChoice[]
         id: m.id,
         label: m.label,
         ...(m.efforts?.length ? { efforts: m.efforts } : {}),
+        ...(m.group ? { group: m.group } : {}),
+        ...(m.badge ? { badge: m.badge } : {}),
+        ...(m.tier ? { tier: m.tier } : {}),
       });
     }
   }

@@ -6,6 +6,7 @@ import {
   PROVIDER_INFO,
   capabilitiesOf,
   enabledProviderList,
+  modelSelectOptions,
   modelsForProvider,
 } from '../app/providers-ui';
 import { ToolCard } from '../code/ToolCard';
@@ -363,7 +364,8 @@ export function ConversationView() {
                 ? `${PROVIDER_INFO[provider].name} ne permet pas de changer de modèle en cours de session.`
                 : undefined
             }
-            options={choices.map((c) => ({ value: c.id, label: c.label }))}
+            options={modelSelectOptions(choices)}
+            searchPlaceholder="Rechercher un modèle…"
             onChange={(v) => {
               setDraftModel(v);
               void controller.setModel(selectedId, v);

@@ -1,6 +1,9 @@
 import {
   DEFAULT_MODELS_BY_PROVIDER,
+  EFFORT_ORDER,
   type AppSettings,
+  type Effort,
+  type ModelTier,
   type Provider,
   type ProviderModelInfo,
   type ProviderStatus,
@@ -24,7 +27,7 @@ const run: Runner = (file, args, timeoutMs, extraEnv) =>
       execFile(
         file,
         args,
-        { timeout: timeoutMs, windowsHide: true, maxBuffer: 512 * 1024, env },
+        { timeout: timeoutMs, windowsHide: true, maxBuffer: 8 * 1024 * 1024, env },
         (err, stdout) => {
           const code = (err as { code?: unknown } | null)?.code;
           resolve({
@@ -111,6 +114,9 @@ export interface ProviderCheckOptions {
   agyBinary?: string;
   /** Binaire OpenCode (défaut : installation gérée par Lumio, sinon `opencode` du PATH). */
   opencodeBinary?: string;
+  /** Une clé API OpenCode / OpenCode Go facultative est-elle enregistrée ? */
+  hasOpencodeKey?: boolean;
+  opencodeEnv?: Record<string, string>;
   /** Une clé API DeepSeek est-elle enregistrée ? Sa valeur passe par `deepseekEnv`, jamais par le statut. */
   hasDeepseekKey?: boolean;
   deepseekEnv?: Record<string, string>;
@@ -279,22 +285,210 @@ export async function checkOllama(opts: ProviderCheckOptions = {}): Promise<Prov
   };
 }
 
-/** Lignes `fournisseur/modèle` de `opencode models` → modèles proposés. */
+const EFFORT_SET = new Set<string>(EFFORT_ORDER);
+
+const MODEL_BRAND_MAP: Record<string, string> = {
+  gpt: 'GPT',
+  glm: 'GLM',
+  vl: 'VL',
+  ai: 'AI',
+  deepseek: 'DeepSeek',
+  mimo: 'MiMo',
+  minimax: 'MiniMax',
+  qwen: 'Qwen',
+  claude: 'Claude',
+  gemini: 'Gemini',
+  grok: 'Grok',
+  kimi: 'Kimi',
+  subq: 'SubQ',
+  hy3: 'Hy3',
+  hy4: 'Hy4',
+  longcat: 'LongCat',
+  openai: 'OpenAI',
+  anthropic: 'Anthropic',
+  openrouter: 'OpenRouter',
+  xai: 'xAI',
+  mistral: 'Mistral',
+};
+
+const TIER_ORDER: Record<ModelTier, number> = { go: 0, free: 1, other: 2, api: 3 };
+
+function formatOpencodeProviderLabel(prefix: string): string {
+  const lower = prefix.toLowerCase();
+  return MODEL_BRAND_MAP[lower] ?? prefix.charAt(0).toUpperCase() + prefix.slice(1);
+}
+
+/** Transforme un slug brut (`deepseek-v4.1-flash-free`) en nom lisible (`DeepSeek V4.1 Flash`). */
+function humanizeModelSlug(slug: string, stripFree: boolean): string {
+  const clean = stripFree ? slug.replace(/-free$/i, '') : slug;
+  const parts = clean.split(/[-_]+/).filter(Boolean);
+  if (parts.length === 0) return slug;
+  return parts
+    .map((part) => {
+      const lower = part.toLowerCase();
+      if (MODEL_BRAND_MAP[lower]) return MODEL_BRAND_MAP[lower];
+      if (/^v\d/.test(lower)) return `V${part.slice(1)}`;
+      if (/^\d/.test(part)) return part;
+      return part.charAt(0).toUpperCase() + part.slice(1);
+    })
+    .join(' ');
+}
+
+function cleanOpencodeLabel(name: string, tier: ModelTier): string {
+  let out = name.trim();
+  if (tier === 'free') {
+    out = out.replace(/\s*\bfree\b\s*$/i, '').trim() || out;
+  }
+  out = out.replace(/\bflash\b/g, 'Flash').replace(/\bpreview\b/g, 'Preview');
+  return out;
+}
+
+function extractBalancedJson(lines: readonly string[], startIndex: number): {
+  parsed: Record<string, unknown> | null;
+  nextIndex: number;
+} {
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  const chunks: string[] = [];
+  for (let i = startIndex; i < lines.length; i++) {
+    const line = lines[i]!;
+    chunks.push(line);
+    for (let j = 0; j < line.length; j++) {
+      const ch = line[j]!;
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === '\\') escaped = true;
+        else if (ch === '"') inString = false;
+      } else if (ch === '"') {
+        inString = true;
+      } else if (ch === '{') {
+        depth++;
+      } else if (ch === '}') {
+        depth--;
+        if (depth === 0) {
+          try {
+            const raw: unknown = JSON.parse(chunks.join('\n'));
+            return {
+              parsed:
+                typeof raw === 'object' && raw !== null && !Array.isArray(raw)
+                  ? (raw as Record<string, unknown>)
+                  : null,
+              nextIndex: i + 1,
+            };
+          } catch {
+            return { parsed: null, nextIndex: i + 1 };
+          }
+        }
+      }
+    }
+  }
+  return { parsed: null, nextIndex: startIndex + 1 };
+}
+
+function inferOpencodeTier(
+  prefix: string,
+  slug: string,
+  meta: Record<string, unknown> | null,
+): ModelTier {
+  if (prefix === 'opencode-go') return 'go';
+  if (prefix === 'opencode') {
+    const cost = meta?.['cost'];
+    if (typeof cost === 'object' && cost !== null && !Array.isArray(cost)) {
+      const c = cost as Record<string, unknown>;
+      if (typeof c['input'] === 'number' && typeof c['output'] === 'number') {
+        return c['input'] === 0 && c['output'] === 0 ? 'free' : 'api';
+      }
+    }
+    return /-free$/i.test(slug) || slug === 'big-pickle' ? 'free' : 'api';
+  }
+  return 'other';
+}
+
+function extractOpencodeEfforts(meta: Record<string, unknown> | null): Effort[] | undefined {
+  const variants = meta?.['variants'];
+  if (typeof variants !== 'object' || variants === null || Array.isArray(variants)) return undefined;
+  const keys = Object.keys(variants).filter((k): k is Effort => EFFORT_SET.has(k));
+  if (keys.length < 2) return undefined;
+  return keys.sort((a, b) => EFFORT_ORDER.indexOf(a) - EFFORT_ORDER.indexOf(b));
+}
+
+/**
+ * Analyse la sortie de `opencode models --verbose` (ou `opencode models` en repli) en modèles
+ * enrichis : nom lisible, catégorie (`go`, `free`, `api`, `other`), groupe, badge et efforts.
+ */
 export function parseOpencodeModels(stdout: string): ProviderModelInfo[] {
+  const lines = stdout.split(/\r?\n/);
   const out: ProviderModelInfo[] = [];
   const seen = new Set<string>();
-  for (const raw of stdout.split('\n')) {
-    const id = raw.trim();
-    if (!/^[\w.-]+\/[^\s]+$/.test(id) || seen.has(id)) continue;
+  let i = 0;
+
+  while (i < lines.length) {
+    const id = lines[i]?.trim() ?? '';
+    i++;
+    if (!/^[\w.-]+\/[^\s]+$/.test(id)) continue;
+
+    let meta: Record<string, unknown> | null = null;
+    while (i < lines.length && lines[i]?.trim() === '') i++;
+    if (i < lines.length && lines[i]?.trim().startsWith('{')) {
+      const block = extractBalancedJson(lines, i);
+      meta = block.parsed;
+      i = block.nextIndex;
+    }
+
+    if (seen.has(id)) continue;
     seen.add(id);
-    out.push({ id, label: id });
+
+    const slash = id.indexOf('/');
+    const prefix = id.slice(0, slash);
+    const slug = id.slice(slash + 1);
+    const tier = inferOpencodeTier(prefix, slug, meta);
+    const rawName = typeof meta?.['name'] === 'string' && meta['name'].trim() ? meta['name'] : '';
+    const label = rawName ? cleanOpencodeLabel(rawName, tier) : humanizeModelSlug(slug, tier === 'free');
+    const efforts = extractOpencodeEfforts(meta);
+
+    const group =
+      tier === 'go'
+        ? 'OpenCode Go'
+        : tier === 'free'
+          ? 'Modèles gratuits'
+          : tier === 'api'
+            ? 'OpenCode API'
+            : formatOpencodeProviderLabel(prefix);
+    const badge =
+      tier === 'go'
+        ? 'Go'
+        : tier === 'free'
+          ? 'Gratuit'
+          : tier === 'api'
+            ? 'API'
+            : formatOpencodeProviderLabel(prefix);
+
+    out.push({
+      id,
+      label,
+      ...(efforts ? { efforts } : {}),
+      group,
+      badge,
+      tier,
+    });
   }
+
+  out.sort((a, b) => {
+    const ta = TIER_ORDER[a.tier ?? 'other'];
+    const tb = TIER_ORDER[b.tier ?? 'other'];
+    if (ta !== tb) return ta - tb;
+    const ga = a.group ?? '';
+    const gb = b.group ?? '';
+    if (ga !== gb) return ga.localeCompare(gb, 'fr', { numeric: true, sensitivity: 'base' });
+    return a.label.localeCompare(b.label, 'fr', { numeric: true, sensitivity: 'base' });
+  });
   return out;
 }
 
 const quote = (p: string) => (/\s/.test(p) ? `"${p}"` : p);
 
-/** Vérifie OpenCode (`opencode --version` + `opencode models`) ; aucun identifiant n'est lu. */
+/** Vérifie OpenCode (`opencode --version` + `opencode models --verbose`) ; aucun identifiant n'est lu. */
 export async function checkOpencode(opts: ProviderCheckOptions = {}): Promise<ProviderStatus> {
   const runner = opts.runner ?? run;
   const binary = opts.opencodeBinary ?? process.env['LUMIO_OPENCODE_BIN'] ?? 'opencode';
@@ -306,7 +500,7 @@ export async function checkOpencode(opts: ProviderCheckOptions = {}): Promise<Pr
     capabilities: CAPABILITIES_BY_PROVIDER.opencode,
     canInstall: true,
     needsKey: false,
-    hasKey: false,
+    hasKey: Boolean(opts.hasOpencodeKey),
   };
   const version = await runner(binary, ['--version'], timeoutMs);
   if (version.error === 'ENOENT') {
@@ -318,8 +512,12 @@ export async function checkOpencode(opts: ProviderCheckOptions = {}): Promise<Pr
     };
   }
   const v = /\d+\.\d+\.\d+/.exec(version.stdout)?.[0];
-  const res = await runner(binary, ['models'], timeoutMs);
-  const models = parseOpencodeModels(res.stdout);
+  let res = await runner(binary, ['models', '--verbose'], timeoutMs, opts.opencodeEnv);
+  let models = res.code === 0 ? parseOpencodeModels(res.stdout) : [];
+  if (models.length === 0) {
+    res = await runner(binary, ['models'], timeoutMs, opts.opencodeEnv);
+    models = res.code === 0 ? parseOpencodeModels(res.stdout) : [];
+  }
   if (res.code === 0 && models.length > 0) {
     return { ...base, state: 'ok', ...(v ? { version: v } : {}), models };
   }
@@ -374,8 +572,15 @@ export async function checkDeepseek(opts: ProviderCheckOptions = {}): Promise<Pr
       message: 'Colle ta clé API DeepSeek pour te connecter.',
     };
   }
-  const res = await runner(binary, ['models', 'deepseek'], timeoutMs, opts.deepseekEnv);
-  const models = parseOpencodeModels(res.stdout).filter((m) => m.id.startsWith('deepseek/'));
+  let res = await runner(binary, ['models', 'deepseek', '--verbose'], timeoutMs, opts.deepseekEnv);
+  let parsed = res.code === 0 ? parseOpencodeModels(res.stdout) : [];
+  if (parsed.length === 0) {
+    res = await runner(binary, ['models', 'deepseek'], timeoutMs, opts.deepseekEnv);
+    parsed = res.code === 0 ? parseOpencodeModels(res.stdout) : [];
+  }
+  const models: ProviderModelInfo[] = parsed
+    .filter((m) => m.id.startsWith('deepseek/'))
+    .map(({ id, label, efforts }) => ({ id, label, ...(efforts ? { efforts } : {}) }));
   return {
     ...base,
     state: 'ok',

@@ -8,7 +8,12 @@ import {
   type Provider,
 } from '@lumio/protocol';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { availableProviders, modelsForProvider, PROVIDER_INFO } from '../app/providers-ui';
+import {
+  availableProviders,
+  modelSelectOptions,
+  modelsForProvider,
+  PROVIDER_INFO,
+} from '../app/providers-ui';
 import { StatusBanners } from '../chat/ChatView';
 import { ConversationView } from '../chat/ConversationView';
 import { CodeConversation } from '../code/CodeConversation';
@@ -107,7 +112,7 @@ function AgentModelSelect({
   const models = modelsForProvider(provider, providers, settings);
   const options = [
     { value: '', label: 'Modèle par défaut' },
-    ...models.map((m) => ({ value: m.id, label: m.label })),
+    ...modelSelectOptions(models),
     ...(value && !models.some((m) => m.id === value) ? [{ value, label: value }] : []),
   ];
   return (
@@ -116,6 +121,7 @@ function AgentModelSelect({
       testId="agent-model"
       value={value ?? ''}
       options={options}
+      searchPlaceholder="Rechercher un modèle…"
       onChange={(v) => onChange(v || null)}
       className="w-full justify-between"
     />

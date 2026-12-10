@@ -1,4 +1,4 @@
-import type { Effort, Provider } from '@lumio/protocol';
+import type { Effort, Provider, ProviderModelInfo } from '@lumio/protocol';
 import { Button } from '@lumio/ui';
 import { updateLabel, useUpdateState } from './update';
 import {
@@ -53,6 +53,42 @@ function Row({ title, hint, children }: { title: string; hint?: ReactNode; child
 }
 
 const selectCls = 'h-9 rounded-lg border border-line bg-panel-2 px-3 text-sm text-fg';
+
+/** Options d'un `<select>` natif, regroupées en `<optgroup>` quand les modèles déclarent un `group`. */
+function ModelOptions({ models }: { models: readonly ProviderModelInfo[] }) {
+  const hasGroups = models.some((m) => Boolean(m.group));
+  if (!hasGroups) {
+    return (
+      <>
+        {models.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.label}
+          </option>
+        ))}
+      </>
+    );
+  }
+  const groups = new Map<string, ProviderModelInfo[]>();
+  for (const m of models) {
+    const g = m.group ?? 'Autres';
+    const list = groups.get(g) ?? [];
+    list.push(m);
+    groups.set(g, list);
+  }
+  return (
+    <>
+      {[...groups.entries()].map(([group, items]) => (
+        <optgroup key={group} label={group}>
+          {items.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label}
+            </option>
+          ))}
+        </optgroup>
+      ))}
+    </>
+  );
+}
 
 function Toggle({
   checked,
@@ -357,11 +393,9 @@ export function SettingsView() {
                       }
                       className={selectCls}
                     >
-                      {modelsForProvider(effectiveChatProvider, providers, settings).map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.label}
-                        </option>
-                      ))}
+                      <ModelOptions
+                        models={modelsForProvider(effectiveChatProvider, providers, settings)}
+                      />
                     </select>
                   </div>
                 </Row>
@@ -400,11 +434,9 @@ export function SettingsView() {
                       }
                       className={selectCls}
                     >
-                      {modelsForProvider(effectiveCodeProvider, providers, settings).map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.label}
-                        </option>
-                      ))}
+                      <ModelOptions
+                        models={modelsForProvider(effectiveCodeProvider, providers, settings)}
+                      />
                     </select>
                   </div>
                 </Row>

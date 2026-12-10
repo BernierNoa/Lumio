@@ -432,4 +432,103 @@ describe('UsageController et UsageView (multi-CLI 5 h / hebdo + modèles)', () =
     expect(screen.getByTestId('usage-cli-card-claude')).toBeInTheDocument();
     expect(screen.getByTestId('usage-disconnected-clis')).toHaveTextContent('codex login');
   });
+
+  it('affiche la carte OpenCode (5 h, semaine et mensuel Go) et le filtre OpenCode', async () => {
+    const withOpencodeProviders: ProviderStatus[] = [
+      ...fakeProviders,
+      {
+        provider: 'opencode',
+        state: 'ok',
+        version: '1.19.6',
+        loginCommand: 'opencode auth login',
+        capabilities: {
+          dynamicPermissions: false,
+          staticPermissionsOnly: true,
+          interrupt: true,
+          resume: true,
+          mcpInjection: true,
+          streamingInput: false,
+          dynamicModels: true,
+          chatNoTools: false,
+          switchModelMidSession: true,
+          compact: false,
+        },
+        models: [
+          {
+            id: 'opencode-go/claude-haiku-5-5',
+            label: 'Claude Haiku 5.5',
+            group: 'OpenCode Go',
+            badge: 'Go',
+            tier: 'go',
+          },
+        ],
+      },
+    ];
+    const withOpencodeSummary: UsageSummary = {
+      ...sampleSummary,
+      rollingByProvider: [
+        ...sampleSummary.rollingByProvider,
+        {
+          provider: 'opencode',
+          fiveHour: { ...emptyTotals, turns: 2, inputTokens: 3_000, outputTokens: 600 },
+          sevenDay: { ...emptyTotals, turns: 5, inputTokens: 9_000, outputTokens: 1_500 },
+        },
+      ],
+      limits: [
+        ...sampleSummary.limits,
+        {
+          provider: 'opencode',
+          window: 'five_hour',
+          utilization: 0.35,
+          resetsAt: NOW + 2 * 3_600_000,
+          status: 'allowed',
+          updatedAt: NOW,
+          expired: false,
+          source: 'cli_probe',
+        },
+        {
+          provider: 'opencode',
+          window: 'seven_day',
+          utilization: 0.52,
+          resetsAt: NOW + 4 * 86_400_000,
+          status: 'allowed',
+          updatedAt: NOW,
+          expired: false,
+          source: 'cli_probe',
+        },
+        {
+          provider: 'opencode',
+          window: 'monthly',
+          label: 'Mensuel (30 j)',
+          utilization: 0.19,
+          resetsAt: NOW + 18 * 86_400_000,
+          status: 'allowed',
+          updatedAt: NOW,
+          expired: false,
+          source: 'cli_probe',
+        },
+      ],
+    };
+
+    request.mockResolvedValue({
+      type: 'reply',
+      id: '3',
+      command: 'usage.summary',
+      data: { summary: withOpencodeSummary },
+    });
+    runtimeMock.store.setState({ providers: withOpencodeProviders });
+    runtimeMock.usage.store.setState({ summary: withOpencodeSummary });
+
+    render(<UsageView />);
+    await waitFor(() => expect(screen.getByTestId('usage-probe')).not.toBeDisabled());
+
+    const card = screen.getByTestId('usage-cli-card-opencode');
+    expect(card).toBeInTheDocument();
+    expect(card).toHaveTextContent('OpenCode');
+    expect(card).toHaveTextContent('35 %');
+    expect(card).toHaveTextContent('52 %');
+    expect(card).toHaveTextContent('Mensuel (30 j)');
+    expect(card).toHaveTextContent('19 %');
+    expect(screen.getByTestId('usage-filter-opencode')).toBeInTheDocument();
+  });
 });

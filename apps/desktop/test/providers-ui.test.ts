@@ -4,7 +4,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   FALLBACK_CAPABILITIES,
   availableProviders,
+  countOpencodeTiers,
   enabledProviderList,
+  filterOpencodeModels,
+  modelSelectOptions,
   modelsForProvider,
 } from '../src/renderer/src/app/providers-ui';
 import { setActiveMachine } from '../src/renderer/src/remote/machine';
@@ -97,6 +100,94 @@ describe('providers-ui — disponibilité d’Ollama local vs serveur distant', 
     expect(modelsForProvider('ollama', withModels, DEFAULT_SETTINGS)).toEqual(dynamicModels);
     expect(modelsForProvider('ollama', [], DEFAULT_SETTINGS)).toEqual([
       ...DEFAULT_MODELS_BY_PROVIDER.ollama,
+    ]);
+  });
+
+  it('filtre les modèles OpenCode par catégorie (Go + gratuits par défaut, API masquée)', () => {
+    const catalog = [
+      {
+        id: 'opencode-go/claude-haiku-5-5',
+        label: 'Claude Haiku 5.5',
+        group: 'OpenCode Go',
+        badge: 'Go',
+        tier: 'go' as const,
+      },
+      {
+        id: 'opencode/big-pickle',
+        label: 'Big Pickle',
+        group: 'Modèles gratuits',
+        badge: 'Gratuit',
+        tier: 'free' as const,
+      },
+      {
+        id: 'opencode/claude-opus-5-5',
+        label: 'Claude Opus 5.5',
+        group: 'OpenCode API',
+        badge: 'API',
+        tier: 'api' as const,
+      },
+      {
+        id: 'anthropic/claude-sonnet-4-6',
+        label: 'Claude Sonnet 4.6',
+        group: 'Anthropic',
+        badge: 'Anthropic',
+        tier: 'other' as const,
+      },
+    ];
+    expect(countOpencodeTiers(catalog)).toEqual({ go: 1, free: 1, api: 1, other: 1 });
+    expect(filterOpencodeModels(catalog).map((m) => m.id)).toEqual([
+      'opencode-go/claude-haiku-5-5',
+      'opencode/big-pickle',
+    ]);
+
+    const status = [makeStatus('opencode', catalog)];
+    expect(modelsForProvider('opencode', status, DEFAULT_SETTINGS).map((m) => m.id)).toEqual([
+      'opencode-go/claude-haiku-5-5',
+      'opencode/big-pickle',
+    ]);
+
+    // Activation de l'API payante dans les réglages → les modèles API apparaissent instantanément
+    const withApi = {
+      ...DEFAULT_SETTINGS,
+      opencodeModels: { go: true, free: true, api: true, other: false },
+    };
+    expect(modelsForProvider('opencode', status, withApi).map((m) => m.id)).toEqual([
+      'opencode-go/claude-haiku-5-5',
+      'opencode/big-pickle',
+      'opencode/claude-opus-5-5',
+    ]);
+
+    // Aucune catégorie active → repli propre sur les modèles gratuits (sélecteur jamais vide)
+    const noneEnabled = {
+      ...DEFAULT_SETTINGS,
+      opencodeModels: { go: false, free: false, api: false, other: false },
+    };
+    expect(modelsForProvider('opencode', status, noneEnabled).map((m) => m.id)).toEqual([
+      'opencode/big-pickle',
+    ]);
+
+    expect(modelSelectOptions(catalog.slice(0, 3))).toEqual([
+      {
+        value: 'opencode-go/claude-haiku-5-5',
+        label: 'Claude Haiku 5.5',
+        group: 'OpenCode Go',
+        hint: 'Go',
+        hintTone: 'accent',
+      },
+      {
+        value: 'opencode/big-pickle',
+        label: 'Big Pickle',
+        group: 'Modèles gratuits',
+        hint: 'Gratuit',
+        hintTone: 'ok',
+      },
+      {
+        value: 'opencode/claude-opus-5-5',
+        label: 'Claude Opus 5.5',
+        group: 'OpenCode API',
+        hint: 'API',
+        hintTone: 'warn',
+      },
     ]);
   });
 });

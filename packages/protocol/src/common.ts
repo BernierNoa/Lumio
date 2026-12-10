@@ -45,11 +45,21 @@ export const Effort = z.enum(['low', 'medium', 'high', 'xhigh', 'max']);
 export type Effort = z.infer<typeof Effort>;
 export const EFFORT_ORDER: readonly Effort[] = Effort.options;
 
+/** Catégorie d'origine d'un modèle OpenCode (abonnement Go, gratuit, API payante, autre compte). */
+export const ModelTier = z.enum(['go', 'free', 'api', 'other']);
+export type ModelTier = z.infer<typeof ModelTier>;
+
 export const ProviderModelInfo = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
   /** Niveaux d'effort réglables sur ce modèle (absent : pas de réglage, ou variantes séparées comme chez Gemini). */
   efforts: z.array(Effort).optional(),
+  /** Groupe d'affichage dans le sélecteur (ex. « OpenCode Go », « Modèles gratuits »). */
+  group: z.string().min(1).max(60).optional(),
+  /** Badge court affiché en regard du modèle (ex. « Go », « Gratuit », « API »). */
+  badge: z.string().min(1).max(32).optional(),
+  /** Catégorie source OpenCode (filtrage instantané dans l'interface et les réglages). */
+  tier: ModelTier.optional(),
 });
 export type ProviderModelInfo = z.infer<typeof ProviderModelInfo>;
 
@@ -106,8 +116,21 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<Provider, readonly ProviderModel
     { id: 'mistral', label: 'Mistral' },
   ],
   opencode: [
-    { id: 'opencode/big-pickle', label: 'OpenCode · Big Pickle (gratuit)' },
-    { id: 'opencode/deepseek-v4.1-flash-free', label: 'OpenCode · DeepSeek V4.1 Flash (gratuit)' },
+    {
+      id: 'opencode/big-pickle',
+      label: 'Big Pickle',
+      group: 'Modèles gratuits',
+      badge: 'Gratuit',
+      tier: 'free',
+    },
+    {
+      id: 'opencode/deepseek-v4.1-flash-free',
+      label: 'DeepSeek V4.1 Flash',
+      efforts: ['low', 'high', 'max'],
+      group: 'Modèles gratuits',
+      badge: 'Gratuit',
+      tier: 'free',
+    },
   ],
   deepseek: [
     { id: 'deepseek/deepseek-v4-pro', label: 'DeepSeek V4 Pro' },
@@ -429,6 +452,19 @@ export const CustomModelsByProvider = z.object({
   deepseek: z.array(z.string().min(1).max(120)).max(50).default([]),
 });
 
+/** Catégories de modèles OpenCode affichées dans les sélecteurs (Go et gratuits par défaut). */
+export const OpencodeModelFilter = z.object({
+  /** Modèles inclus dans l'abonnement OpenCode Go (`opencode-go/*`). */
+  go: z.boolean().default(true),
+  /** Modèles gratuits sans facturation au jeton (`cost = 0`). */
+  free: z.boolean().default(true),
+  /** Modèles payants à l'usage de l'API OpenCode Console (`opencode/*`, coût > 0). */
+  api: z.boolean().default(false),
+  /** Modèles d'autres fournisseurs connectés dans OpenCode (`anthropic/*`, `openai/*`, `openrouter/*`…). */
+  other: z.boolean().default(false),
+});
+export type OpencodeModelFilter = z.infer<typeof OpencodeModelFilter>;
+
 export const OllamaUrl = z
   .string()
   .trim()
@@ -484,6 +520,13 @@ export const AppSettings = z.object({
   enabledProviders: EnabledProviders,
   /** Listes de modèles configurables par fournisseur (utilisées quand la liste est statique). */
   customModels: CustomModelsByProvider,
+  /** Catégories de modèles visibles pour OpenCode (Go et gratuits par défaut ; API payante masquée). */
+  opencodeModels: OpencodeModelFilter.default({
+    go: true,
+    free: true,
+    api: false,
+    other: false,
+  }),
   /** Adresse du serveur Ollama local (uniquement sur ce PC, ignoré en mode --server). */
   ollamaUrl: OllamaUrl,
   /** Navigateur intégré proposé à l'agent (MCP `lumio_browser`) dans les sessions de code. */
@@ -554,6 +597,12 @@ export const DEFAULT_SETTINGS: AppSettings = {
     ollama: [],
     opencode: [],
     deepseek: [],
+  },
+  opencodeModels: {
+    go: true,
+    free: true,
+    api: false,
+    other: false,
   },
   ollamaUrl: 'http://127.0.0.1:11434',
   browserForAgent: true,

@@ -14,13 +14,15 @@ import { readCodexRolloutLimits } from './quotas';
 const DAY_MS = 86_400_000;
 const FIVE_HOUR_MS = 5 * 3_600_000;
 const SEVEN_DAY_MS = 7 * DAY_MS;
-const ALL_PROVIDERS: readonly Provider[] = ['claude', 'codex', 'agy'];
+const ALL_PROVIDERS: readonly Provider[] = ['claude', 'codex', 'agy', 'opencode'];
 
 export interface UsageServiceOptions {
   /** Dossier `~/.codex/sessions` (lecture seule des snapshots locaux Codex). Absent en tests isolés. */
   codexSessionsDir?: string;
   /** Sonde manuelle des quotas Antigravity (`agy -p "/usage"`), déclenchée uniquement sur action explicite. */
   probeAgy?: () => Promise<UsageLimit[]>;
+  /** Sonde manuelle des quotas OpenCode Go (API officielle avec la clé API du trousseau), sur action explicite. */
+  probeOpencode?: () => Promise<UsageLimit[]>;
 }
 
 interface TurnRow {
@@ -229,13 +231,20 @@ export class UsageService {
   }
 
   /**
-   * Interroge manuellement les sources externes (ex. `agy -p "/usage"`). Jamais appelé en arrière-plan :
-   * uniquement sur clic explicite de l'utilisateur dans l'onglet Quotas.
+   * Interroge manuellement les sources externes (`agy -p "/usage"`, OpenCode Go). Jamais appelé en
+   * arrière-plan : uniquement sur action explicite dans l'onglet Quotas.
    */
   async probeLimits(now = Date.now()): Promise<UsageLimit[]> {
+    const tasks: Array<Promise<UsageLimit[]>> = [];
     if (this.options.probeAgy) {
-      const agy = await this.options.probeAgy().catch(() => [] as UsageLimit[]);
-      for (const lim of agy) {
+      tasks.push(this.options.probeAgy().catch(() => [] as UsageLimit[]));
+    }
+    if (this.options.probeOpencode) {
+      tasks.push(this.options.probeOpencode().catch(() => [] as UsageLimit[]));
+    }
+    const results = await Promise.all(tasks);
+    for (const list of results) {
+      for (const lim of list) {
         this.probedLimits.set(`${lim.provider}:${lim.window}`, lim);
       }
     }

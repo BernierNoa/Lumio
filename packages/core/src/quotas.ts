@@ -447,3 +447,152 @@ export async function probeAgyQuotas(
     return [];
   }
 }
+
+// ───────────────────────── OpenCode Go quotas ─────────────────────────
+
+const OPENCODE_GO_USAGE_URLS = [
+  'https://opencode.ai/inference/go/v1/usage',
+  'https://opencode.ai/zen/go/v1/usage',
+] as const;
+
+export type QuotaFetch = (
+  url: string,
+  init?: { headers?: Record<string, string>; signal?: AbortSignal },
+) => Promise<{ ok: boolean; json: () => Promise<unknown> }>;
+
+function normalizeOpencodeWindow(
+  rawKey: string,
+): { window: string; label?: string } | null {
+  const k = rawKey
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  if (
+    k === 'rolling' ||
+    k === 'rolling5h' ||
+    k === 'rolling_5h' ||
+    k === 'five_hour' ||
+    k === '5h' ||
+    k === 'primary'
+  ) {
+    return { window: 'five_hour' };
+  }
+  if (k === 'weekly' || k === 'seven_day' || k === '7d' || k === 'week' || k === 'secondary') {
+    return { window: 'seven_day' };
+  }
+  if (k === 'monthly' || k === 'month' || k === '30d' || k === 'thirty_day') {
+    return { window: 'monthly', label: 'Mensuel (30 j)' };
+  }
+  return null;
+}
+
+function parseOpencodeBucket(
+  rawKey: string,
+  raw: unknown,
+  now: number,
+): (RateLimitWindow & { label?: string }) | null {
+  if (!isObj(raw)) return null;
+  const norm = normalizeOpencodeWindow(rawKey);
+  if (!norm) return null;
+
+  let utilization = extractUtilization(raw);
+  if (utilization === undefined) {
+    const pct = num(raw['percent']) ?? num(raw['usagePercent']) ?? num(raw['usage_percent']);
+    if (pct !== undefined) utilization = clampUtilization(pct / 100);
+  }
+  if (utilization === undefined) {
+    const used = num(raw['usageDollars']) ?? num(raw['usedDollars']) ?? num(raw['used']);
+    const limit = num(raw['limitDollars']) ?? num(raw['limit']);
+    if (used !== undefined && limit !== undefined && limit > 0) {
+      utilization = clampUtilization(used / limit);
+    }
+  }
+
+  let resetsAt = parseTimestampMs(
+    raw['resetsAt'] ?? raw['resets_at'] ?? raw['resetAt'] ?? raw['resetTime'] ?? raw['reset_time'],
+  );
+  if (resetsAt === undefined) {
+    const inSec =
+      num(raw['resetInSec']) ?? num(raw['reset_in_sec']) ?? num(raw['resetInSeconds']);
+    if (inSec !== undefined && inSec >= 0) {
+      resetsAt = Math.round(now + inSec * 1000);
+    }
+  }
+
+  if (utilization === undefined && resetsAt === undefined) return null;
+
+  const rawStatus = str(raw['status'])?.toLowerCase();
+  const status: RateLimitStatus =
+    rawStatus &&
+    ['rejected', 'exceeded', 'limited', 'exhausted', 'paused', 'rate_limited'].includes(rawStatus)
+      ? 'rejected'
+      : rawStatus === 'allowed_warning' || rawStatus === 'warning'
+        ? 'allowed_warning'
+        : deriveLimitStatus(utilization);
+
+  return {
+    window: norm.window,
+    ...(norm.label ? { label: norm.label } : {}),
+    ...(utilization === undefined ? {} : { utilization }),
+    ...(resetsAt === undefined ? {} : { resetsAt }),
+    status,
+  };
+}
+
+/**
+ * Parse la réponse JSON de l'endpoint OpenCode Go (`/inference/go/v1/usage` ou `/zen/go/v1/usage`)
+ * en fenêtres `five_hour` (rolling 5 h), `seven_day` (weekly) et `monthly` (mensuel).
+ */
+export function parseOpencodeQuotaPayload(raw: unknown, now = Date.now()): UsageLimit[] {
+  if (!isObj(raw)) return [];
+  const root = isObj(raw['usage']) ? raw['usage'] : isObj(raw['limits']) ? raw['limits'] : raw;
+  const seen = new Map<string, RateLimitWindow & { label?: string }>();
+  for (const [k, v] of Object.entries(root)) {
+    const parsed = parseOpencodeBucket(k, v, now);
+    if (parsed && !seen.has(parsed.window)) seen.set(parsed.window, parsed);
+  }
+  return [...seen.values()].map((w) => ({
+    ...w,
+    provider: 'opencode',
+    updatedAt: now,
+    expired: w.resetsAt !== undefined && w.resetsAt <= now,
+    source: 'cli_probe',
+  }));
+}
+
+/**
+ * Interroge les quotas OpenCode Go (fenêtres 5 h, hebdomadaire et mensuelle) UNIQUEMENT sur demande
+ * explicite (onglet Quotas) et si une clé API OpenCode est configurée dans Lumio. Ne lève jamais.
+ */
+export async function probeOpencodeQuotas(
+  opts: { apiKey?: string; fetchFn?: QuotaFetch; timeoutMs?: number; now?: number } = {},
+): Promise<UsageLimit[]> {
+  const apiKey = opts.apiKey?.trim();
+  if (!apiKey) return [];
+  const fetchFn: QuotaFetch = opts.fetchFn ?? ((url, init) => fetch(url, init));
+  const timeoutMs = opts.timeoutMs ?? 8_000;
+  const now = opts.now ?? Date.now();
+
+  for (const url of OPENCODE_GO_USAGE_URLS) {
+    const abort = new AbortController();
+    const timer = setTimeout(() => abort.abort(), timeoutMs);
+    try {
+      const res = await fetchFn(url, {
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          Accept: 'application/json',
+        },
+        signal: abort.signal,
+      });
+      if (!res.ok) continue;
+      const body = await res.json();
+      const parsed = parseOpencodeQuotaPayload(body, now);
+      if (parsed.length > 0) return parsed;
+    } catch {
+      /* on essaie l'URL de repli si disponible */
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  return [];
+}

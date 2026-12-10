@@ -56,7 +56,7 @@ const MISSING_LIMIT_HINT: Record<Provider, string> = {
   codex: 'Lue depuis les sessions Codex locales (~/.codex/sessions).',
   agy: 'Clique sur « Vérifier les quotas » pour interroger agy (/usage).',
   ollama: 'Modèles locaux sans limite d’abonnement.',
-  opencode: 'Pas de quota d’abonnement suivi par Lumio.',
+  opencode: 'Ajoute ta clé OpenCode Go dans Réglages → Fournisseurs puis vérifie les quotas.',
   deepseek: 'Facturation au jeton chez DeepSeek, sans limite d’abonnement.',
 };
 
@@ -498,9 +498,14 @@ export function UsageView() {
   const hasOllama =
     availableProviders(providers).includes('ollama') ||
     (summary?.byProvider.some((r) => r.provider === 'ollama') ?? false);
-  const breakdownProviders: Provider[] = hasOllama
-    ? [...ALL_PROVIDERS, 'ollama']
-    : [...ALL_PROVIDERS];
+  const hasDeepseek =
+    providers.some((p) => p.provider === 'deepseek' && p.state === 'ok') ||
+    (summary?.byProvider.some((r) => r.provider === 'deepseek') ?? false);
+  const breakdownProviders: Provider[] = [
+    ...ALL_PROVIDERS,
+    ...(hasDeepseek ? (['deepseek'] as const) : []),
+    ...(hasOllama ? (['ollama'] as const) : []),
+  ];
   const rollingMap = new Map((summary?.rollingByProvider ?? []).map((r) => [r.provider, r]));
   const statusMap = new Map(providers.map((p) => [p.provider, p]));
   const cacheRate = t ? cacheHitRate(t) : null;
@@ -509,7 +514,7 @@ export function UsageView() {
   const gridCols =
     activeClis.length === 1
       ? 'grid-cols-1'
-      : activeClis.length === 2
+      : activeClis.length === 2 || activeClis.length === 4
         ? 'grid-cols-1 md:grid-cols-2'
         : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3';
 
@@ -592,7 +597,8 @@ export function UsageView() {
           {summary && summary.limits.length === 0 && (
             <p className="mt-2.5 text-xs text-fg-2" data-testid="usage-no-limits">
               Aucune limite officielle reçue pour l’instant : Claude les annonce pendant un tour,
-              Codex dans ses sessions locales, et Antigravity via « Vérifier les quotas ».
+              Codex dans ses sessions locales, Antigravity et OpenCode Go via « Vérifier les quotas
+              ».
             </p>
           )}
 

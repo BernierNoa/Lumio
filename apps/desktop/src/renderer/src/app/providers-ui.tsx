@@ -1,11 +1,15 @@
 import {
   DEFAULT_MODELS_BY_PROVIDER,
+  DEFAULT_SETTINGS,
   type AdapterCapabilities,
   type AppSettings,
+  type ModelTier,
+  type OpencodeModelFilter,
   type Provider,
   type ProviderModelInfo,
   type ProviderStatus,
 } from '@lumio/protocol';
+import type { SelectHintTone, SelectOption } from '@lumio/ui';
 import { activeMachine } from '../remote/machine';
 
 export const PROVIDERS: readonly Provider[] = [
@@ -70,7 +74,7 @@ export const PROVIDER_INFO: Record<
     dotClass: 'bg-accent',
     loginCommand: 'opencode auth login',
     limitNote:
-      'Agent de code open source : modèles gratuits sans compte, ou tes propres comptes (opencode auth login). Permissions statiques, liste de modèles dynamique.',
+      'Agent de code open source : abonnement OpenCode Go, modèles gratuits sans compte ou autres fournisseurs connectés. Catégories filtrables ci-dessous.',
   },
   deepseek: {
     name: 'DeepSeek',
@@ -181,12 +185,65 @@ export function availableProviders(providers?: readonly ProviderStatus[]): Provi
   return [...PROVIDERS];
 }
 
+export function opencodeModelTier(model: Pick<ProviderModelInfo, 'id' | 'tier'>): ModelTier {
+  if (model.tier) return model.tier;
+  if (model.id.startsWith('opencode-go/')) return 'go';
+  if (model.id.startsWith('opencode/')) {
+    const slug = model.id.slice('opencode/'.length);
+    return /-free$/i.test(slug) || slug === 'big-pickle' ? 'free' : 'api';
+  }
+  return 'other';
+}
+
+export function filterOpencodeModels(
+  models: readonly ProviderModelInfo[],
+  filter: OpencodeModelFilter = DEFAULT_SETTINGS.opencodeModels,
+): ProviderModelInfo[] {
+  return models.filter((m) => filter[opencodeModelTier(m)]);
+}
+
+export function countOpencodeTiers(
+  models: readonly ProviderModelInfo[],
+): Record<ModelTier, number> {
+  const counts: Record<ModelTier, number> = { go: 0, free: 0, api: 0, other: 0 };
+  for (const m of models) counts[opencodeModelTier(m)] += 1;
+  return counts;
+}
+
+function tierHintTone(tier: ModelTier | undefined): SelectHintTone {
+  if (tier === 'go') return 'accent';
+  if (tier === 'free') return 'ok';
+  if (tier === 'api') return 'warn';
+  return 'default';
+}
+
+/** Convertit une liste de modèles (ou choix regroupés) en options stylées pour `<Select>`. */
+export function modelSelectOptions(
+  items: ReadonlyArray<Pick<ProviderModelInfo, 'id' | 'label' | 'group' | 'badge' | 'tier'>>,
+): SelectOption[] {
+  return items.map((m) => ({
+    value: m.id,
+    label: m.label,
+    ...(m.group ? { group: m.group } : {}),
+    ...(m.badge ? { hint: m.badge, hintTone: tierHintTone(m.tier) } : {}),
+  }));
+}
+
 export function modelsForProvider(
   provider: Provider,
   providers: readonly ProviderStatus[],
   settings: AppSettings,
 ): ProviderModelInfo[] {
   const status = providers.find((p) => p.provider === provider);
+  if (provider === 'opencode') {
+    const filter = settings.opencodeModels ?? DEFAULT_SETTINGS.opencodeModels;
+    const raw =
+      status && status.models.length > 0 ? status.models : [...DEFAULT_MODELS_BY_PROVIDER.opencode];
+    const filtered = filterOpencodeModels(raw, filter);
+    if (filtered.length > 0) return filtered;
+    const freeFallback = raw.filter((m) => opencodeModelTier(m) === 'free');
+    return freeFallback.length > 0 ? freeFallback : [...DEFAULT_MODELS_BY_PROVIDER.opencode];
+  }
   if (status && status.capabilities.dynamicModels && status.models.length > 0) {
     return status.models;
   }

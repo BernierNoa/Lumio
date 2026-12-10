@@ -5,7 +5,12 @@ export { Kbd } from './components/Kbd';
 export { Logo, LogoMark } from './components/Logo';
 export { SidebarItem, type SidebarItemProps } from './components/SidebarItem';
 export { EffortBar, type EffortBarProps, type EffortStop } from './components/EffortBar';
-export { Select, type SelectOption, type SelectProps } from './components/Select';
+export {
+  Select,
+  type SelectHintTone,
+  type SelectOption,
+  type SelectProps,
+} from './components/Select';
 export { Tabs, type TabItem, type TabsProps } from './components/Tabs';
 export { Tooltip, type TooltipProps } from './components/Tooltip';
 export { cn } from './cn';

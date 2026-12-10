@@ -16,6 +16,7 @@ import type { SecretStore } from './secrets';
 /** Version d'OpenCode testée avec Lumio (format `run --format json`) ; épinglée comme le SDK Claude. */
 export const OPENCODE_VERSION = '1.19.6';
 export const DEEPSEEK_SECRET_KEY = 'provider:deepseek:apiKey';
+export const OPENCODE_SECRET_KEY = 'provider:opencode:apiKey';
 const REGISTRY = 'https://registry.npmjs.org';
 
 export type SetupFetch = (url: string, init?: { signal?: AbortSignal }) => Promise<Response>;
@@ -98,6 +99,7 @@ export interface ProviderSetupOptions {
 /** Installation des fournisseurs (OpenCode, DeepSeek) et clés API, sur la machine qui exécute le cœur. */
 export class ProviderSetup {
   private deepseekKey: string | undefined;
+  private opencodeKey: string | undefined;
   private installing: Promise<{ version: string; binary: string }> | null = null;
   private readonly fetchFn: SetupFetch;
 
@@ -112,10 +114,13 @@ export class ProviderSetup {
    * le processus principal, qui n'est pas forcément prêt. Idempotent ; un échec est réessayé au prochain appel.
    */
   ready(): Promise<void> {
-    this.loading ??= this.o.secrets
-      .get(DEEPSEEK_SECRET_KEY)
-      .then((v) => {
-        this.deepseekKey = v || undefined;
+    this.loading ??= Promise.all([
+      this.o.secrets.get(DEEPSEEK_SECRET_KEY),
+      this.o.secrets.get(OPENCODE_SECRET_KEY),
+    ])
+      .then(([deepseek, opencode]) => {
+        this.deepseekKey = deepseek || undefined;
+        this.opencodeKey = opencode || undefined;
       })
       .catch(() => {
         this.loading = null;
@@ -151,22 +156,30 @@ export class ProviderSetup {
   }
 
   hasKey(provider: Provider): boolean {
-    return provider === 'deepseek' && Boolean(this.deepseekKey);
+    if (provider === 'deepseek') return Boolean(this.deepseekKey);
+    if (provider === 'opencode') return Boolean(this.opencodeKey);
+    return false;
   }
 
-  /** Variables d'environnement propres à un moteur (clé DeepSeek) : jamais dans argv ni dans les journaux. */
+  /** Variables d'environnement propres à un moteur (clé DeepSeek / OpenCode) : jamais dans argv ni dans les journaux. */
   envFor(provider: 'opencode' | 'deepseek'): Record<string, string> {
-    return provider === 'deepseek' && this.deepseekKey
-      ? { DEEPSEEK_API_KEY: this.deepseekKey }
-      : {};
+    if (provider === 'deepseek' && this.deepseekKey) return { DEEPSEEK_API_KEY: this.deepseekKey };
+    if (provider === 'opencode' && this.opencodeKey) return { OPENCODE_API_KEY: this.opencodeKey };
+    return {};
+  }
+
+  /** Clé API OpenCode / OpenCode Go enregistrée (ou variable d'environnement), réservée au cœur pour sonder les quotas Go. */
+  opencodeApiKey(): string | undefined {
+    const env = process.env['OPENCODE_API_KEY']?.trim();
+    return this.opencodeKey || env || undefined;
   }
 
   secretValues(): string[] {
-    return this.deepseekKey ? [this.deepseekKey] : [];
+    return [this.deepseekKey, this.opencodeKey].filter((v): v is string => Boolean(v));
   }
 
   async setKey(provider: Provider, key: string): Promise<boolean> {
-    if (provider !== 'deepseek')
+    if (provider !== 'deepseek' && provider !== 'opencode')
       throw new ProtocolError(
         'invalid_message',
         'Ce fournisseur ne se connecte pas avec une clé API',
@@ -174,13 +187,16 @@ export class ProviderSetup {
     const clean = key.trim();
     if (clean && /[\s\0]/.test(clean))
       throw new ProtocolError('invalid_message', 'Clé API invalide');
+    const secretKey = provider === 'deepseek' ? DEEPSEEK_SECRET_KEY : OPENCODE_SECRET_KEY;
     if (!clean) {
-      await this.o.secrets.delete(DEEPSEEK_SECRET_KEY);
-      this.deepseekKey = undefined;
+      await this.o.secrets.delete(secretKey);
+      if (provider === 'deepseek') this.deepseekKey = undefined;
+      else this.opencodeKey = undefined;
       return false;
     }
-    await this.o.secrets.set(DEEPSEEK_SECRET_KEY, clean);
-    this.deepseekKey = clean;
+    await this.o.secrets.set(secretKey, clean);
+    if (provider === 'deepseek') this.deepseekKey = clean;
+    else this.opencodeKey = clean;
     return true;
   }
 

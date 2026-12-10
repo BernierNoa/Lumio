@@ -47,8 +47,11 @@ commandes `providers.install` et `providers.setKey` s'exécutent donc là-bas).
   `1.19.6`) directement depuis le registre, **vérifie l'empreinte SHA-512**, extrait le binaire dans
   `<données>/providers/opencode/<version>/` (aucun droit administrateur, ni npm ni Node requis). Sur un serveur,
   c'est `~/.lumio-server/data/providers/`. Linux/macOS/Windows, x64 et arm64.
-- **OpenCode** : modèles gratuits utilisables sans compte. « Connecter un compte… » ouvre le terminal de la
-  machine affichée où lancer `opencode auth login` (les comptes restent gérés par OpenCode, Lumio ne lit rien).
+- **OpenCode** : modèles gratuits utilisables sans compte, et filtrage par catégorie dans Réglages → Fournisseurs
+  (**OpenCode Go** et **Modèles gratuits** activés par défaut ; **API OpenCode** payante à l'usage et **Autres comptes**
+  masqués par défaut). Tu peux renseigner ta clé API OpenCode / OpenCode Go dans Lumio (stockée dans le trousseau local,
+  jamais renvoyée à l'interface) pour débloquer les modèles Go et le suivi en direct des quotas OpenCode Go (5 h,
+  semaine, mois) dans l'onglet Quotas, ou utiliser « Connecter un compte… » (`opencode auth login`) dans le terminal.
 - **DeepSeek** : colle ta clé API ; elle est rangée dans le SecretStore du cœur (safeStorage sur ce PC, fichier
   0600 sur un serveur), transmise au processus uniquement par la variable d'environnement `DEEPSEEK_API_KEY`, et
   n'est jamais renvoyée à l'interface ni écrite dans les journaux. Les modèles `deepseek/*` sont listés par

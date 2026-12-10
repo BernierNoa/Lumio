@@ -110,6 +110,23 @@ describe('réglages globaux et surcharges par projet', () => {
     });
     repo.setSetting('customModels', { claude: ['claude-sonnet-5-5'], codex: ['gpt-5.4'], agy: [] });
     expect(settings.get().customModels.ollama).toEqual([]);
+    // Filtres OpenCode : Go et gratuits par défaut, API masquée, persistance vérifiée
+    expect(settings.get().opencodeModels).toEqual({
+      go: true,
+      free: true,
+      api: false,
+      other: false,
+    });
+    expect(
+      settings.update({ opencodeModels: { go: true, free: false, api: true, other: false } })
+        .opencodeModels,
+    ).toEqual({ go: true, free: false, api: true, other: false });
+    expect(new SettingsService(repo).get().opencodeModels).toEqual({
+      go: true,
+      free: false,
+      api: true,
+      other: false,
+    });
   });
 
   it('effectif = surcharge du projet, sinon global (dans les deux sens)', () => {

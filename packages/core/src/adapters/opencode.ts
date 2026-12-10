@@ -113,8 +113,9 @@ class OpenCodeSession implements AdapterSession {
       ...(this.opts.env ?? process.env),
       ...(this.opts.extraEnv?.() ?? {}),
     };
-    // Clés d'autres fournisseurs : jamais transmises par hasard ; DeepSeek n'arrive que via `extraEnv`.
+    // Clés d'autres fournisseurs : jamais transmises par hasard ; DeepSeek et OpenCode n'arrivent que via `extraEnv`.
     if (this.engine === 'opencode') delete env['DEEPSEEK_API_KEY'];
+    if (this.engine === 'deepseek') delete env['OPENCODE_API_KEY'];
     const servers = this.start.mcpServers ?? {};
     if (Object.keys(servers).length) env['OPENCODE_CONFIG_CONTENT'] = openCodeMcpConfig(servers);
     return env;
@@ -123,7 +124,7 @@ class OpenCodeSession implements AdapterSession {
   private buildArgs(prompt: string, files: readonly string[]): string[] {
     const args = ['run', '--format', 'json'];
     if (this.model) args.push('-m', this.model);
-    if (this.effort) args.push('--variant', this.effort === 'xhigh' ? 'max' : this.effort);
+    if (this.effort) args.push('--variant', this.effort);
     if (this.start.restrictTools || this.mode === 'plan') args.push('--agent', 'plan');
     else if (this.mode === 'auto') args.push('--auto');
     if (this.sessionId) args.push('--session', this.sessionId);

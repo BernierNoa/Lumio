@@ -6,7 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import {
   parseAgyQuotaOutput,
   parseCodexRateLimits,
+  parseOpencodeQuotaPayload,
   probeAgyQuotas,
+  probeOpencodeQuotas,
   readCodexRolloutLimits,
 } from '../src/quotas';
 import { searchTerms } from '../src/search';
@@ -189,7 +191,13 @@ describe('UsageService', () => {
     expect(onlyCodex.totals).toMatchObject({ turns: 2, inputTokens: 1200, outputTokens: 130 });
     expect(onlyCodex.byModel.map((m) => m.provider)).toEqual(['codex', 'codex']);
     expect(onlyCodex.byProvider.map((p) => p.provider).sort()).toEqual(['agy', 'claude', 'codex']);
-    expect(onlyCodex.rollingByProvider).toHaveLength(3);
+    expect(onlyCodex.rollingByProvider).toHaveLength(4);
+    expect(onlyCodex.rollingByProvider.map((r) => r.provider)).toEqual([
+      'claude',
+      'codex',
+      'agy',
+      'opencode',
+    ]);
   });
 
   it('fusionne les limites SQLite (Claude), rollouts locaux (Codex) et sonde manuelle (Antigravity)', async () => {
@@ -249,6 +257,39 @@ describe('UsageService', () => {
           source: 'cli_probe',
         },
       ],
+      probeOpencode: async () => [
+        {
+          provider: 'opencode',
+          window: 'five_hour',
+          utilization: 0.32,
+          resetsAt: NOW + 3 * HOUR,
+          status: 'allowed',
+          updatedAt: NOW,
+          expired: false,
+          source: 'cli_probe',
+        },
+        {
+          provider: 'opencode',
+          window: 'seven_day',
+          utilization: 0.48,
+          resetsAt: NOW + 4 * DAY,
+          status: 'allowed',
+          updatedAt: NOW,
+          expired: false,
+          source: 'cli_probe',
+        },
+        {
+          provider: 'opencode',
+          window: 'monthly',
+          label: 'Mensuel (30 j)',
+          utilization: 0.21,
+          resetsAt: NOW + 20 * DAY,
+          status: 'allowed',
+          updatedAt: NOW,
+          expired: false,
+          source: 'cli_probe',
+        },
+      ],
     });
 
     repo.insertSession(session('s-c', { provider: 'claude' }));
@@ -270,7 +311,7 @@ describe('UsageService', () => {
       'codex:seven_day',
     ]);
 
-    // Après sonde manuelle : les 3 CLI apparaissent avec leurs fenêtres 5 h / 7 j.
+    // Après sonde manuelle : les 4 CLI apparaissent avec leurs fenêtres 5 h / 7 j (+ mensuel OpenCode).
     const after = await usage.probeLimits(NOW);
     expect(after.map((l) => `${l.provider}:${l.window}`).sort()).toEqual([
       'agy:five_hour',
@@ -278,6 +319,9 @@ describe('UsageService', () => {
       'claude:five_hour',
       'codex:five_hour',
       'codex:seven_day',
+      'opencode:five_hour',
+      'opencode:monthly',
+      'opencode:seven_day',
     ]);
     expect(after.find((l) => l.provider === 'codex' && l.window === 'five_hour')).toMatchObject({
       utilization: 0.25,
@@ -413,6 +457,107 @@ describe('parseurs de quotas Codex & Antigravity (quotas.ts)', () => {
       runner: async () => ({ code: null, stdout: '', error: 'ENOENT' }),
     });
     expect(failed).toEqual([]);
+  });
+
+  it('parseOpencodeQuotaPayload et probeOpencodeQuotas gèrent les quotas OpenCode Go', async () => {
+    const nested = parseOpencodeQuotaPayload(
+      {
+        usage: {
+          rolling: { status: 'ok', percent: 24, resetsAt: new Date(NOW + 2 * HOUR).toISOString() },
+          weekly: { status: 'warning', percent: 84, resetsAt: new Date(NOW + 3 * DAY).toISOString() },
+          monthly: { status: 'ok', percent: 41, resetsAt: new Date(NOW + 18 * DAY).toISOString() },
+        },
+      },
+      NOW,
+    );
+    expect(nested).toEqual([
+      {
+        provider: 'opencode',
+        window: 'five_hour',
+        utilization: 0.24,
+        resetsAt: NOW + 2 * HOUR,
+        status: 'allowed',
+        updatedAt: NOW,
+        expired: false,
+        source: 'cli_probe',
+      },
+      {
+        provider: 'opencode',
+        window: 'seven_day',
+        utilization: 0.84,
+        resetsAt: NOW + 3 * DAY,
+        status: 'allowed_warning',
+        updatedAt: NOW,
+        expired: false,
+        source: 'cli_probe',
+      },
+      {
+        provider: 'opencode',
+        window: 'monthly',
+        label: 'Mensuel (30 j)',
+        utilization: 0.41,
+        resetsAt: NOW + 18 * DAY,
+        status: 'allowed',
+        updatedAt: NOW,
+        expired: false,
+        source: 'cli_probe',
+      },
+    ]);
+
+    const flat = parseOpencodeQuotaPayload(
+      {
+        rolling5h: { usageDollars: 6, limitDollars: 12, resetInSec: 3600 },
+        weekly: { usagePercent: 100, status: 'exceeded', resetInSec: 86400 },
+      },
+      NOW,
+    );
+    expect(flat[0]).toMatchObject({
+      window: 'five_hour',
+      utilization: 0.5,
+      resetsAt: NOW + HOUR,
+      status: 'allowed',
+    });
+    expect(flat[1]).toMatchObject({
+      window: 'seven_day',
+      utilization: 1,
+      resetsAt: NOW + DAY,
+      status: 'rejected',
+    });
+
+    // Sans clé API : aucune requête réseau n'est émise.
+    let calls = 0;
+    expect(
+      await probeOpencodeQuotas({
+        now: NOW,
+        fetchFn: async () => {
+          calls++;
+          return { ok: true, json: async () => ({}) };
+        },
+      }),
+    ).toEqual([]);
+    expect(calls).toBe(0);
+
+    // Repli automatique sur /zen/go/v1/usage si /inference/go/v1/usage répond 404.
+    const urls: string[] = [];
+    const probed = await probeOpencodeQuotas({
+      apiKey: 'sk-go-test',
+      now: NOW,
+      fetchFn: async (url, init) => {
+        urls.push(url);
+        expect(init?.headers?.['Authorization']).toBe('Bearer sk-go-test');
+        if (url.includes('/inference/')) return { ok: false, json: async () => ({}) };
+        return {
+          ok: true,
+          json: async () => ({ usage: { rolling: { percent: 15 }, weekly: { percent: 40 } } }),
+        };
+      },
+    });
+    expect(urls).toEqual([
+      'https://opencode.ai/inference/go/v1/usage',
+      'https://opencode.ai/zen/go/v1/usage',
+    ]);
+    expect(probed).toHaveLength(2);
+    expect(probed[0]).toMatchObject({ provider: 'opencode', window: 'five_hour', utilization: 0.15 });
   });
 });
 

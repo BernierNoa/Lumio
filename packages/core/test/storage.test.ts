@@ -51,7 +51,9 @@ describe('SQLite + migrations', () => {
       'memory_fts_data',
       'memory_fts_docsize',
       'memory_fts_idx',
+      'notifications',
       'projects',
+      'push_subscriptions',
       'search_fts',
       'search_fts_config',
       'search_fts_content',
@@ -73,7 +75,7 @@ describe('SQLite + migrations', () => {
       const n = again.raw.prepare('select count(*) c from __drizzle_migrations').get() as {
         c: number;
       };
-      expect(n.c).toBe(15);
+      expect(n.c).toBe(16);
       again.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

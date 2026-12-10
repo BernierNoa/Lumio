@@ -88,6 +88,8 @@ export interface ProviderSetupOptions {
   fetchFn?: SetupFetch;
   platform?: NodeJS.Platform;
   arch?: string;
+  /** Linux musl (Alpine) : détecté par défaut ; forçable pour les tests. */
+  musl?: boolean;
   onProgress?: (p: ProviderSetupProgress) => void;
   /** Contrôle exécuté après l'installation (défaut : aucun) : `binary --version` doit répondre. */
   smokeTest?: (binary: string) => Promise<boolean>;
@@ -192,7 +194,7 @@ export class ProviderSetup {
       throw new ProtocolError('adapter_error', message);
     };
     try {
-      const pkg = opencodePlatformPackage(this.o.platform, this.o.arch);
+      const pkg = opencodePlatformPackage(this.o.platform, this.o.arch, this.o.musl);
       this.progress(provider, {
         phase: 'start',
         message: `Recherche de ${pkg}@${OPENCODE_VERSION}…`,

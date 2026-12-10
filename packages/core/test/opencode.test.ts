@@ -172,6 +172,7 @@ describe('installation (ProviderSetup)', () => {
       secrets: new MemorySecretStore(),
       platform: 'linux',
       arch: 'x64',
+      musl: false,
       onProgress: (p) => progress.push(p.phase),
       fetchFn: (url) => {
         if (url === `${base}/${pkg}/${OPENCODE_VERSION}`)
@@ -233,64 +234,68 @@ describe('OpenCodeAdapter (processus simulé)', () => {
   });
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-  it('lance `run --format json`, passe la clé DeepSeek par l’environnement et reprend la session', async () => {
-    const out = join(dir, 'out.json');
-    const script = join(dir, 'fake-opencode');
-    const stream = readFileSync(fixture('opencode-stream.jsonl'), 'utf8');
-    writeFileSync(
-      script,
-      `#!/usr/bin/env node\nconst fs=require('fs');\nfs.writeFileSync(${JSON.stringify(out)}, JSON.stringify({argv:process.argv.slice(2),key:process.env.DEEPSEEK_API_KEY,cfg:process.env.OPENCODE_CONFIG_CONTENT}));\nprocess.stdout.write(${JSON.stringify(stream)});\n`,
-    );
-    chmodSync(script, 0o755);
-    const events: AgentEventDraft[] = [];
-    let engineSession: string | null = null;
-    const adapter = new OpenCodeAdapter({
-      engine: 'deepseek',
-      binary: () => script,
-      extraEnv: () => ({ DEEPSEEK_API_KEY: 'sk-test' }),
-    });
-    const session = adapter.start(
-      {
-        cwd: dir,
-        model: 'deepseek-flash',
-        permissionMode: 'auto',
-        systemPromptAppend: 'Tu es un agent.',
-        mcpServers: { m: { type: 'http', url: 'http://127.0.0.1:2/mcp', headers: {} } },
-      },
-      {
-        emit: (d) => events.push(d),
-        setEngineSessionId: (id) => (engineSession = id),
-        crash: (e) => {
-          throw e;
+  // Le faux binaire est un script `#!` : non exécutable sous Windows (le vrai flux est couvert par les fixtures).
+  it.skipIf(process.platform === 'win32')(
+    'lance `run --format json`, passe la clé DeepSeek par l’environnement et reprend la session',
+    async () => {
+      const out = join(dir, 'out.json');
+      const script = join(dir, 'fake-opencode');
+      const stream = readFileSync(fixture('opencode-stream.jsonl'), 'utf8');
+      writeFileSync(
+        script,
+        `#!/usr/bin/env node\nconst fs=require('fs');\nfs.writeFileSync(${JSON.stringify(out)}, JSON.stringify({argv:process.argv.slice(2),key:process.env.DEEPSEEK_API_KEY,cfg:process.env.OPENCODE_CONFIG_CONTENT}));\nprocess.stdout.write(${JSON.stringify(stream)});\n`,
+      );
+      chmodSync(script, 0o755);
+      const events: AgentEventDraft[] = [];
+      let engineSession: string | null = null;
+      const adapter = new OpenCodeAdapter({
+        engine: 'deepseek',
+        binary: () => script,
+        extraEnv: () => ({ DEEPSEEK_API_KEY: 'sk-test' }),
+      });
+      const session = adapter.start(
+        {
+          cwd: dir,
+          model: 'deepseek-flash',
+          permissionMode: 'auto',
+          systemPromptAppend: 'Tu es un agent.',
+          mcpServers: { m: { type: 'http', url: 'http://127.0.0.1:2/mcp', headers: {} } },
         },
-      },
-    );
-    session.send('Bonjour');
-    await waitFor(() => events.some((e) => e.type === 'turn.completed'));
-    const seen = JSON.parse(readFileSync(out, 'utf8')) as {
-      argv: string[];
-      key: string;
-      cfg: string;
-    };
-    expect(seen.key).toBe('sk-test');
-    expect(seen.argv).toEqual(
-      expect.arrayContaining([
-        'run',
-        '--format',
-        'json',
-        '-m',
-        'deepseek/deepseek-flash',
-        '--auto',
-      ]),
-    );
-    expect(seen.argv.at(-1)).toContain('Tu es un agent.');
-    expect(seen.argv.at(-1)).toContain('Bonjour');
-    expect(seen.argv.at(-2)).toBe('--');
-    expect(JSON.parse(seen.cfg)).toHaveProperty('mcp.m');
-    expect(engineSession).toMatch(/^ses_/);
-    expect(events.filter((e) => e.type === 'turn.completed')).toHaveLength(1);
-    await session.close();
-  });
+        {
+          emit: (d) => events.push(d),
+          setEngineSessionId: (id) => (engineSession = id),
+          crash: (e) => {
+            throw e;
+          },
+        },
+      );
+      session.send('Bonjour');
+      await waitFor(() => events.some((e) => e.type === 'turn.completed'));
+      const seen = JSON.parse(readFileSync(out, 'utf8')) as {
+        argv: string[];
+        key: string;
+        cfg: string;
+      };
+      expect(seen.key).toBe('sk-test');
+      expect(seen.argv).toEqual(
+        expect.arrayContaining([
+          'run',
+          '--format',
+          'json',
+          '-m',
+          'deepseek/deepseek-flash',
+          '--auto',
+        ]),
+      );
+      expect(seen.argv.at(-1)).toContain('Tu es un agent.');
+      expect(seen.argv.at(-1)).toContain('Bonjour');
+      expect(seen.argv.at(-2)).toBe('--');
+      expect(JSON.parse(seen.cfg)).toHaveProperty('mcp.m');
+      expect(engineSession).toMatch(/^ses_/);
+      expect(events.filter((e) => e.type === 'turn.completed')).toHaveLength(1);
+      await session.close();
+    },
+  );
 });
 
 describe('startCore — installation et clé API depuis l’interface (local et --server)', () => {
@@ -305,7 +310,8 @@ describe('startCore — installation et clé API depuis l’interface (local et 
 
   for (const serverMode of [false, true]) {
     it(`providers.install / providers.setKey (${serverMode ? 'serveur distant' : 'local'})`, async () => {
-      const tgz = gzipSync(tarOf('package/bin/opencode', Buffer.from('#!/bin/sh\n')));
+      const exe = process.platform === 'win32' ? 'opencode.exe' : 'opencode';
+      const tgz = gzipSync(tarOf(`package/bin/${exe}`, Buffer.from('#!/bin/sh\n')));
       const sri = `sha512-${createHash('sha512').update(tgz).digest('base64')}`;
       const pkg = opencodePlatformPackage();
       const data = mkdtempSync(join(tmpdir(), 'lumio-core-setup-'));
@@ -365,7 +371,11 @@ describe('startCore — installation et clé API depuis l’interface (local et 
         // La valeur de la clé ne transite jamais vers l'interface.
         expect(JSON.stringify(messages)).not.toContain('sk-xyz');
       } finally {
-        rmSync(data, { recursive: true, force: true });
+        // Windows : la base SQLite doit être fermée avant de supprimer son dossier.
+        ws?.terminate();
+        await core?.close();
+        core = undefined;
+        rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       }
     });
   }

@@ -7,11 +7,12 @@ import { z } from 'zod';
 export const SECRET_REQUEST = 'lumio:secret';
 export const SECRET_REPLY = 'lumio:secret-reply';
 
-/** Seules les clés du registre MCP sont acceptées (`mcp:<id>:env|header:<nom>`). */
-/** Clés admises : secrets MCP (`mcp:<id>:env|header:<nom>`) et serveurs distants (`remote:<id>`). */
+/** Clés admises : secrets MCP (`mcp:<id>:env|header:<nom>`), serveurs distants (`remote:<id>`) et clés API de fournisseurs (`provider:<id>:apiKey`). */
 export const SecretKey = z
   .string()
-  .regex(/^(mcp:[A-Za-z0-9-]{1,64}:(env|header):[^\s:]{1,200}|remote:[A-Za-z0-9-]{1,64})$/);
+  .regex(
+    /^(mcp:[A-Za-z0-9-]{1,64}:(env|header):[^\s:]{1,200}|remote:[A-Za-z0-9-]{1,64}|provider:[a-z0-9-]{1,32}:apiKey)$/,
+  );
 
 export const SecretRequestSchema = z.discriminatedUnion('op', [
   z.object({

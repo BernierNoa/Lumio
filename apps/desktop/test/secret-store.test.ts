@@ -113,6 +113,36 @@ describe('pont de secrets (processus principal ↔ core)', () => {
     ]);
   });
 
+  it('accepte les clés API de fournisseurs (provider:opencode:apiKey, provider:deepseek:apiKey)', async () => {
+    const store = new MemorySecretStoreLike();
+    const { c, replies, send } = child();
+    attachSecretBridge(c, store);
+    send({
+      type: SECRET_REQUEST,
+      id: 1,
+      op: 'set',
+      key: 'provider:opencode:apiKey',
+      value: 'sk-oc-local',
+    });
+    send({ type: SECRET_REQUEST, id: 2, op: 'get', key: 'provider:opencode:apiKey' });
+    send({
+      type: SECRET_REQUEST,
+      id: 3,
+      op: 'set',
+      key: 'provider:deepseek:apiKey',
+      value: 'sk-ds-local',
+    });
+    send({ type: SECRET_REQUEST, id: 4, op: 'delete', key: 'provider:opencode:apiKey' });
+    send({ type: SECRET_REQUEST, id: 5, op: 'set', key: 'provider:../bad:apiKey', value: 'x' });
+    await flush();
+    expect(replies).toEqual([
+      { type: SECRET_REPLY, id: 1, ok: true },
+      { type: SECRET_REPLY, id: 2, ok: true, value: 'sk-oc-local' },
+      { type: SECRET_REPLY, id: 3, ok: true },
+      { type: SECRET_REPLY, id: 4, ok: true },
+    ]);
+  });
+
   it('erreur du stockage : réponse ok:false avec un message, sans la valeur', async () => {
     const { c, replies, send } = child();
     const failing = new SafeStorageSecretStore(

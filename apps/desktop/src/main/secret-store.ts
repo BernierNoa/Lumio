@@ -142,7 +142,8 @@ export interface BridgeChild {
 
 /**
  * Répond aux demandes de secrets du core par le canal privé du processus enfant. Chaque demande est validée
- * (zod) : seules les clés `mcp:*` bien formées passent. Les valeurs ne sont jamais journalisées.
+ * (zod) : seules les clés `mcp:*`, `remote:*` et `provider:*:apiKey` bien formées passent. Les valeurs ne
+ * sont jamais journalisées.
  */
 export function attachSecretBridge(child: BridgeChild, store: SecretStoreLike): void {
   child.on('message', (message) => {

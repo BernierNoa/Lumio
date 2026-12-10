@@ -191,10 +191,18 @@ export const workflows = sqliteTable(
       .default('user'),
     lastRunAt: integer('last_run_at'),
     lastStatus: text('last_status', {
-      enum: ['running', 'success', 'error', 'stopped', 'waiting_approval', 'cancelled', 'timed_out'],
+      enum: [
+        'running',
+        'success',
+        'error',
+        'stopped',
+        'waiting_approval',
+        'cancelled',
+        'timed_out',
+      ],
     }),
     /** Webhook : empreinte SHA-256 (hex) du secret ; le secret en clair n'est jamais stocké. */
-    webhookSecretHash: text('webhook_secret_hash'),
+    webhookDigest: text('webhook_digest'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },
@@ -211,7 +219,15 @@ export const workflowRuns = sqliteTable(
       .references(() => workflows.id, { onDelete: 'cascade' }),
     trigger: text('trigger', { enum: ['manual', 'schedule', 'ai', 'webhook'] }).notNull(),
     status: text('status', {
-      enum: ['running', 'success', 'error', 'stopped', 'waiting_approval', 'cancelled', 'timed_out'],
+      enum: [
+        'running',
+        'success',
+        'error',
+        'stopped',
+        'waiting_approval',
+        'cancelled',
+        'timed_out',
+      ],
     }).notNull(),
     startedAt: integer('started_at').notNull(),
     endedAt: integer('ended_at'),

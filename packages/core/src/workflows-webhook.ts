@@ -46,9 +46,18 @@ class Limiter {
   }
 }
 
-const json = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
+const json = (
+  res: ServerResponse,
+  status: number,
+  body: unknown,
+  headers: Record<string, string> = {},
+) => {
   res
-    .writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers })
+    .writeHead(status, {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      ...headers,
+    })
     .end(JSON.stringify(body));
 };
 
@@ -75,7 +84,8 @@ function presentedSecret(req: IncomingMessage): string {
 function readBody(req: IncomingMessage, max: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const declared = Number(req.headers['content-length'] ?? 0);
-    if (declared > max) return reject(new ProtocolError('invalid_message', 'Corps trop volumineux'));
+    if (declared > max)
+      return reject(new ProtocolError('invalid_message', 'Corps trop volumineux'));
     const chunks: Buffer[] = [];
     let size = 0;
     req.on('data', (c: Buffer) => {
@@ -150,7 +160,12 @@ export function createWorkflowWebhookHandler(
       try {
         body = await readBody(req, WEBHOOK_MAX_BODY);
       } catch {
-        json(res, 413, { error: `Corps limité à ${WEBHOOK_MAX_BODY / 1024} Ko` }, { connection: 'close' });
+        json(
+          res,
+          413,
+          { error: `Corps limité à ${WEBHOOK_MAX_BODY / 1024} Ko` },
+          { connection: 'close' },
+        );
         return;
       }
       calls.add(id);

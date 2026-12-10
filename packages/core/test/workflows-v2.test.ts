@@ -1,8 +1,8 @@
 import {
   WorkflowDraft,
-  WorkflowStepInput,
   type WorkflowDraftInput,
   type WorkflowRun,
+  type WorkflowStepInput,
 } from '@lumio/protocol';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
@@ -31,7 +31,11 @@ const replyLines = (text: string) => [
   { type: 'system', subtype: 'init', session_id: 'fake-wf' },
   {
     type: 'assistant',
-    message: { id: 'm', content: [{ type: 'text', text }], usage: { input_tokens: 1, output_tokens: 1 } },
+    message: {
+      id: 'm',
+      content: [{ type: 'text', text }],
+      usage: { input_tokens: 1, output_tokens: 1 },
+    },
   },
   {
     type: 'result',
@@ -120,10 +124,24 @@ describe('rétrocompatibilité v1', () => {
         enabled: true,
         triggerJson: JSON.stringify({ type: 'schedule', cron: '0 8 * * *' }),
         stepsJson: JSON.stringify([
-          { type: 'http', id: 'api', method: 'GET', url: 'http://x/{{trigger.text}}', headers: {}, body: '' },
+          {
+            type: 'http',
+            id: 'api',
+            method: 'GET',
+            url: 'http://x/{{trigger.text}}',
+            headers: {},
+            body: '',
+          },
           { type: 'transform', id: 'fmt', template: 'Reçu {{steps.api.output}}' },
           { type: 'condition', id: 'gate', value: '{{last}}', operator: 'contains', operand: 'ok' },
-          { type: 'ai', id: 'ia', prompt: 'Résume : {{last}}', provider: 'claude', model: null, effort: null },
+          {
+            type: 'ai',
+            id: 'ia',
+            prompt: 'Résume : {{last}}',
+            provider: 'claude',
+            model: null,
+            effort: null,
+          },
           { type: 'agent', id: 'ag', agent: 'Inconnu', message: 'x' },
         ]),
         origin: 'user',
@@ -149,7 +167,10 @@ describe('rétrocompatibilité v1', () => {
       })
       .run();
     const reopened = makeService();
-    expect(reopened.get('wf-v1')).toMatchObject({ trigger: { type: 'schedule' }, pendingApprovals: 0 });
+    expect(reopened.get('wf-v1')).toMatchObject({
+      trigger: { type: 'schedule' },
+      pendingApprovals: 0,
+    });
     expect(reopened.runs('wf-v1')[0]).toMatchObject({ id: 'run-old', status: 'success' });
     const run = await reopened.start('wf-v1', 'manual', 'abc').done;
     // L'agent « Inconnu » n'existe pas : l'erreur arrête le run exactement comme en v1.
@@ -202,7 +223,9 @@ describe('modèles : chemins et sorties JSON', () => {
       lastJson: { urgent: true },
       workflowName: 'W',
       outputs: new Map([['s', 'texte']]),
-      jsons: new Map<string, unknown>([['s', { summary: 'ok', items: [{ title: 'X' }, { title: 'Y' }] }]]),
+      jsons: new Map<string, unknown>([
+        ['s', { summary: 'ok', items: [{ title: 'X' }, { title: 'Y' }] }],
+      ]),
       now: 0,
     };
     const r = (t: string) => renderTemplate(t, ctx);
@@ -214,7 +237,11 @@ describe('modèles : chemins et sorties JSON', () => {
     expect(r('{{steps.s.json.summary}}')).toBe('ok');
     expect(r('{{steps.s.json.items.1.title}}')).toBe('Y');
     expect(r('{{steps.s.json.items}}')).toBe('[{"title":"X"},{"title":"Y"}]');
-    expect(r('[{{steps.s.json.items.9.title}}][{{steps.s.json.a.b.c}}][{{steps.zz.json.a}}][{{last.json.x.y}}]')).toBe('[][][][]');
+    expect(
+      r(
+        '[{{steps.s.json.items.9.title}}][{{steps.s.json.a.b.c}}][{{steps.zz.json.a}}][{{last.json.x.y}}]',
+      ),
+    ).toBe('[][][][]');
     expect(r('{{steps.s.json.__proto__}}|{{steps.s.json.constructor}}')).toBe('|');
     expect(getPath({ a: [1] }, ['a', '0'])).toBe(1);
   });
@@ -228,7 +255,9 @@ describe('modèles : chemins et sorties JSON', () => {
     };
     expect(validateJson(schema, { a: 'x', n: 2 })).toEqual([]);
     expect(validateJson(schema, { n: 0, z: 1 }).join('|')).toMatch(/requise.*« a »/);
-    expect(validateJson({ summary: 'string', tags: ['string'] }, { summary: 's', tags: [1] })).toHaveLength(1);
+    expect(
+      validateJson({ summary: 'string', tags: ['string'] }, { summary: 's', tags: [1] }),
+    ).toHaveLength(1);
     expect(extractJson('Voici :\n```json\n{"a":1}\n```').ok).toBe(true);
     expect(extractJson('blabla {"a":[1,2]} fin')).toEqual({ ok: true, value: { a: [1, 2] } });
     expect(extractJson('pas de json').ok).toBe(false);
@@ -238,7 +267,10 @@ describe('modèles : chemins et sorties JSON', () => {
 describe('sorties structurées', () => {
   const schema = {
     type: 'object',
-    properties: { summary: { type: 'string' }, items: { type: 'array', items: { type: 'object' } } },
+    properties: {
+      summary: { type: 'string' },
+      items: { type: 'array', items: { type: 'object' } },
+    },
     required: ['summary'],
   };
 
@@ -249,13 +281,20 @@ describe('sorties structurées', () => {
         name: 'Struct',
         steps: [
           { type: 'ai', id: 'ia', prompt: 'Analyse', outputSchema: schema },
-          { type: 'transform', id: 'fmt', template: '{{steps.ia.json.summary}} / {{last.json.items.0.title}}' },
+          {
+            type: 'transform',
+            id: 'fmt',
+            template: '{{steps.ia.json.summary}} / {{last.json.items.0.title}}',
+          },
         ],
       }),
     );
     const run = await wf.start(w.id, 'manual').done;
     expect(run.status).toBe('success');
-    expect(run.results[0]!.json).toEqual({ summary: 'Tout va bien', items: [{ title: 'Premier' }] });
+    expect(run.results[0]!.json).toEqual({
+      summary: 'Tout va bien',
+      items: [{ title: 'Premier' }],
+    });
     expect(run.results[0]!.output).toBe('{"summary":"Tout va bien","items":[{"title":"Premier"}]}');
     expect(run.results[1]!.output).toBe('Tout va bien / Premier');
     expect(prompts[0]).toContain('UNIQUEMENT avec un JSON valide');
@@ -264,7 +303,10 @@ describe('sorties structurées', () => {
   it('un seul nouvel essai avec l’erreur de validation, puis succès', async () => {
     aiReplies = ['pas du json du tout', '{"summary":"corrigé"}'];
     const w = wf.create(
-      draft({ name: 'Retry', steps: [{ type: 'ai', id: 'ia', prompt: 'x', outputSchema: schema }] }),
+      draft({
+        name: 'Retry',
+        steps: [{ type: 'ai', id: 'ia', prompt: 'x', outputSchema: schema }],
+      }),
     );
     const run = await wf.start(w.id, 'manual').done;
     expect(run.status).toBe('success');
@@ -386,7 +428,12 @@ describe('contrôle de flux', () => {
               { type: 'transform', id: 'tri', template: '{{last}}+' },
             ],
           },
-          { type: 'transform', id: 'out', template: '{{steps.one.output}}|{{steps.two.output}}|{{steps.fetch_all.json.one.from}}|{{steps.fetch_all.json.tri}}' },
+          {
+            type: 'transform',
+            id: 'out',
+            template:
+              '{{steps.one.output}}|{{steps.two.output}}|{{steps.fetch_all.json.one.from}}|{{steps.fetch_all.json.tri}}',
+          },
         ],
       }),
     );
@@ -434,7 +481,10 @@ describe('contrôle de flux', () => {
         : { type: 'branch', value: 'a', operator: 'not_empty', then: [nest(depth - 1)] };
     expect(() => draft({ name: 'ok3', steps: [nest(3)] })).not.toThrow();
     expect(() => draft({ name: 'deep', steps: [nest(4)] })).toThrow(/Imbrication trop profonde/);
-    const many = Array.from({ length: 16 }, (_, i) => ({ type: 'transform' as const, template: `${i}` }));
+    const many = Array.from({ length: 16 }, (_, i) => ({
+      type: 'transform' as const,
+      template: `${i}`,
+    }));
     expect(() =>
       draft({
         name: 'big',
@@ -464,7 +514,12 @@ describe('contrôle de flux', () => {
       draft({
         name: 'auto',
         steps: [
-          { type: 'branch', value: 'x', then: [{ type: 'transform', template: 'a' }], else: [{ type: 'transform', template: 'b' }] },
+          {
+            type: 'branch',
+            value: 'x',
+            then: [{ type: 'transform', template: 'a' }],
+            else: [{ type: 'transform', template: 'b' }],
+          },
           { type: 'transform', template: 'c' },
         ],
       }).steps,
@@ -527,7 +582,10 @@ describe('validation humaine (approval)', () => {
     expect(after.pendingRuns()).toHaveLength(1);
     // Le workflow est modifié entre-temps : le run en attente garde ses étapes figées.
     after.update(w.id, { steps: [{ type: 'transform', id: 'resume', template: 'AUTRE' }] });
-    const { done } = after.resolveApproval(paused.id, { action: 'approve', content: 'Texte corrigé' });
+    const { done } = after.resolveApproval(paused.id, {
+      action: 'approve',
+      content: 'Texte corrigé',
+    });
     const run = await done;
     expect(run.status).toBe('success');
     expect(run.results.map((r) => [r.stepId, r.status])).toEqual([
@@ -579,13 +637,23 @@ describe('validation humaine (approval)', () => {
     expect(() => wf.resolveApproval(paused.id, { action: 'approve' })).toThrow(/n'attend pas/);
 
     // Expiré pendant que Lumio était arrêté : constaté au démarrage.
-    const w2 = wf.create(draft({ name: 'Autre', steps: [{ type: 'approval', id: 'ok', prompt: 'ok ?', timeoutMinutes: 5 }] }));
+    const w2 = wf.create(
+      draft({
+        name: 'Autre',
+        steps: [{ type: 'approval', id: 'ok', prompt: 'ok ?', timeoutMinutes: 5 }],
+      }),
+    );
     const p2 = await wf.start(w2.id, 'manual').done;
     clock += 6 * 60_000;
     const reborn = makeService();
     expect(reborn.runs(w2.id).find((r) => r.id === p2.id)!.status).toBe('timed_out');
     // Approuver après l'échéance (sans passage du tick) expire aussi proprement.
-    const w3 = wf.create(draft({ name: 'Troisième', steps: [{ type: 'approval', id: 'ok', prompt: 'ok ?', timeoutMinutes: 5 }] }));
+    const w3 = wf.create(
+      draft({
+        name: 'Troisième',
+        steps: [{ type: 'approval', id: 'ok', prompt: 'ok ?', timeoutMinutes: 5 }],
+      }),
+    );
     const p3 = await reborn.start(w3.id, 'manual').done;
     clock += 6 * 60_000;
     expect(reborn.resolveApproval(p3.id, { action: 'approve' }).run.status).toBe('timed_out');
@@ -616,11 +684,15 @@ describe('validation humaine (approval)', () => {
     const paused = await wf.start(w.id, 'manual', 'go').done;
     expect(paused.status).toBe('waiting_approval');
     const after = makeService();
-    const run = await after.resolveApproval(paused.id, { action: 'approve', content: '{"v":1}' }).done;
+    const run = await after.resolveApproval(paused.id, { action: 'approve', content: '{"v":1}' })
+      .done;
     expect(run.status).toBe('success');
     expect(run.results.map((r) => r.stepId)).toEqual(['br', 'pre', 'ok', 'post', 'fin']);
     expect(run.results.at(-1)!.output).toBe('fin<publié:{"v":1}>');
-    expect(run.results.find((r) => r.stepId === 'br')).toMatchObject({ status: 'success', branch: 'then' });
+    expect(run.results.find((r) => r.stepId === 'br')).toMatchObject({
+      status: 'success',
+      branch: 'then',
+    });
   });
 });
 
@@ -672,11 +744,18 @@ describe('webhook (HTTP, cœur complet)', () => {
     return { core, call, base, starts };
   }
 
-  const hook = (base: string, id: string, init: RequestInit & { secret?: string; query?: string } = {}) =>
+  const hook = (
+    base: string,
+    id: string,
+    init: RequestInit & { secret?: string; query?: string } = {},
+  ) =>
     fetch(`${base}/api/webhooks/workflows/${id}${init.query ?? ''}`, {
       method: 'POST',
       ...init,
-      headers: { ...(init.secret ? { 'x-lumio-secret': init.secret } : {}), ...(init.headers as object) },
+      headers: {
+        ...(init.secret ? { 'x-lumio-secret': init.secret } : {}),
+        ...(init.headers as object),
+      },
     });
 
   it('secret généré, jamais relisible ; 401 mauvais secret, 403 désactivé, 404 inconnu, 405 GET', async () => {
@@ -693,7 +772,10 @@ describe('webhook (HTTP, cœur complet)', () => {
     const wfInfo = created['data'].workflow;
     expect(secret).toMatch(/^whsec_[\w-]{40,}$/);
     expect(secret).not.toBe('choisi-par-le-client');
-    expect(wfInfo.webhook).toEqual({ path: `/api/webhooks/workflows/${wfInfo.id}`, hasSecret: true });
+    expect(wfInfo.webhook).toEqual({
+      path: `/api/webhooks/workflows/${wfInfo.id}`,
+      hasSecret: true,
+    });
     expect(wfInfo.trigger).toEqual({ type: 'webhook', responseMode: 'async' });
     expect(JSON.stringify(await call('workflow.list'))).not.toContain(secret);
 
@@ -702,7 +784,9 @@ describe('webhook (HTTP, cœur complet)', () => {
     await call('workflow.update', { workflowId: wfInfo.id, patch: { enabled: true } });
     expect((await hook(base, wfInfo.id, { secret: 'whsec_mauvais', body: '{}' })).status).toBe(401);
     expect((await hook(base, wfInfo.id, { body: '{}' })).status).toBe(401);
-    expect((await hook(base, wfInfo.id, { secret: 'choisi-par-le-client', body: '{}' })).status).toBe(401);
+    expect(
+      (await hook(base, wfInfo.id, { secret: 'choisi-par-le-client', body: '{}' })).status,
+    ).toBe(401);
     expect((await hook(base, 'inconnu', { secret, body: '{}' })).status).toBe(404);
     expect((await fetch(`${base}/api/webhooks/workflows/${wfInfo.id}`)).status).toBe(405);
 
@@ -718,7 +802,9 @@ describe('webhook (HTTP, cœur complet)', () => {
     const deadline = Date.now() + 3000;
     let run: Reply | undefined;
     while (Date.now() < deadline) {
-      run = ((await call('workflow.runs', { workflowId: wfInfo.id }))['data'].runs as Reply[]).find((r) => r['id'] === runId);
+      run = ((await call('workflow.runs', { workflowId: wfInfo.id }))['data'].runs as Reply[]).find(
+        (r) => r['id'] === runId,
+      );
       if (run?.['status'] === 'success') break;
       await new Promise((r) => setTimeout(r, 25));
     }
@@ -735,7 +821,12 @@ describe('webhook (HTTP, cœur complet)', () => {
   it('rotation : l’ancien secret cesse de fonctionner ; la modification par l’IA ne révèle rien', async () => {
     const { call, base } = await boot();
     const c = await call('workflow.create', {
-      draft: { name: 'Rot', enabled: true, trigger: { type: 'webhook' }, steps: [{ type: 'transform', template: 'x' }] },
+      draft: {
+        name: 'Rot',
+        enabled: true,
+        trigger: { type: 'webhook' },
+        steps: [{ type: 'transform', template: 'x' }],
+      },
     });
     const id = c['data'].workflow.id as string;
     const oldSecret = c['data'].webhookSecret as string;
@@ -745,22 +836,37 @@ describe('webhook (HTTP, cœur complet)', () => {
     expect((await hook(base, id, { secret: oldSecret, body: '' })).status).toBe(401);
     expect((await hook(base, id, { secret: fresh, body: '' })).status).toBe(202);
     // Pas de rotation sur un workflow sans webhook.
-    const other = await call('workflow.create', { draft: { name: 'Man', steps: [{ type: 'transform', template: 'x' }] } });
-    await expect(call('workflow.webhook.rotate', { workflowId: other['data'].workflow.id })).rejects.toThrow(/webhook/);
+    const other = await call('workflow.create', {
+      draft: { name: 'Man', steps: [{ type: 'transform', template: 'x' }] },
+    });
+    await expect(
+      call('workflow.webhook.rotate', { workflowId: other['data'].workflow.id }),
+    ).rejects.toThrow(/webhook/);
   });
 
   it('corps limité (413), paramètres d’URL, texte JSON, mode sync, limite d’échecs (429)', async () => {
     const { call, base } = await boot();
     const mk = async (name: string, responseMode: string, tpl: string) => {
       const c = await call('workflow.create', {
-        draft: { name, enabled: true, trigger: { type: 'webhook', responseMode }, steps: [{ type: 'transform', id: 't', template: tpl }] },
+        draft: {
+          name,
+          enabled: true,
+          trigger: { type: 'webhook', responseMode },
+          steps: [{ type: 'transform', id: 't', template: tpl }],
+        },
       });
       return { id: c['data'].workflow.id as string, secret: c['data'].webhookSecret as string };
     };
     const big = await mk('Big', 'async', 'x');
-    expect((await hook(base, big.id, { secret: big.secret, body: 'a'.repeat(300 * 1024) })).status).toBe(413);
+    expect(
+      (await hook(base, big.id, { secret: big.secret, body: 'a'.repeat(300 * 1024) })).status,
+    ).toBe(413);
 
-    const sync = await mk('Sync', 'sync', '[{{trigger.text}}][{{trigger.query.env}}][{{trigger.body}}]');
+    const sync = await mk(
+      'Sync',
+      'sync',
+      '[{{trigger.text}}][{{trigger.query.env}}][{{trigger.body}}]',
+    );
     const r = await hook(base, sync.id, {
       secret: sync.secret,
       query: '?env=prod&x=1',
@@ -787,7 +893,13 @@ describe('webhook (HTTP, cœur complet)', () => {
         enabled: true,
         trigger: { type: 'webhook', responseMode: 'sync' },
         steps: [
-          { type: 'approval', id: 'ok', prompt: 'Valider {{trigger.text}} ?', content: '{{trigger.text}}', editable: true },
+          {
+            type: 'approval',
+            id: 'ok',
+            prompt: 'Valider {{trigger.text}} ?',
+            content: '{{trigger.text}}',
+            editable: true,
+          },
           { type: 'transform', id: 'fin', template: 'validé:{{last}}' },
         ],
       },
@@ -796,28 +908,50 @@ describe('webhook (HTTP, cœur complet)', () => {
     const r = await hook(base, id, { secret: c['data'].webhookSecret, body: 'devis' });
     expect(r.status).toBe(202);
     const body = (await r.json()) as Reply;
-    expect(body).toMatchObject({ status: 'waiting_approval', waiting: { prompt: 'Valider devis ?' } });
-    const resolved = await call('workflow.approval.resolve', { runId: body['runId'], decision: 'approve', content: 'devis V2' });
+    expect(body).toMatchObject({
+      status: 'waiting_approval',
+      waiting: { prompt: 'Valider devis ?' },
+    });
+    const resolved = await call('workflow.approval.resolve', {
+      runId: body['runId'],
+      decision: 'approve',
+      content: 'devis V2',
+    });
     expect(resolved['data'].run.status).toBe('running');
     const deadline = Date.now() + 3000;
     let status = '';
     while (Date.now() < deadline && status !== 'success') {
-      status = ((await call('workflow.runs', { workflowId: id }))['data'].runs as Reply[])[0]!['status'];
+      status = ((await call('workflow.runs', { workflowId: id }))['data'].runs as Reply[])[0]![
+        'status'
+      ];
       await new Promise((r) => setTimeout(r, 25));
     }
     expect(status).toBe('success');
-    await expect(call('workflow.approval.resolve', { runId: body['runId'], decision: 'reject' })).rejects.toThrow(/n'attend pas/);
+    await expect(
+      call('workflow.approval.resolve', { runId: body['runId'], decision: 'reject' }),
+    ).rejects.toThrow(/n'attend pas/);
   });
 
   it('MCP : schémas des nouveaux types exposés, secret jamais renvoyé, runs en attente remontés', async () => {
     const { call, starts } = await boot();
-    const chat = await call('session.create', { kind: 'chat', engine: 'fake', permissionMode: 'default' });
+    const chat = await call('session.create', {
+      kind: 'chat',
+      engine: 'fake',
+      permissionMode: 'default',
+    });
     await call('session.send', { sessionId: chat['data'].session.id, text: 'go' });
     const deadline = Date.now() + 5000;
     while (starts.length < 1 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 25));
-    const srv = starts[0]!.mcpServers?.['lumio_workflows'] as { url: string; headers: Record<string, string> };
+    const srv = starts[0]!.mcpServers?.['lumio_workflows'] as {
+      url: string;
+      headers: Record<string, string>;
+    };
     const client = new Client({ name: 't', version: '1' });
-    await client.connect(new StreamableHTTPClientTransport(new URL(srv.url), { requestInit: { headers: srv.headers } }));
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(srv.url), {
+        requestInit: { headers: srv.headers },
+      }),
+    );
     const tools = (await client.listTools()).tools;
     const create = tools.find((t) => t.name === 'create_workflow')!;
     expect(create.description).toMatch(/webhook/);
@@ -825,7 +959,16 @@ describe('webhook (HTTP, cœur complet)', () => {
     expect(create.description).toMatch(/approval/);
     expect(create.description).toMatch(/outputSchema/);
     const schemaText = JSON.stringify(create.inputSchema);
-    for (const t of ['branch', 'parallel', 'approval', 'outputSchema', 'parseJson', 'webhook', 'gte']) expect(schemaText).toContain(t);
+    for (const t of [
+      'branch',
+      'parallel',
+      'approval',
+      'outputSchema',
+      'parseJson',
+      'webhook',
+      'gte',
+    ])
+      expect(schemaText).toContain(t);
 
     const made = await client.callTool({
       name: 'create_workflow',
@@ -833,7 +976,14 @@ describe('webhook (HTTP, cœur complet)', () => {
         name: 'Via IA',
         trigger: { type: 'webhook', responseMode: 'sync', secret: 'tentative' },
         steps: [
-          { type: 'branch', id: 'b', value: '{{trigger.text}}', operator: 'contains', operand: 'x', then: [{ type: 'approval', id: 'ok', prompt: 'ok ?' }] },
+          {
+            type: 'branch',
+            id: 'b',
+            value: '{{trigger.text}}',
+            operator: 'contains',
+            operand: 'x',
+            then: [{ type: 'approval', id: 'ok', prompt: 'ok ?' }],
+          },
         ],
       },
     });
@@ -847,7 +997,27 @@ describe('webhook (HTTP, cœur complet)', () => {
       name: 'create_workflow',
       arguments: {
         name: 'Trop profond',
-        steps: [{ type: 'branch', value: 'a', then: [{ type: 'branch', value: 'a', then: [{ type: 'branch', value: 'a', then: [{ type: 'branch', value: 'a', then: [{ type: 'transform', template: 'x' }] }] }] }] }],
+        steps: [
+          {
+            type: 'branch',
+            value: 'a',
+            then: [
+              {
+                type: 'branch',
+                value: 'a',
+                then: [
+                  {
+                    type: 'branch',
+                    value: 'a',
+                    then: [
+                      { type: 'branch', value: 'a', then: [{ type: 'transform', template: 'x' }] },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
       },
     });
     expect(bad.isError).toBe(true);
@@ -855,7 +1025,11 @@ describe('webhook (HTTP, cœur complet)', () => {
     // get_workflow remonte les validations en attente, sans secret.
     await call('workflow.update', { workflowId: w.id, patch: { enabled: true } });
     const gate = await call('workflow.create', {
-      draft: { name: 'Gate', enabled: true, steps: [{ type: 'approval', id: 'ok', prompt: 'Confirmer ?' }] },
+      draft: {
+        name: 'Gate',
+        enabled: true,
+        steps: [{ type: 'approval', id: 'ok', prompt: 'Confirmer ?' }],
+      },
     });
     await call('workflow.run', { workflowId: gate['data'].workflow.id });
     await new Promise((r) => setTimeout(r, 100));
@@ -863,7 +1037,10 @@ describe('webhook (HTTP, cœur complet)', () => {
     const txt = JSON.stringify(got);
     expect(txt).toMatch(/waiting_approval/);
     expect(txt).toMatch(/validation humaine/);
-    const hooked = await client.callTool({ name: 'get_workflow', arguments: { workflow: 'Via IA' } });
+    const hooked = await client.callTool({
+      name: 'get_workflow',
+      arguments: { workflow: 'Via IA' },
+    });
     expect(JSON.stringify(hooked)).toMatch(/non communiqué/);
     expect(JSON.stringify(hooked)).not.toMatch(/whsec_/);
     await client.close();

@@ -70,7 +70,12 @@ function matchesType(t: string, v: unknown): boolean {
 }
 
 /** Erreurs de validation (vide = conforme). */
-export function validateJson(schemaInput: unknown, value: unknown, path = '$', depth = 0): string[] {
+export function validateJson(
+  schemaInput: unknown,
+  value: unknown,
+  path = '$',
+  depth = 0,
+): string[] {
   const schema = depth === 0 ? normalizeSchema(schemaInput) : (schemaInput as Json);
   if (depth > 20 || !isObj(schema)) return [];
   const errors: string[] = [];
@@ -78,7 +83,10 @@ export function validateJson(schemaInput: unknown, value: unknown, path = '$', d
 
   if ('const' in schema && JSON.stringify(schema['const']) !== JSON.stringify(value))
     fail(`doit valoir ${JSON.stringify(schema['const'])}`);
-  if (Array.isArray(schema['enum']) && !schema['enum'].some((e) => JSON.stringify(e) === JSON.stringify(value)))
+  if (
+    Array.isArray(schema['enum']) &&
+    !schema['enum'].some((e) => JSON.stringify(e) === JSON.stringify(value))
+  )
     fail(`doit être l'une des valeurs ${JSON.stringify(schema['enum'])}`);
 
   const t = schema['type'];
@@ -124,7 +132,9 @@ export function validateJson(schemaInput: unknown, value: unknown, path = '$', d
 }
 
 /** Extrait un JSON d'une réponse d'IA : texte brut, bloc ```json, ou premier objet/tableau équilibré. */
-export function extractJson(text: string): { ok: true; value: unknown } | { ok: false; error: string } {
+export function extractJson(
+  text: string,
+): { ok: true; value: unknown } | { ok: false; error: string } {
   const candidates: string[] = [text.trim()];
   const fence = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
   if (fence) candidates.push(fence[1]!.trim());

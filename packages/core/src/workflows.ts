@@ -71,7 +71,13 @@ export interface RenderContext {
 }
 
 const stringify = (v: unknown): string =>
-  v === undefined || v === null ? '' : typeof v === 'string' ? v : typeof v === 'object' ? JSON.stringify(v) : String(v);
+  v === undefined || v === null
+    ? ''
+    : typeof v === 'string'
+      ? v
+      : typeof v === 'object'
+        ? JSON.stringify(v)
+        : String(v);
 
 /** Accès par chemin pointé (`a.b.0.c`) ; chemin introuvable → `undefined` (jamais d'exception, pas de prototype). */
 export function getPath(root: unknown, parts: string[]): unknown {
@@ -80,7 +86,9 @@ export function getPath(root: unknown, parts: string[]): unknown {
     if (cur === null || cur === undefined) return undefined;
     if (Array.isArray(cur)) cur = /^\d+$/.test(p) ? cur[Number(p)] : undefined;
     else if (typeof cur === 'object')
-      cur = Object.prototype.hasOwnProperty.call(cur, p) ? (cur as Record<string, unknown>)[p] : undefined;
+      cur = Object.prototype.hasOwnProperty.call(cur, p)
+        ? (cur as Record<string, unknown>)[p]
+        : undefined;
     else return undefined;
   }
   return cur;
@@ -104,7 +112,8 @@ export function renderTemplate(tpl: string, ctx: RenderContext): string {
       return stringify(getPath(ctx.triggerJson, parts.slice(2)));
     if (parts[0] === 'trigger' && parts[1] === 'query' && parts.length === 3)
       return ctx.triggerQuery?.[parts[2]!] ?? '';
-    if (parts[0] === 'last' && parts[1] === 'json') return stringify(getPath(ctx.lastJson, parts.slice(2)));
+    if (parts[0] === 'last' && parts[1] === 'json')
+      return stringify(getPath(ctx.lastJson, parts.slice(2)));
     if (parts[0] === 'steps' && /^[a-z][a-z0-9_]*$/.test(parts[1] ?? '')) {
       const id = parts[1]!;
       if (parts[2] === 'output' && parts.length === 3) return ctx.outputs.get(id) ?? '';
@@ -148,14 +157,19 @@ export function normalizeSteps(steps: readonly WorkflowStepInput[]): WorkflowSte
       if (s.type === 'branch') {
         out['then'] = assign((s['then'] as unknown[]) ?? [], false);
         if (s['else'] !== undefined) out['else'] = assign(s['else'] as unknown[], false);
-      } else if (s.type === 'parallel') out['steps'] = assign((s['steps'] as unknown[]) ?? [], false);
+      } else if (s.type === 'parallel')
+        out['steps'] = assign((s['steps'] as unknown[]) ?? [], false);
       return out;
     });
   return assign(steps, true) as WorkflowStep[];
 }
 
 /** Opérateurs partagés par `condition` et `branch`. */
-export function conditionHolds(operator: WorkflowOperator, value: string, operand: string): boolean {
+export function conditionHolds(
+  operator: WorkflowOperator,
+  value: string,
+  operand: string,
+): boolean {
   const num = (s: string) => (s.trim() === '' ? NaN : Number(s.trim().replace(',', '.')));
   switch (operator) {
     case 'contains':
@@ -353,7 +367,7 @@ export class WorkflowService {
           : null,
       webhook:
         trigger.type === 'webhook'
-          ? { path: webhookPath(r.id), hasSecret: !!r.webhookSecretHash }
+          ? { path: webhookPath(r.id), hasSecret: !!r.webhookDigest }
           : null,
       pendingApprovals: this.pendingCount(r.id),
       createdAt: r.createdAt,
@@ -462,7 +476,7 @@ export class WorkflowService {
       origin,
       lastRunAt: null,
       lastStatus: null,
-      webhookSecretHash: secret ? hashSecret(secret) : null,
+      webhookDigest: secret ? hashSecret(secret) : null,
       createdAt: now,
       updatedAt: now,
     };
@@ -492,11 +506,11 @@ export class WorkflowService {
     let secret: string | undefined;
     if (patch.trigger !== undefined) {
       set.triggerJson = JSON.stringify(this.cleanTrigger(patch.trigger));
-      if (patch.trigger.type !== 'webhook') set.webhookSecretHash = null;
-      else if (!current.webhookSecretHash) {
+      if (patch.trigger.type !== 'webhook') set.webhookDigest = null;
+      else if (!current.webhookDigest) {
         // Nouveau webhook : secret généré ici ; si c'est l'IA qui l'a demandé, personne ne le connaît (rotation dans l'onglet).
         const fresh = newSecret();
-        set.webhookSecretHash = hashSecret(fresh);
+        set.webhookDigest = hashSecret(fresh);
         if (!byAi) secret = fresh;
       }
     }
@@ -524,7 +538,7 @@ export class WorkflowService {
     const secret = newSecret();
     this.db
       .update(workflows)
-      .set({ webhookSecretHash: hashSecret(secret), updatedAt: this.now() })
+      .set({ webhookDigest: hashSecret(secret) })
       .where(eq(workflows.id, id))
       .run();
     const workflow = this.get(id);
@@ -537,13 +551,13 @@ export class WorkflowService {
     const r = this.db.select().from(workflows).where(eq(workflows.id, id)).get();
     const isWebhook = r && (JSON.parse(r.triggerJson) as WorkflowTrigger).type === 'webhook';
     const expected = Buffer.from(
-      isWebhook && r.webhookSecretHash ? r.webhookSecretHash : hashSecret(randomUUID()),
+      isWebhook && r.webhookDigest ? r.webhookDigest : hashSecret(randomUUID()),
       'hex',
     );
     const given = Buffer.from(hashSecret(presented), 'hex');
     const same = expected.length === given.length && timingSafeEqual(expected, given);
     if (!isWebhook) return 'unknown';
-    return same && r.webhookSecretHash ? 'ok' : 'invalid';
+    return same && r.webhookDigest ? 'ok' : 'invalid';
   }
 
   /** Lance un workflow depuis un appel webhook (jamais si désactivé). */
@@ -554,8 +568,7 @@ export class WorkflowService {
     const wf = this.get(id);
     if (wf.trigger.type !== 'webhook')
       throw new ProtocolError('invalid_message', "Ce workflow n'a pas de déclencheur webhook");
-    if (!wf.enabled)
-      throw new ProtocolError('invalid_message', `« ${wf.name} » est désactivé`);
+    if (!wf.enabled) throw new ProtocolError('invalid_message', `« ${wf.name} » est désactivé`);
     return {
       ...this.start(id, 'webhook', '', triggerFromWebhook(input)),
       responseMode: wf.trigger.responseMode,
@@ -611,7 +624,9 @@ export class WorkflowService {
       jsons: new Map(),
       now: this.now(),
     };
-    const done = this.execute(wf.id, wf.steps, run, ctx, null).finally(() => this.active.delete(id));
+    const done = this.execute(wf.id, wf.steps, run, ctx, null).finally(() =>
+      this.active.delete(id),
+    );
     this.active.set(id, done);
     return { run, done };
   }
@@ -811,7 +826,13 @@ export class WorkflowService {
         }
       }
       entry.status =
-        flow === 'error' ? 'error' : flow === 'stopped' ? 'stopped' : flow === 'waiting' ? 'waiting' : 'success';
+        flow === 'error'
+          ? 'error'
+          : flow === 'stopped'
+            ? 'stopped'
+            : flow === 'waiting'
+              ? 'waiting'
+              : 'success';
       if (flow === 'error') entry.error = 'Une sous-étape a échoué';
       entry.durationMs = Math.max(0, this.now() - t0);
       this.save(run);
@@ -822,8 +843,7 @@ export class WorkflowService {
     run.currentStepId = step.id;
     this.save(run);
     if (step.type === 'approval') {
-      if (guard)
-        throw new Error("Une validation humaine n'est pas possible dans un « parallel »");
+      if (guard) throw new Error("Une validation humaine n'est pas possible dans un « parallel »");
       const content = renderTemplate(step.content, ctx);
       const waiting: WorkflowWaiting = {
         stepId: step.id,
@@ -959,7 +979,8 @@ export class WorkflowService {
       const errors = validateJson(schema, parsed.value);
       if (errors.length) return { ok: false, error: errors.slice(0, 5).join(' ; ') };
       const size = JSON.stringify(parsed.value).length;
-      if (size > MAX_OUTPUT) return { ok: false, error: `JSON trop volumineux (${size} caractères)` };
+      if (size > MAX_OUTPUT)
+        return { ok: false, error: `JSON trop volumineux (${size} caractères)` };
       return { ok: true, json: parsed.value };
     };
     const full = prompt + schemaInstruction(schema);
@@ -1073,7 +1094,10 @@ export class WorkflowService {
       .select()
       .from(workflowRuns)
       .where(
-        and(eq(workflowRuns.status, 'waiting_approval'), lte(workflowRuns.waitingUntil, this.now())),
+        and(
+          eq(workflowRuns.status, 'waiting_approval'),
+          lte(workflowRuns.waitingUntil, this.now()),
+        ),
       )
       .all();
     return due.map((row) =>
@@ -1115,7 +1139,10 @@ export class WorkflowService {
       return { run, done: Promise.resolve(run) };
     }
     if (decision.content !== undefined && !state.waiting.editable)
-      throw new ProtocolError('invalid_message', "Cette étape n'autorise pas la modification du contenu");
+      throw new ProtocolError(
+        'invalid_message',
+        "Cette étape n'autorise pas la modification du contenu",
+      );
     const content = decision.content ?? state.waiting.content;
     const run = this.runInfo(row);
     run.status = 'running';
@@ -1160,6 +1187,7 @@ export class WorkflowService {
       .where(eq(workflows.id, row.workflowId))
       .run();
     this.save(run, { stateJson: null, waitingUntil: null });
+    this.notify({ type: 'updated', workflow: this.get(row.workflowId) });
     row = this.runRow(runId);
     const key = `run:${runId}`;
     const done = this.execute(row.workflowId, state.steps, run, ctx, state.pointer).finally(() =>

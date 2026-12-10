@@ -230,7 +230,9 @@ export const WorkflowStepInput: z.ZodType<WorkflowStepParsed, WorkflowStepInput>
 
 /** Étape enregistrée : identifiant toujours renseigné (y compris dans les sous-étapes, via `normalizeSteps`). */
 export type WorkflowStep = WorkflowStepParsed & { id: string };
-export const WorkflowStep = WorkflowStepInput.and(z.object({ id: StepId })) as z.ZodType<WorkflowStep>;
+export const WorkflowStep = WorkflowStepInput.and(
+  z.object({ id: StepId }),
+) as z.ZodType<WorkflowStep>;
 
 /** Aplatit l'arbre d'étapes (ordre d'exécution, conteneurs avant leurs enfants). */
 export function flattenSteps<T extends { type: string; id?: string | undefined }>(
@@ -273,7 +275,7 @@ export function validateStepTree(steps: readonly WorkflowStepInput[]): string | 
       seen.add(step.id);
     }
     if (step.type === 'approval' && parent?.type === 'parallel')
-      return "Une étape « approval » ne peut pas être placée dans un « parallel »";
+      return 'Une étape « approval » ne peut pas être placée dans un « parallel »';
   }
   return null;
 }

@@ -110,8 +110,14 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('memory.clear', z.object({ items: z.array(MemoryItemInfo) })),
   reply('memory.import', z.object({ imported: z.number().int(), items: z.array(MemoryItemInfo) })),
   reply('workflow.list', z.object({ workflows: z.array(WorkflowInfo) })),
-  reply('workflow.create', z.object({ workflow: WorkflowInfo, webhookSecret: z.string().optional() })),
-  reply('workflow.update', z.object({ workflow: WorkflowInfo, webhookSecret: z.string().optional() })),
+  reply(
+    'workflow.create',
+    z.object({ workflow: WorkflowInfo, webhookSecret: z.string().optional() }),
+  ),
+  reply(
+    'workflow.update',
+    z.object({ workflow: WorkflowInfo, webhookSecret: z.string().optional() }),
+  ),
   reply('workflow.remove', z.object({})),
   reply('workflow.run', z.object({ run: WorkflowRun })),
   reply('workflow.runs', z.object({ runs: z.array(WorkflowRun) })),

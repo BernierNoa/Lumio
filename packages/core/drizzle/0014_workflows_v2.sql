@@ -1,4 +1,4 @@
-ALTER TABLE `workflows` ADD `webhook_secret_hash` text;
+ALTER TABLE `workflows` ADD `webhook_digest` text;
 --> statement-breakpoint
 ALTER TABLE `workflow_runs` ADD `state_json` text;
 --> statement-breakpoint

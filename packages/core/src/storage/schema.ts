@@ -240,3 +240,43 @@ export const workflowRuns = sqliteTable(
   },
   (t) => [index('workflow_runs_wf_idx').on(t.workflowId, t.startedAt)],
 );
+
+/** Abonnements Web Push (un par navigateur/appareil) : endpoint + clés publiques du navigateur, jamais de secret Lumio. */
+export const pushSubscriptions = sqliteTable(
+  'push_subscriptions',
+  {
+    id: text('id').primaryKey(),
+    endpoint: text('endpoint').notNull(),
+    /** Clé publique ECDH P-256 du navigateur (base64url). */
+    p256dh: text('p256dh').notNull(),
+    /** Secret d'authentification du navigateur (base64url, 16 octets). */
+    auth: text('auth').notNull(),
+    deviceLabel: text('device_label').notNull().default(''),
+    /** Faux après un refus du service de push (410/404) : plus aucune tentative d'envoi. */
+    active: integer('active', { mode: 'boolean' }).notNull().default(true),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [uniqueIndex('push_subscriptions_endpoint_idx').on(t.endpoint)],
+);
+
+/** Journal borné des notifications émises (regroupement, repli in-app, erreurs des 24 dernières heures). */
+export const notifications = sqliteTable(
+  'notifications',
+  {
+    id: text('id').primaryKey(),
+    type: text('type', { enum: ['run_finished', 'approval_pending', 'cron_error'] }).notNull(),
+    /** Clé de regroupement (type + cible) : une notification identique dans la fenêtre de 60 s est fusionnée. */
+    dedupKey: text('dedup_key').notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull(),
+    url: text('url').notNull(),
+    count: integer('count').notNull().default(1),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [
+    index('notifications_dedup_idx').on(t.dedupKey, t.updatedAt),
+    index('notifications_created_idx').on(t.createdAt),
+  ],
+);

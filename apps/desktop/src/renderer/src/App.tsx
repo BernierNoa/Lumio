@@ -20,6 +20,7 @@ import { ProjectsView } from './projects/ProjectsView';
 import { AgentsView } from './agents/AgentsView';
 import { MemoryView } from './memory/MemoryView';
 import { WorkflowsView } from './workflows/WorkflowsView';
+import { NotificationToasts } from './app/NotificationToasts';
 
 // Page /design : chargée uniquement en développement (code mort éliminé du build).
 const DesignPage = import.meta.env.DEV ? lazy(() => import('./pages/Design')) : null;
@@ -109,6 +110,7 @@ export function App() {
           {route === 'usage' && <UsageView />}
           {route === 'servers' && <ServersView />}
           {route === 'settings' && <SettingsView />}
+          <NotificationToasts />
           <RemoteFolderPicker />
           {route === 'design' && DesignPage && (
             <Suspense fallback={null}>

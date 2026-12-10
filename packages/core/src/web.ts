@@ -46,6 +46,8 @@ export interface WebHandler {
   handle(req: IncomingMessage, res: ServerResponse): boolean;
   /** Upgrade WebSocket d'un navigateur authentifié. */
   authorizeUpgrade(req: IncomingMessage): boolean;
+  /** La requête vient-elle d'un navigateur authentifié (cookie de session, ou en-tête du proxy) ? */
+  authenticated(req: IncomingMessage): boolean;
 }
 
 // --- Mot de passe -------------------------------------------------------------------------------------------------
@@ -383,6 +385,9 @@ export function createWebHandler(
       if (!sid) return false;
       const given = new URL(req.url ?? '/', 'http://localhost').searchParams.get('token');
       return Boolean(given) && sameDigest(wsToken(sid), given!);
+    },
+    authenticated(req) {
+      return sessionOf(req) !== null || proxyOk(req);
     },
   };
 }

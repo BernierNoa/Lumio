@@ -15,7 +15,7 @@ export interface Storage {
 }
 
 /** Cherche le dossier `drizzle/` du paquet, que l'on s'exécute depuis `src/` ou `dist/`. */
-function findMigrationsFolder(): string {
+export function findMigrationsFolder(): string {
   let dir = dirname(fileURLToPath(import.meta.url));
   for (let i = 0; i < 5; i++) {
     const candidate = join(dir, 'drizzle');

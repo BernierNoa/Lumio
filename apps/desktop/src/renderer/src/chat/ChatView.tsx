@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { useAgentSessionIds } from '../agents/hooks';
 import { useChat, useRuntime } from './runtime';
 import { paneClasses, useMobilePane, useOpenDetailOn } from '../shell/mobile';
+import { DailyWidget } from '../widget/DailyWidget';
 
 /** Bandeaux d'état : cœur arrêté / redémarré, reconnexion, messages invalides. */
 export function StatusBanners() {
@@ -85,6 +86,7 @@ export function ChatView() {
         aria-label="Conversation"
       >
         <StatusBanners />
+        <DailyWidget />
         <ConversationView />
       </main>
     </>

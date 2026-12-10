@@ -8,7 +8,7 @@ import {
   modelsForProvider,
 } from './providers-ui';
 import { ProviderSetupPanel } from './ProviderSetupPanel';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState } from 'react';
 import { MODELS } from '../chat/controller';
 import { useChat, useRuntime } from '../chat/runtime';
 import { modeLabel } from '../code/permissions';
@@ -17,11 +17,14 @@ import { SHORTCUTS, displayKeys } from '../shortcuts';
 import { IconCheck, IconChevron, IconCopy } from '../shell/icons';
 import { openMobileDetail, paneClasses, useMobilePane } from '../shell/mobile';
 import { AppearanceSection } from './AppearanceSection';
+import { NotificationsSection } from './NotificationsSection';
+import { Row, Toggle } from './settings-ui';
 import { VoiceSettingsSection } from '../voice/VoiceSettingsSection';
 import { buildDiagnostic } from './diagnostic';
 
 const SECTIONS = [
   { id: 'general', label: 'Général' },
+  { id: 'notifications', label: 'Notifications' },
   { id: 'appearance', label: 'Apparence' },
   { id: 'voice', label: 'Voix' },
   { id: 'providers', label: 'Fournisseurs' },
@@ -39,18 +42,6 @@ const EFFORT_CHOICES: ReadonlyArray<{ value: '' | Effort; label: string }> = [
   { value: 'medium', label: 'Moyen' },
   { value: 'high', label: 'Élevé' },
 ];
-
-function Row({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="flex items-start justify-between gap-6 border-b border-line py-4 last:border-0">
-      <div className="min-w-0">
-        <div className="text-sm font-medium">{title}</div>
-        {hint && <div className="mt-1 max-w-md text-xs leading-relaxed text-fg-2">{hint}</div>}
-      </div>
-      <div className="shrink-0">{children}</div>
-    </div>
-  );
-}
 
 const selectCls = 'h-9 rounded-lg border border-line bg-panel-2 px-3 text-sm text-fg';
 
@@ -87,34 +78,6 @@ function ModelOptions({ models }: { models: readonly ProviderModelInfo[] }) {
         </optgroup>
       ))}
     </>
-  );
-}
-
-function Toggle({
-  checked,
-  onChange,
-  label,
-  testId,
-}: {
-  checked: boolean;
-  onChange: (v: boolean) => void;
-  label: string;
-  testId: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      data-testid={testId}
-      onClick={() => onChange(!checked)}
-      className={`relative h-6 w-11 rounded-full border transition ${checked ? 'border-accent bg-accent-btn' : 'border-line bg-panel-3'}`}
-    >
-      <span
-        className={`absolute top-0.5 size-4.5 rounded-full transition-all ${checked ? 'left-[22px] bg-ink' : 'left-0.5 bg-fg-2'}`}
-      />
-    </button>
   );
 }
 
@@ -333,6 +296,7 @@ export function SettingsView() {
           )}
 
           {section === 'appearance' && <AppearanceSection />}
+          {section === 'notifications' && <NotificationsSection />}
           {section === 'voice' && <VoiceSettingsSection />}
 
           {section === 'providers' && (

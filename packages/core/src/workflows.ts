@@ -21,7 +21,7 @@ import {
   type WorkflowTrigger,
   type WorkflowWaiting,
 } from '@lumio/protocol';
-import { and, desc, eq, lte } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, lte } from 'drizzle-orm';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { AgentService } from './agents';
 import { extractJson, schemaInstruction, validateJson } from './json-schema';
@@ -50,6 +50,8 @@ export interface WorkflowServiceOptions {
   now?: () => number;
   /** Injectable pour les tests. */
   fetch?: typeof fetch;
+  /** Échec de planification cron (lancement impossible) : alimente les notifications. */
+  onCronError?: (workflow: WorkflowInfo, error: string) => void;
 }
 
 export interface RenderContext {
@@ -413,6 +415,22 @@ export class WorkflowService {
       .select()
       .from(workflowRuns)
       .where(eq(workflowRuns.status, 'waiting_approval'))
+      .all()
+      .map((r) => this.runInfo(r));
+  }
+
+  /** Exécutions terminées en échec (erreur, expiration, rejet) depuis `since` (ms epoch). */
+  recentErrorRuns(since: number): WorkflowRun[] {
+    return this.db
+      .select()
+      .from(workflowRuns)
+      .where(
+        and(
+          inArray(workflowRuns.status, ['error', 'timed_out', 'cancelled']),
+          gt(workflowRuns.endedAt, since),
+        ),
+      )
+      .orderBy(desc(workflowRuns.endedAt))
       .all()
       .map((r) => this.runInfo(r));
   }
@@ -1211,12 +1229,14 @@ export class WorkflowService {
       this.fired.set(w.id, minute);
       try {
         const { done } = this.start(w.id, 'schedule');
-        done.catch((e) =>
-          this.logger.warn('workflow : échec', { workflow: w.name, error: errMsg(e) }),
-        );
+        done.catch((e) => {
+          this.logger.warn('workflow : échec', { workflow: w.name, error: errMsg(e) });
+          this.options.onCronError?.(w, errMsg(e));
+        });
         launched.push(w.id);
       } catch (e) {
         this.logger.warn('exécution planifiée ignorée', { workflow: w.name, error: errMsg(e) });
+        this.options.onCronError?.(w, errMsg(e));
       }
     }
     return launched;

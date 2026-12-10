@@ -8,6 +8,7 @@ import { WorkflowInfo, WorkflowRun } from './workflows';
 import { MemoryItemInfo } from './memory';
 import { MediaRef } from './media';
 import { VoiceDownloadProgress, VoiceStatus } from './voice';
+import { NotificationInfo } from './push';
 import { SearchHit, UsageSummary } from './usage';
 import { DirListing, RemoteConnectResult, RemoteHostInfo, RemoteStatus } from './remote';
 import {
@@ -292,6 +293,7 @@ export const ServerMessageSchema = z.union([
   z.object({ type: z.literal('workflow.run.updated'), run: WorkflowRun }),
   z.object({ type: z.literal('voice.downloadProgress'), progress: VoiceDownloadProgress }),
   z.object({ type: z.literal('providers.setup'), progress: ProviderSetupProgress }),
+  z.object({ type: z.literal('notification'), notification: NotificationInfo }),
 ]);
 export type ServerMessage =
   | { type: 'event'; event: AgentEvent }
@@ -317,4 +319,5 @@ export type ServerMessage =
   | { type: 'workflow.removed'; workflowId: string }
   | { type: 'workflow.run.updated'; run: WorkflowRun }
   | { type: 'voice.downloadProgress'; progress: VoiceDownloadProgress }
-  | { type: 'providers.setup'; progress: ProviderSetupProgress };
+  | { type: 'providers.setup'; progress: ProviderSetupProgress }
+  | { type: 'notification'; notification: NotificationInfo };

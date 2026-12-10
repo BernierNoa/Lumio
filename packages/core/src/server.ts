@@ -60,6 +60,9 @@ import { MemoryService, projectScopeId } from './memory';
 import { MEMORY_MCP_NAME, MEMORY_MCP_PATH, createMemoryMcpHandler } from './memory-mcp';
 import { WorkflowService } from './workflows';
 import { createWorkflowWebhookHandler } from './workflows-webhook';
+import { PushService, loadVapidKeys } from './push';
+import { createPushHttpHandler } from './push-http';
+import { createWidgetHandler } from './widget';
 import { WORKFLOWS_MCP_NAME, WORKFLOWS_MCP_PATH, createWorkflowsMcpHandler } from './workflows-mcp';
 import { FakeVoiceService, LocalVoiceService, type VoiceServiceLike } from './voice';
 import {
@@ -386,9 +389,22 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   });
   ref.mcp = mcp;
   const gitOf = (projectId: string) => new ProjectGit(projects.pathOf(projectId));
+  const push = new PushService(storage.db, {
+    logger,
+    vapid: () => (options.dataDir === ':memory:' ? null : loadVapidKeys(options.dataDir)),
+    preferences: () => settings.get().notifications,
+  });
   const agents = new AgentService(storage.db, manager, {
     engineFor: (provider) => (adapters[provider] ? provider : 'fake'),
     logger,
+    onCronError: (agent, error) =>
+      push.notify({
+        type: 'cron_error',
+        title: `Cron en échec — « ${agent.name} »`,
+        body: error,
+        url: '#/agents',
+        dedupKey: `cron_error:agent:${agent.id}`,
+      }),
   });
   ref.agents = agents;
   const agentsMcp = createAgentsMcpHandler({
@@ -401,6 +417,14 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const workflows = new WorkflowService(storage.db, manager, agents, {
     engineFor: (provider) => (adapters[provider] ? provider : 'fake'),
     logger,
+    onCronError: (workflow, error) =>
+      push.notify({
+        type: 'cron_error',
+        title: `Cron en échec — « ${workflow.name} »`,
+        body: error,
+        url: '#/workflows',
+        dedupKey: `cron_error:workflow:${workflow.id}`,
+      }),
   });
   ref.workflows = workflows;
   const workflowsMcp = createWorkflowsMcpHandler({
@@ -431,6 +455,10 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const web = options.web
     ? createWebHandler({ ...options.web, dataDir: options.dataDir, logger })
     : undefined;
+  const authorized = (req: IncomingMessage): boolean =>
+    tokenMatches(options.token, tokenOf(req)) || (web?.authenticated(req) ?? false);
+  const pushHttp = createPushHttpHandler({ push, logger, authorized });
+  const widgetPage = createWidgetHandler({ workflows, agents, push, authorized });
   const http = createServer((req, res) => {
     if (
       browserMcp(req, res) ||
@@ -439,7 +467,9 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       workflowWebhook(req, res) ||
       memoryMcp(req, res) ||
       artifactPage(req, res) ||
-      mediaPage(req, res)
+      mediaPage(req, res) ||
+      pushHttp(req, res) ||
+      widgetPage(req, res)
     )
       return;
     if (web?.handle(req, res)) return;
@@ -520,6 +550,43 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           ? { type: 'chatProject.updated', project: change.project }
           : { type: 'chatProject.removed', chatProjectId: change.chatProjectId },
       );
+  });
+  const workflowNameOf = (id: string): string => {
+    try {
+      return workflows.get(id).name;
+    } catch {
+      return id;
+    }
+  };
+  const unsubscribeNotifications = push.subscribe((notification) => {
+    for (const ws of wss.clients) send(ws, { type: 'notification', notification });
+  });
+  const unsubscribeRunNotifications = workflows.subscribe((change) => {
+    if (change.type !== 'run') return;
+    const run = change.run;
+    const name = workflowNameOf(run.workflowId);
+    if (run.status === 'waiting_approval') {
+      push.notify({
+        type: 'approval_pending',
+        title: `Validation en attente — « ${name} »`,
+        body: run.waiting?.prompt ?? 'Une étape attend ta validation',
+        url: '#/workflows',
+        dedupKey: `approval_pending:${run.workflowId}`,
+      });
+      return;
+    }
+    if (run.status === 'running' || run.endedAt === null) return;
+    const ok = run.status === 'success';
+    const output = run.results.filter((r) => !r.parentId).at(-1)?.output ?? '';
+    push.notify({
+      type: 'run_finished',
+      title: ok ? `« ${name} » terminé` : `« ${name} » en échec`,
+      body: ok
+        ? output.replace(/\s+/g, ' ').trim().slice(0, 200) || 'Exécution réussie'
+        : (run.error ?? 'Exécution en échec'),
+      url: '#/workflows',
+      dedupKey: `run_finished:${run.workflowId}:${run.status}`,
+    });
   });
   const unsubscribeVoiceProgress = voice.subscribeProgress((progress) => {
     for (const ws of wss.clients) send(ws, { type: 'voice.downloadProgress', progress });
@@ -1482,6 +1549,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       unsubscribeVoiceProgress();
       unsubscribeAgents();
       unsubscribeWorkflows();
+      unsubscribeNotifications();
+      unsubscribeRunNotifications();
       workflows.stopScheduler();
       agents.stopScheduler();
       for (const ws of wss.clients) ws.terminate();

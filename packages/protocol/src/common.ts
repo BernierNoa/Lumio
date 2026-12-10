@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_PUSH_PREFERENCES, PushPreferences } from './push';
 import { VoiceEngine, VoiceId, VoiceInputMode, VoiceLanguage, WhisperModelId } from './voice';
 
 export const SessionKind = z.enum(['chat', 'code']);
@@ -568,6 +569,8 @@ export const AppSettings = z.object({
   voiceMicDeviceId: z.string().max(200).default(''),
   /** En mode Chat vocal, demander des réponses concises et adaptées à l'oral. */
   voiceConcisePrompt: z.boolean().default(true),
+  /** Notifications (push et in-app) : interrupteur par type d'événement. */
+  notifications: PushPreferences.default(DEFAULT_PUSH_PREFERENCES),
 });
 export type AppSettings = z.infer<typeof AppSettings>;
 
@@ -620,6 +623,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   voiceSttModel: 'base',
   voiceMicDeviceId: '',
   voiceConcisePrompt: true,
+  notifications: DEFAULT_PUSH_PREFERENCES,
 };
 
 /** Constaté en lançant le binaire officiel de Claude Code ; Lumio ne lit ni ne garde aucun identifiant. */

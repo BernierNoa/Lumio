@@ -232,6 +232,20 @@ describe('Agents', () => {
     expect(await agents.tick(new Date(2026, 11, 1, 9, 0))).toEqual([]);
   });
 
+  it('échec de planification : onCronError reçoit l’agent et le message', async () => {
+    const errors: Array<[string, string]> = [];
+    const svc = new AgentService(storage.db, manager, {
+      engineFor: () => 'fake',
+      now: () => clock,
+      onCronError: (agent, error) => errors.push([agent.name, error]),
+    });
+    const a = svc.create(draft({ name: 'Ko', schedule: '0 8 * * *', scheduleEnabled: true }));
+    vi.spyOn(svc, 'run').mockRejectedValue(new Error('session occupée'));
+    expect(await svc.tick(new Date(clock))).toEqual([]);
+    expect(errors).toEqual([['Ko', 'session occupée']]);
+    expect(svc.get(a.id).lastRunAt).toBeNull();
+  });
+
   it('jeton du MCP des agents propre à chaque session', () => {
     expect(agentToken('s', 'a')).not.toBe(agentToken('s', 'b'));
     expect(agentToken('s', 'a')).toHaveLength(64);

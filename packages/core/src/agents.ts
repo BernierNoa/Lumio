@@ -40,6 +40,8 @@ export interface AgentServiceOptions {
   engineFor: (provider: Provider) => Engine;
   logger?: Logger;
   now?: () => number;
+  /** Échec de planification cron (agent occupé, session indisponible…) : alimente les notifications. */
+  onCronError?: (agent: AgentInfo, error: string) => void;
 }
 
 /**
@@ -412,10 +414,12 @@ export class AgentService {
         await this.run(a.id, 'schedule');
         launched.push(a.id);
       } catch (e) {
+        const message = e instanceof Error ? e.message : String(e);
         this.logger.warn('exécution planifiée ignorée', {
           agent: a.name,
-          error: e instanceof Error ? e.message : String(e),
+          error: message,
         });
+        this.options.onCronError?.(a, message);
       }
     }
     return launched;

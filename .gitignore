@@ -8,6 +8,9 @@ apps/desktop/test-results/
 apps/desktop/playwright-report/
 packages/core/native/
 
+# Clés Web Push (VAPID) : jamais dans le dépôt
+vapid.json
+
 # Empaquetage
 apps/desktop/build/core/
 apps/desktop/build/server/

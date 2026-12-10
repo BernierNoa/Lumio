@@ -68,6 +68,83 @@ if (process.argv[2] === 'web-password') {
   process.exit(0);
 }
 
+// `lumio-core vapid-generate [--data-dir <dossier>] [--subject mailto:…] [--force]` : clés Web Push (fichier 0600).
+if (process.argv[2] === 'vapid-generate') {
+  const { generateVapidKeys } = await import('./push-crypto');
+  const { VAPID_FILE, loadVapidKeys, writeVapidKeys } = await import('./push');
+  const { values: v } = parseArgs({
+    args: process.argv.slice(3),
+    options: {
+      'data-dir': { type: 'string' },
+      subject: { type: 'string' },
+      force: { type: 'boolean' },
+    },
+  });
+  const dir = v['data-dir'] ?? join(homedir(), '.lumio');
+  mkdirSync(dir, { recursive: true });
+  const existing = loadVapidKeys(dir, {});
+  if (existing && !v.force) {
+    console.log(`Clés déjà présentes dans ${join(dir, VAPID_FILE)} (--force pour les remplacer).`);
+    console.log(`Clé publique : ${existing.publicKey}`);
+    process.exit(0);
+  }
+  const keys = generateVapidKeys(v.subject?.trim() || 'mailto:lumio@localhost');
+  writeVapidKeys(dir, keys);
+  console.log(`Clés Web Push écrites dans ${join(dir, VAPID_FILE)} (0600).`);
+  console.log(`Clé publique : ${keys.publicKey}`);
+  process.exit(0);
+}
+
+// `lumio-core db-down [--data-dir <dossier>]` : annule la dernière migration appliquée (fichier `.down.sql`).
+if (process.argv[2] === 'db-down') {
+  const { values: v } = parseArgs({
+    args: process.argv.slice(3),
+    options: { 'data-dir': { type: 'string' } },
+  });
+  const dir = v['data-dir'] ?? join(homedir(), '.lumio');
+  const file = join(dir, 'lumio.db');
+  if (!existsSync(file)) {
+    console.error(`Base introuvable : ${file}`);
+    process.exit(1);
+  }
+  const { default: Database } = await import('better-sqlite3');
+  const { findMigrationsFolder } = await import('./storage/db');
+  const folder = findMigrationsFolder();
+  const journal = JSON.parse(readFileSync(join(folder, 'meta', '_journal.json'), 'utf8')) as {
+    entries: Array<{ when: number; tag: string }>;
+  };
+  const raw = new Database(file);
+  try {
+    const last = raw
+      .prepare('SELECT created_at FROM __drizzle_migrations ORDER BY created_at DESC LIMIT 1')
+      .get() as { created_at: number } | undefined;
+    const entry = last
+      ? journal.entries.find((e) => Number(e.when) === Number(last.created_at))
+      : undefined;
+    if (!entry) {
+      console.error('Aucune migration réversible à annuler.');
+      process.exit(1);
+    }
+    const down = join(folder, `${entry.tag}.down.sql`);
+    if (!existsSync(down)) {
+      console.error(`Pas de fichier d’annulation pour ${entry.tag} (${down}).`);
+      process.exit(1);
+    }
+    const statements = readFileSync(down, 'utf8')
+      .split('--> statement-breakpoint')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    raw.transaction(() => {
+      for (const s of statements) raw.exec(s);
+      raw.prepare('DELETE FROM __drizzle_migrations WHERE created_at = ?').run(entry.when);
+    })();
+    console.log(`Migration ${entry.tag} annulée (${statements.length} instruction(s)).`);
+  } finally {
+    raw.close();
+  }
+  process.exit(0);
+}
+
 const { values } = parseArgs({
   options: {
     'data-dir': { type: 'string' },

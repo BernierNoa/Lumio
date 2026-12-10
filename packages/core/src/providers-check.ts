@@ -348,6 +348,14 @@ export async function checkDeepseek(opts: ProviderCheckOptions = {}): Promise<Pr
     };
   }
   const v = /\d+\.\d+\.\d+/.exec(version.stdout)?.[0];
+  if (version.code !== 0) {
+    return {
+      ...base,
+      state: 'error',
+      models: fallback,
+      message: 'Le binaire OpenCode ne démarre pas : réinstalle-le depuis Lumio.',
+    };
+  }
   if (!hasKey) {
     return {
       ...base,

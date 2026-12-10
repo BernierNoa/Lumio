@@ -366,7 +366,7 @@ describe('startCore — installation et clé API depuis l’interface (local et 
         expect(bad.type).toBe('error');
         const status = await request('providers.status');
         if (status.type !== 'reply' || status.command !== 'providers.status')
-          throw new Error('status');
+          throw new Error(`status: ${JSON.stringify(status)}`);
         const names = status.data.providers.map((p) => p.provider);
         expect(names).toEqual(expect.arrayContaining(['opencode', 'deepseek']));
         // La valeur de la clé ne transite jamais vers l'interface.

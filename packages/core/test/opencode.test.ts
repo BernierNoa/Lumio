@@ -75,6 +75,53 @@ describe('OpenCodeEventMapper (flux réel de `opencode run --format json`)', () 
     expect(opencodeSessionIdOf(lines('opencode-stream.jsonl')[0])).toMatch(/^ses_/);
     expect(opencodeSessionIdOf({ type: 'x' })).toBeNull();
   });
+
+  it('repli sur le raisonnement si le modèle ne produit aucun bloc text final', () => {
+    const mapper = new OpenCodeEventMapper(['secret-val'], 'opencode/mimo-v2.6-flash-free');
+    const out = [
+      { type: 'step_start', part: {} },
+      { type: 'reasoning', part: { text: 'Voici les améliorations concrètes (secret-val).' } },
+      { type: 'step_finish', part: { reason: 'stop', tokens: { input: 100, output: 50 }, cost: 0 } },
+    ].flatMap((l) => mapper.map(l));
+    expect(out.map((e) => e.type)).toEqual(['message.delta', 'message.completed', 'turn.completed']);
+    const msg = out[1] as Extract<AgentEventDraft, { type: 'message.completed' }>;
+    expect(msg.text).toContain('Voici les améliorations concrètes');
+    expect(msg.text).not.toContain('secret-val');
+    expect(out[2]).toMatchObject({ reason: 'completed', model: 'opencode/mimo-v2.6-flash-free' });
+  });
+
+  it('n’affiche pas le raisonnement quand une réponse texte normale existe, et signale un tour vide', () => {
+    const mapper = new OpenCodeEventMapper([], 'opencode/mimo-v2.6-flash-free');
+    const normal = [
+      { type: 'step_start', part: {} },
+      { type: 'reasoning', part: { text: 'Réflexion interne' } },
+      { type: 'text', part: { id: 'p1', text: 'Réponse normale' } },
+      { type: 'step_finish', part: { reason: 'stop', tokens: { input: 10, output: 5 }, cost: 0 } },
+    ].flatMap((l) => mapper.map(l));
+    expect(normal.map((e) => e.type)).toEqual(['message.delta', 'message.completed', 'turn.completed']);
+    expect((normal[1] as Extract<AgentEventDraft, { type: 'message.completed' }>).text).toBe(
+      'Réponse normale',
+    );
+
+    // Changement de modèle + tour qui s'arrête après un outil sans aucun texte final → erreur explicite
+    mapper.setModel('opencode-go/step-5');
+    mapper.resetTurn();
+    mapper.map({ type: 'step_start', part: {} });
+    mapper.map({
+      type: 'tool_use',
+      part: { id: 't1', tool: 'read', state: { status: 'completed', input: {}, output: 'ok' } },
+    });
+    mapper.map({ type: 'step_finish', part: { reason: 'tool-calls', tokens: { input: 5, output: 2 } } });
+    const ended = mapper.finish('completed');
+    expect(ended).toEqual([
+      expect.objectContaining({ type: 'error', code: 'opencode_empty_turn' }),
+      expect.objectContaining({
+        type: 'turn.completed',
+        reason: 'error',
+        model: 'opencode-go/step-5',
+      }),
+    ]);
+  });
 });
 
 describe('modèles et configuration', () => {
@@ -98,7 +145,14 @@ describe('modèles et configuration', () => {
     const restricted = JSON.parse(openCodeMcpConfig({}, true)) as {
       permission?: Record<string, string>;
     };
-    expect(restricted.permission).toEqual({ bash: 'deny', edit: 'deny', write: 'deny' });
+    expect(restricted.permission).toEqual({
+      bash: 'deny',
+      edit: 'deny',
+      write: 'deny',
+      external_directory: 'deny',
+      doom_loop: 'deny',
+      question: 'deny',
+    });
   });
   it('analyse `opencode models` (repli texte brut) avec noms lisibles et catégories', () => {
     expect(
@@ -445,11 +499,19 @@ describe('OpenCodeAdapter (processus simulé)', () => {
       await waitFor(() => events.some((e) => e.type === 'turn.completed'));
       const seen = JSON.parse(readFileSync(out, 'utf8')) as { argv: string[]; cfg: string };
       expect(seen.argv).toContain('--auto');
+      expect(seen.argv).toContain('--thinking');
       expect(seen.argv).not.toContain('--agent');
       expect(seen.argv).not.toContain('plan');
       expect(JSON.parse(seen.cfg)).toMatchObject({
         mcp: { m: { type: 'remote' } },
-        permission: { bash: 'deny', edit: 'deny', write: 'deny' },
+        permission: {
+          bash: 'deny',
+          edit: 'deny',
+          write: 'deny',
+          external_directory: 'deny',
+          doom_loop: 'deny',
+          question: 'deny',
+        },
       });
       await session.close();
     },

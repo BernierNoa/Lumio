@@ -63,7 +63,16 @@ export function openCodeMcpConfig(
   const config: Record<string, unknown> = {};
   if (Object.keys(mcp).length || !restrictTools) config['mcp'] = mcp;
   if (restrictTools) {
-    config['permission'] = { bash: 'deny', edit: 'deny', write: 'deny' };
+    // En mode headless, une règle `ask` (ex. `external_directory`, `doom_loop`, `question`) provoque un refus
+    // qui interrompt brutalement le tour sans réponse ; `deny` renvoie le refus au modèle pour qu'il réponde.
+    config['permission'] = {
+      bash: 'deny',
+      edit: 'deny',
+      write: 'deny',
+      external_directory: 'deny',
+      doom_loop: 'deny',
+      question: 'deny',
+    };
   }
   return JSON.stringify(config);
 }
@@ -141,7 +150,7 @@ class OpenCodeSession implements AdapterSession {
   }
 
   private buildArgs(prompt: string, files: readonly string[]): string[] {
-    const args = ['run', '--format', 'json'];
+    const args = ['run', '--format', 'json', '--thinking'];
     if (this.model) args.push('-m', this.model);
     if (this.effort) args.push('--variant', this.effort);
     if (this.mode === 'plan') args.push('--agent', 'plan');
@@ -262,6 +271,7 @@ class OpenCodeSession implements AdapterSession {
 
   async setModel(model: string): Promise<void> {
     this.model = qualifyModel(this.engine, model);
+    this.mapper.setModel(this.model ?? undefined);
     await Promise.resolve();
   }
 

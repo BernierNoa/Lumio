@@ -58,17 +58,30 @@ export class OpenCodeEventMapper {
   private cost = 0;
   private lastContext = 0;
   private done = false;
+  private hasText = false;
+  private hasTool = false;
+  private stepReasoning = '';
+  private model: string | undefined;
 
   constructor(
     private readonly secrets: readonly string[] = [],
-    private readonly model?: string,
-  ) {}
+    model?: string,
+  ) {
+    this.model = model;
+  }
+
+  setModel(model?: string): void {
+    this.model = model;
+  }
 
   resetTurn(): void {
     this.startedAt = Date.now();
     this.interrupted = false;
     this.input = this.output = this.cacheRead = this.cacheWrite = this.cost = this.lastContext = 0;
     this.done = false;
+    this.hasText = false;
+    this.hasTool = false;
+    this.stepReasoning = '';
   }
 
   markInterrupted(): void {
@@ -103,9 +116,38 @@ export class OpenCodeEventMapper {
     };
   }
 
+  /**
+   * Clôture un tour qui s'est terminé sans erreur ni interruption :
+   * - si le modèle a émis du texte normal, renvoie simplement `turn.completed` ;
+   * - si le modèle a tout écrit dans `reasoning` sans bloc `text` (ex. certains modèles gratuits OpenCode),
+   *   publie ce contenu en repli pour éviter un arrêt silencieux ;
+   * - s'il n'a produit ni texte ni raisonnement, émet une erreur explicite (`opencode_empty_turn`).
+   */
+  private finalizeCompleted(): AgentEventDraft[] {
+    if (this.interrupted) return [this.completed('interrupted')];
+    if (this.hasText) return [this.completed('completed')];
+    const reasoning = this.stepReasoning.trim();
+    if (reasoning) {
+      const messageId = `opencode-reasoning-${++this.seq}`;
+      const text = `> *Réponse extraite du raisonnement (le modèle n’a pas émis de texte final).*\n\n${reasoning}`;
+      this.hasText = true;
+      return [
+        { type: 'message.delta', messageId, text },
+        { type: 'message.completed', messageId, text },
+        this.completed('completed'),
+      ];
+    }
+    const message = this.hasTool
+      ? 'Le modèle s’est arrêté après ses appels d’outils sans formuler de réponse.'
+      : 'Le modèle s’est arrêté sans produire de réponse. Réessaie ou change de modèle.';
+    return [{ type: 'error', code: 'opencode_empty_turn', message }, this.completed('error')];
+  }
+
   /** Clôture manuelle (sortie du processus sans `step_finish` final). */
   finish(reason: 'completed' | 'interrupted' | 'error'): AgentEventDraft[] {
-    return this.done ? [] : [this.completed(reason)];
+    if (this.done) return [];
+    if (reason === 'completed') return this.finalizeCompleted();
+    return [this.completed(reason)];
   }
 
   map(raw: unknown): AgentEventDraft[] {
@@ -114,9 +156,21 @@ export class OpenCodeEventMapper {
     const type = str(m['type']);
     const part = obj(m['part']);
 
+    if (type === 'step_start') {
+      this.stepReasoning = '';
+      return [];
+    }
+
+    if (type === 'reasoning' && part) {
+      const text = this.clean(str(part['text']));
+      if (text) this.stepReasoning += (this.stepReasoning ? '\n' : '') + text;
+      return [];
+    }
+
     if (type === 'text' && part) {
       const text = this.clean(str(part['text']));
       if (!text.trim()) return [];
+      this.hasText = true;
       const messageId = `opencode-${str(part['id']) || ++this.seq}`;
       return [
         { type: 'message.delta', messageId, text },
@@ -125,6 +179,7 @@ export class OpenCodeEventMapper {
     }
 
     if (type === 'tool_use' && part) {
+      this.hasTool = true;
       const state = obj(part['state']);
       const id = str(part['callID']) || str(part['id']) || `opencode-tool-${++this.seq}`;
       const rawName = str(part['tool']);
@@ -155,7 +210,7 @@ export class OpenCodeEventMapper {
       this.lastContext = stepInput + stepCacheRead + num(cache?.['write']);
       // `tool-calls` : le modèle enchaîne sur un autre pas ; toute autre raison (`stop`, `length`…) clôt le tour.
       if (str(part['reason']) === 'tool-calls') return [];
-      return [this.completed(this.interrupted ? 'interrupted' : 'completed')];
+      return this.finalizeCompleted();
     }
 
     if (type === 'error') {

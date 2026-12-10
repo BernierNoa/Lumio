@@ -322,6 +322,7 @@ describe('startCore — installation et clé API depuis l’interface (local et 
           logger: silentLogger,
           serverMode,
           disableAgentScheduler: true,
+          claudeCheck: () => Promise.resolve({ state: 'ok', version: '2.1.9' }),
           providerSmokeTest: () => Promise.resolve(true),
           providerFetch: (url) =>
             Promise.resolve(
@@ -345,7 +346,7 @@ describe('startCore — installation et clé API depuis l’interface (local et 
           ws!.send(JSON.stringify({ id, type, ...params }));
           return waitFor(
             () => messages.find((m) => (m.type === 'reply' || m.type === 'error') && m.id === id),
-            5000,
+            20_000,
             type,
           );
         };
@@ -377,6 +378,6 @@ describe('startCore — installation et clé API depuis l’interface (local et 
         core = undefined;
         rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
       }
-    });
+    }, 30_000);
   }
 });

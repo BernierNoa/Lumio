@@ -220,7 +220,7 @@ describe('installation (ProviderSetup)', () => {
     await expect(s.setKey('deepseek', 'a b')).rejects.toThrow(/invalide/);
     await expect(s.setKey('claude', 'k')).rejects.toThrow(/clé API/);
     const again = new ProviderSetup({ dataDir: dir, secrets });
-    await again.load();
+    await again.ready();
     expect(again.hasKey('deepseek')).toBe(true);
     expect(await s.setKey('deepseek', '')).toBe(false);
     expect(s.hasKey('deepseek')).toBe(false);

@@ -204,7 +204,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     },
     smokeTest: options.providerSmokeTest ?? (async () => true),
   });
-  await providerSetup.load();
+  void providerSetup.ready();
   const ref: { mcp?: McpRegistry; agents?: AgentService; workflows?: WorkflowService } = {};
   const rawAdapters: Partial<Record<Engine, AgentAdapter>> = options.adapters ?? {
     claude: new ClaudeAdapter(),
@@ -1227,6 +1227,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           data: { check: await (options.claudeCheck ?? checkClaude)() },
         };
       case 'providers.status': {
+        await providerSetup.ready();
         const list = await (options.providersCheck
           ? options.providersCheck()
           : checkAllProviders({
@@ -1247,6 +1248,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         };
       }
       case 'providers.models':
+        await providerSetup.ready();
         if (m.provider === 'ollama' && options.serverMode) {
           throw new ProtocolError(
             'unsupported_capability',

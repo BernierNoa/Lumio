@@ -345,6 +345,8 @@ describe('vérification d’état des CLI (sans lire de jeton)', () => {
       ['claude', 'ok'],
       ['codex', 'not_logged_in'],
       ['agy', 'ok'],
+      ['opencode', 'error'],
+      ['deepseek', 'not_logged_in'],
     ]);
 
     const allWithOllama = await checkAllProviders({
@@ -379,6 +381,8 @@ describe('vérification d’état des CLI (sans lire de jeton)', () => {
       ['codex', 'ok'],
       ['agy', 'ok'],
       ['ollama', 'ok'],
+      ['opencode', 'error'],
+      ['deepseek', 'not_logged_in'],
     ]);
   });
 });

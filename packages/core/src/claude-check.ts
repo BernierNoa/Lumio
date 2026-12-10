@@ -37,6 +37,8 @@ export type Runner = (
   file: string,
   args: string[],
   timeoutMs: number,
+  /** Variables ajoutées à l'environnement du processus (ex. clé API d'un fournisseur). */
+  extraEnv?: Record<string, string>,
 ) => Promise<{ stdout: string; code: number | null; error?: string }>;
 
 const run: Runner = (file, args, timeoutMs) =>

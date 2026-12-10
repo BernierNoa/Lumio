@@ -25,7 +25,9 @@ import {
   McpServerInfo,
   McpTestResult,
   ProjectInfo,
+  Provider,
   ProviderModelInfo,
+  ProviderSetupProgress,
   ProviderStatus,
   SessionInfo,
   TerminalInfo,
@@ -206,6 +208,11 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('settings.update', z.object({ settings: AppSettings })),
   reply('claude.check', z.object({ check: ClaudeCheck })),
   reply('providers.status', z.object({ providers: z.array(ProviderStatus) })),
+  reply(
+    'providers.install',
+    z.object({ provider: Provider, version: z.string(), binary: z.string() }),
+  ),
+  reply('providers.setKey', z.object({ hasKey: z.boolean() })),
   reply('providers.models', z.object({ models: z.array(ProviderModelInfo), dynamic: z.boolean() })),
   reply('core.info', z.object({ info: CoreInfo })),
   reply('mcp.list', z.object({ servers: z.array(McpServerInfo) })),
@@ -276,6 +283,7 @@ export const ServerMessageSchema = z.union([
   z.object({ type: z.literal('workflow.removed'), workflowId: Id }),
   z.object({ type: z.literal('workflow.run.updated'), run: WorkflowRun }),
   z.object({ type: z.literal('voice.downloadProgress'), progress: VoiceDownloadProgress }),
+  z.object({ type: z.literal('providers.setup'), progress: ProviderSetupProgress }),
 ]);
 export type ServerMessage =
   | { type: 'event'; event: AgentEvent }
@@ -300,4 +308,5 @@ export type ServerMessage =
   | { type: 'workflow.updated'; workflow: WorkflowInfo }
   | { type: 'workflow.removed'; workflowId: string }
   | { type: 'workflow.run.updated'; run: WorkflowRun }
-  | { type: 'voice.downloadProgress'; progress: VoiceDownloadProgress };
+  | { type: 'voice.downloadProgress'; progress: VoiceDownloadProgress }
+  | { type: 'providers.setup'; progress: ProviderSetupProgress };

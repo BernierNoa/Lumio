@@ -55,10 +55,12 @@ export const sessions = sqliteTable('sessions', {
     onDelete: 'set null',
   }),
   title: text('title').notNull(),
-  provider: text('provider', { enum: ['claude', 'codex', 'agy', 'ollama'] })
+  provider: text('provider', { enum: ['claude', 'codex', 'agy', 'ollama', 'opencode', 'deepseek'] })
     .notNull()
     .default('claude'),
-  engine: text('engine', { enum: ['claude', 'codex', 'agy', 'ollama', 'fake'] }).notNull(),
+  engine: text('engine', {
+    enum: ['claude', 'codex', 'agy', 'ollama', 'opencode', 'deepseek', 'fake'],
+  }).notNull(),
   model: text('model'),
   effort: text('effort', { enum: ['low', 'medium', 'high', 'xhigh', 'max'] }),
   toolsEnabled: integer('tools_enabled', { mode: 'boolean' }),
@@ -88,7 +90,9 @@ export const agents = sqliteTable(
     instructions: text('instructions').notNull().default(''),
     mission: text('mission').notNull().default(''),
     context: text('context').notNull().default(''),
-    provider: text('provider', { enum: ['claude', 'codex', 'agy', 'ollama'] })
+    provider: text('provider', {
+      enum: ['claude', 'codex', 'agy', 'ollama', 'opencode', 'deepseek'],
+    })
       .notNull()
       .default('claude'),
     model: text('model'),

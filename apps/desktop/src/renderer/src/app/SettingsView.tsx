@@ -7,6 +7,7 @@ import {
   capabilitiesOf,
   modelsForProvider,
 } from './providers-ui';
+import { ProviderSetupPanel } from './ProviderSetupPanel';
 import { useEffect, useState, type ReactNode } from 'react';
 import { MODELS } from '../chat/controller';
 import { useChat, useRuntime } from '../chat/runtime';
@@ -534,6 +535,7 @@ export function SettingsView() {
                           )}
                         </div>
                       )}
+                      <ProviderSetupPanel provider={pr} status={st} />
                       {!caps.dynamicModels && (
                         <label className="mt-3 block text-xs text-fg-2">
                           Modèles configurés (un par ligne ou séparés par des virgules)

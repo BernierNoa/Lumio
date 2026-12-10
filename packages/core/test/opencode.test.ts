@@ -1,0 +1,372 @@
+import { decodeServerMessage, type AgentEventDraft, type ServerMessage } from '@lumio/protocol';
+import { createHash } from 'node:crypto';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import WebSocket from 'ws';
+import { silentLogger } from '../src/logger';
+import { startCore, type CoreHandle } from '../src/server';
+import { OpenCodeAdapter, openCodeMcpConfig, qualifyModel } from '../src/adapters/opencode';
+import { OpenCodeEventMapper, opencodeSessionIdOf } from '../src/adapters/opencode-mapper';
+import { classifyError } from '../src/errors';
+import { checkDeepseek, checkOpencode, parseOpencodeModels } from '../src/providers-check';
+import {
+  DEEPSEEK_SECRET_KEY,
+  OPENCODE_VERSION,
+  ProviderSetup,
+  extractFromTar,
+  opencodePlatformPackage,
+  verifyIntegrity,
+} from '../src/provider-setup';
+import { MemorySecretStore } from '../src/secrets';
+import { fixture, waitFor } from './helpers';
+
+const lines = (name: string) =>
+  readFileSync(fixture(name), 'utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l) as unknown);
+
+/** Archive tar minimale (un fichier) pour tester l'extraction sans dépendance. */
+function tarOf(path: string, content: Buffer): Buffer {
+  const header = Buffer.alloc(512);
+  header.write(path, 0, 'utf8');
+  header.write('0000755\0', 100);
+  header.write(content.length.toString(8).padStart(11, '0') + '\0', 124);
+  header.write('0', 156);
+  const padded = Buffer.alloc(Math.ceil(content.length / 512) * 512);
+  content.copy(padded);
+  return Buffer.concat([header, padded, Buffer.alloc(1024)]);
+}
+
+describe('OpenCodeEventMapper (flux réel de `opencode run --format json`)', () => {
+  it('traduit outil + texte + fin de tour avec les jetons cumulés', () => {
+    const mapper = new OpenCodeEventMapper([], 'opencode/big-pickle');
+    const out: AgentEventDraft[] = lines('opencode-stream.jsonl').flatMap((l) => mapper.map(l));
+    const types = out.map((e) => e.type);
+    expect(types).toEqual([
+      'tool.call',
+      'tool.result',
+      'message.delta',
+      'message.completed',
+      'turn.completed',
+    ]);
+    const call = out[0] as Extract<AgentEventDraft, { type: 'tool.call' }>;
+    expect(call.name).toBe('Read');
+    expect(call.input).toHaveProperty('file_path');
+    const done = out.at(-1) as Extract<AgentEventDraft, { type: 'turn.completed' }>;
+    expect(done).toMatchObject({ reason: 'completed', model: 'opencode/big-pickle' });
+    expect(done.usage?.inputTokens).toBeGreaterThan(0);
+    expect(mapper.finished).toBe(true);
+  });
+
+  it('une erreur d’API clôt le tour en erreur et masque les secrets', () => {
+    const mapper = new OpenCodeEventMapper(['fake']);
+    const out = lines('opencode-error.jsonl').flatMap((l) => mapper.map(l));
+    expect(out[0]).toMatchObject({ type: 'error', code: 'opencode_error' });
+    expect(JSON.stringify(out[0])).not.toMatch(/\bfake\b/);
+    expect(out[1]).toMatchObject({ type: 'turn.completed', reason: 'error' });
+  });
+
+  it('extrait l’identifiant de session', () => {
+    expect(opencodeSessionIdOf(lines('opencode-stream.jsonl')[0])).toMatch(/^ses_/);
+    expect(opencodeSessionIdOf({ type: 'x' })).toBeNull();
+  });
+});
+
+describe('modèles et configuration', () => {
+  it('DeepSeek qualifie les modèles et a un modèle par défaut', () => {
+    expect(qualifyModel('deepseek', 'deepseek-flash')).toBe('deepseek/deepseek-flash');
+    expect(qualifyModel('deepseek', 'deepseek/deepseek-v4-pro')).toBe('deepseek/deepseek-v4-pro');
+    expect(qualifyModel('deepseek', null)).toBe('deepseek/deepseek-v4-pro');
+    expect(qualifyModel('opencode', null)).toBeNull();
+  });
+  it('MCP : serveurs distants et locaux', () => {
+    const cfg = JSON.parse(
+      openCodeMcpConfig({
+        a: { type: 'http', url: 'http://127.0.0.1:1/mcp', headers: { Authorization: 'Bearer t' } },
+        b: { type: 'stdio', command: 'node', args: ['x.js'], env: { K: 'v' } },
+      }),
+    ) as { mcp: Record<string, Record<string, unknown>> };
+    expect(cfg.mcp['a']).toMatchObject({ type: 'remote', url: 'http://127.0.0.1:1/mcp' });
+    expect(cfg.mcp['b']).toMatchObject({ type: 'local', command: ['node', 'x.js'] });
+  });
+  it('analyse `opencode models`', () => {
+    expect(
+      parseOpencodeModels('opencode/big-pickle\nwarning: x\ndeepseek/deepseek-flash\n'),
+    ).toEqual([
+      { id: 'opencode/big-pickle', label: 'opencode/big-pickle' },
+      { id: 'deepseek/deepseek-flash', label: 'deepseek/deepseek-flash' },
+    ]);
+  });
+  it('401 DeepSeek est classé « connexion requise »', () => {
+    expect(classifyError('Authentication Fails, Your api key is invalid', 'deepseek')).toBe(
+      'auth_required',
+    );
+    expect(classifyError('spawn opencode ENOENT', 'opencode')).toBe('opencode_not_found');
+  });
+});
+
+describe('vérifications de connexion', () => {
+  const ok = (stdout: string) => () => Promise.resolve({ stdout, code: 0 });
+  it('OpenCode introuvable → installable', async () => {
+    const s = await checkOpencode({
+      runner: () => Promise.resolve({ stdout: '', code: null, error: 'ENOENT' }),
+    });
+    expect(s).toMatchObject({ state: 'not_found', canInstall: true });
+  });
+  it('OpenCode prêt : version et modèles dynamiques', async () => {
+    const s = await checkOpencode({
+      runner: (_f, args) => ok(args[0] === 'models' ? 'opencode/big-pickle\n' : '1.19.6\n')(),
+    });
+    expect(s).toMatchObject({ state: 'ok', version: '1.19.6' });
+    expect(s.models.map((m) => m.id)).toEqual(['opencode/big-pickle']);
+  });
+  it('DeepSeek : sans clé → non connecté ; avec clé → modèles deepseek/', async () => {
+    const runner = (_f: string, args: string[]) =>
+      ok(args[0] === 'models' ? 'deepseek/deepseek-flash\nopencode/x\n' : '1.19.6')();
+    expect(await checkDeepseek({ runner, hasDeepseekKey: false })).toMatchObject({
+      state: 'not_logged_in',
+      needsKey: true,
+      hasKey: false,
+    });
+    const s = await checkDeepseek({ runner, hasDeepseekKey: true });
+    expect(s).toMatchObject({ state: 'ok', hasKey: true });
+    expect(s.models.map((m) => m.id)).toEqual(['deepseek/deepseek-flash']);
+  });
+});
+
+describe('installation (ProviderSetup)', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'lumio-setup-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('paquet de plateforme et extraction tar', () => {
+    expect(opencodePlatformPackage('win32', 'x64')).toBe('opencode-windows-x64');
+    expect(opencodePlatformPackage('linux', 'arm64', false)).toBe('opencode-linux-arm64');
+    expect(opencodePlatformPackage('linux', 'x64', true)).toBe('opencode-linux-x64-musl');
+    expect(() => opencodePlatformPackage('freebsd', 'x64')).toThrow(/non prise en charge/);
+    const bin = Buffer.from('BINAIRE');
+    expect(extractFromTar(tarOf('package/bin/opencode', bin), '/bin/opencode')).toEqual(bin);
+    expect(extractFromTar(tarOf('package/README', bin), '/bin/opencode')).toBeNull();
+  });
+
+  it('vérifie l’empreinte SRI', () => {
+    const data = Buffer.from('abc');
+    const sri = `sha512-${createHash('sha512').update(data).digest('base64')}`;
+    expect(verifyIntegrity(data, sri)).toBe(true);
+    expect(verifyIntegrity(Buffer.from('abd'), sri)).toBe(false);
+    expect(verifyIntegrity(data, 'md5-xx')).toBe(false);
+  });
+
+  function setup(tarball: Buffer, integrity?: string, progress: string[] = []) {
+    const sri = integrity ?? `sha512-${createHash('sha512').update(tarball).digest('base64')}`;
+    const base = 'https://registry.npmjs.org';
+    const pkg = opencodePlatformPackage('linux', 'x64', false);
+    return new ProviderSetup({
+      dataDir: dir,
+      secrets: new MemorySecretStore(),
+      platform: 'linux',
+      arch: 'x64',
+      onProgress: (p) => progress.push(p.phase),
+      fetchFn: (url) => {
+        if (url === `${base}/${pkg}/${OPENCODE_VERSION}`)
+          return Promise.resolve(
+            Response.json({ dist: { tarball: `${base}/${pkg}/-/x.tgz`, integrity: sri } }),
+          );
+        if (url === `${base}/${pkg}/-/x.tgz`)
+          return Promise.resolve(new Response(new Uint8Array(tarball)));
+        return Promise.resolve(new Response('', { status: 404 }));
+      },
+    });
+  }
+
+  it('télécharge, vérifie, extrait et rend le binaire exécutable', async () => {
+    const progress: string[] = [];
+    const tgz = gzipSync(tarOf('package/bin/opencode', Buffer.from('#!/bin/sh\necho 1.19.6\n')));
+    const s = setup(tgz, undefined, progress);
+    expect(s.managedBinary()).toBeUndefined();
+    const r = await s.install('opencode');
+    expect(r.version).toBe(OPENCODE_VERSION);
+    expect(existsSync(r.binary)).toBe(true);
+    expect(s.managedBinary()).toBe(r.binary);
+    expect(s.binary()).toBe(r.binary);
+    expect(progress).toEqual(
+      expect.arrayContaining(['start', 'download', 'verify', 'extract', 'done']),
+    );
+  });
+
+  it('rejette une empreinte invalide sans rien installer', async () => {
+    const progress: string[] = [];
+    const tgz = gzipSync(tarOf('package/bin/opencode', Buffer.from('x')));
+    const s = setup(tgz, 'sha512-AAAA', progress);
+    await expect(s.install('deepseek')).rejects.toThrow(/Empreinte invalide/);
+    expect(s.managedBinary()).toBeUndefined();
+    expect(progress.at(-1)).toBe('error');
+  });
+
+  it('clé DeepSeek : rangée dans le SecretStore, exposée seulement en variable d’environnement', async () => {
+    const secrets = new MemorySecretStore();
+    const s = new ProviderSetup({ dataDir: dir, secrets });
+    expect(await s.setKey('deepseek', '  sk-abc  ')).toBe(true);
+    expect(await secrets.get(DEEPSEEK_SECRET_KEY)).toBe('sk-abc');
+    expect(s.envFor('deepseek')).toEqual({ DEEPSEEK_API_KEY: 'sk-abc' });
+    expect(s.envFor('opencode')).toEqual({});
+    await expect(s.setKey('deepseek', 'a b')).rejects.toThrow(/invalide/);
+    await expect(s.setKey('claude', 'k')).rejects.toThrow(/clé API/);
+    const again = new ProviderSetup({ dataDir: dir, secrets });
+    await again.load();
+    expect(again.hasKey('deepseek')).toBe(true);
+    expect(await s.setKey('deepseek', '')).toBe(false);
+    expect(s.hasKey('deepseek')).toBe(false);
+  });
+});
+
+describe('OpenCodeAdapter (processus simulé)', () => {
+  let dir: string;
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'lumio-oc-adapter-'));
+  });
+  afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+  it('lance `run --format json`, passe la clé DeepSeek par l’environnement et reprend la session', async () => {
+    const out = join(dir, 'out.json');
+    const script = join(dir, 'fake-opencode');
+    const stream = readFileSync(fixture('opencode-stream.jsonl'), 'utf8');
+    writeFileSync(
+      script,
+      `#!/usr/bin/env node\nconst fs=require('fs');\nfs.writeFileSync(${JSON.stringify(out)}, JSON.stringify({argv:process.argv.slice(2),key:process.env.DEEPSEEK_API_KEY,cfg:process.env.OPENCODE_CONFIG_CONTENT}));\nprocess.stdout.write(${JSON.stringify(stream)});\n`,
+    );
+    chmodSync(script, 0o755);
+    const events: AgentEventDraft[] = [];
+    let engineSession: string | null = null;
+    const adapter = new OpenCodeAdapter({
+      engine: 'deepseek',
+      binary: () => script,
+      extraEnv: () => ({ DEEPSEEK_API_KEY: 'sk-test' }),
+    });
+    const session = adapter.start(
+      {
+        cwd: dir,
+        model: 'deepseek-flash',
+        permissionMode: 'auto',
+        systemPromptAppend: 'Tu es un agent.',
+        mcpServers: { m: { type: 'http', url: 'http://127.0.0.1:2/mcp', headers: {} } },
+      },
+      {
+        emit: (d) => events.push(d),
+        setEngineSessionId: (id) => (engineSession = id),
+        crash: (e) => {
+          throw e;
+        },
+      },
+    );
+    session.send('Bonjour');
+    await waitFor(() => events.some((e) => e.type === 'turn.completed'));
+    const seen = JSON.parse(readFileSync(out, 'utf8')) as {
+      argv: string[];
+      key: string;
+      cfg: string;
+    };
+    expect(seen.key).toBe('sk-test');
+    expect(seen.argv).toEqual(
+      expect.arrayContaining([
+        'run',
+        '--format',
+        'json',
+        '-m',
+        'deepseek/deepseek-flash',
+        '--auto',
+      ]),
+    );
+    expect(seen.argv.at(-1)).toContain('Tu es un agent.');
+    expect(seen.argv.at(-1)).toContain('Bonjour');
+    expect(seen.argv.at(-2)).toBe('--');
+    expect(JSON.parse(seen.cfg)).toHaveProperty('mcp.m');
+    expect(engineSession).toMatch(/^ses_/);
+    expect(events.filter((e) => e.type === 'turn.completed')).toHaveLength(1);
+    await session.close();
+  });
+});
+
+describe('startCore — installation et clé API depuis l’interface (local et --server)', () => {
+  const TOKEN = 'opencode-test-token-0123456789abcdef';
+  let core: CoreHandle | undefined;
+  let ws: WebSocket | undefined;
+  afterEach(async () => {
+    ws?.terminate();
+    await core?.close();
+    core = undefined;
+  });
+
+  for (const serverMode of [false, true]) {
+    it(`providers.install / providers.setKey (${serverMode ? 'serveur distant' : 'local'})`, async () => {
+      const tgz = gzipSync(tarOf('package/bin/opencode', Buffer.from('#!/bin/sh\n')));
+      const sri = `sha512-${createHash('sha512').update(tgz).digest('base64')}`;
+      const pkg = opencodePlatformPackage();
+      const data = mkdtempSync(join(tmpdir(), 'lumio-core-setup-'));
+      try {
+        core = await startCore({
+          token: TOKEN,
+          dataDir: data,
+          logger: silentLogger,
+          serverMode,
+          disableAgentScheduler: true,
+          providerSmokeTest: () => Promise.resolve(true),
+          providerFetch: (url) =>
+            Promise.resolve(
+              url.endsWith(`/${OPENCODE_VERSION}`)
+                ? Response.json({
+                    dist: { tarball: `https://registry.npmjs.org/${pkg}/-/x.tgz`, integrity: sri },
+                  })
+                : new Response(new Uint8Array(tgz)),
+            ),
+        });
+        ws = new WebSocket(`${core.url}/?token=${TOKEN}`);
+        await new Promise<void>((resolve, reject) => {
+          ws!.once('open', () => resolve());
+          ws!.once('error', reject);
+        });
+        const messages: ServerMessage[] = [];
+        ws.on('message', (d) => messages.push(decodeServerMessage(d.toString())));
+        let n = 0;
+        const request = (type: string, params: Record<string, unknown> = {}) => {
+          const id = `r${++n}`;
+          ws!.send(JSON.stringify({ id, type, ...params }));
+          return waitFor(
+            () => messages.find((m) => (m.type === 'reply' || m.type === 'error') && m.id === id),
+            5000,
+            type,
+          );
+        };
+
+        const inst = await request('providers.install', { provider: 'deepseek' });
+        expect(inst).toMatchObject({ type: 'reply', command: 'providers.install' });
+        expect(
+          messages.some((m) => m.type === 'providers.setup' && m.progress.phase === 'done'),
+        ).toBe(true);
+        const key = await request('providers.setKey', { provider: 'deepseek', key: 'sk-xyz' });
+        expect(key).toMatchObject({
+          type: 'reply',
+          command: 'providers.setKey',
+          data: { hasKey: true },
+        });
+        const bad = await request('providers.setKey', { provider: 'claude', key: 'x' });
+        expect(bad.type).toBe('error');
+        const status = await request('providers.status');
+        if (status.type !== 'reply' || status.command !== 'providers.status')
+          throw new Error('status');
+        const names = status.data.providers.map((p) => p.provider);
+        expect(names).toEqual(expect.arrayContaining(['opencode', 'deepseek']));
+        // La valeur de la clé ne transite jamais vers l'interface.
+        expect(JSON.stringify(messages)).not.toContain('sk-xyz');
+      } finally {
+        rmSync(data, { recursive: true, force: true });
+      }
+    });
+  }
+});

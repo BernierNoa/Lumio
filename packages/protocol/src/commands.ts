@@ -334,6 +334,13 @@ export const clientCommands = [
   cmd('providers.status', {}),
   /** Rafraîchit la liste des modèles pour un fournisseur. */
   cmd('providers.models', { provider: Provider }),
+  /**
+   * Télécharge et installe le fournisseur sur la machine du cœur (OpenCode, DeepSeek) ; la progression arrive par
+   * `providers.setup`. Marche à l'identique en local et sur un serveur distant.
+   */
+  cmd('providers.install', { provider: Provider }),
+  /** Enregistre (ou supprime avec une chaîne vide) la clé API d'un fournisseur (DeepSeek). Jamais renvoyée. */
+  cmd('providers.setKey', { provider: Provider, key: z.string().max(500) }),
   cmd('core.info', {}),
   cmd('mcp.list', {}),
   cmd('mcp.add', { server: McpServerInput }),

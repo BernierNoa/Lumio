@@ -131,11 +131,27 @@ export const OLLAMA_CAPABILITIES: AdapterCapabilities = {
   compact: false,
 };
 
+/** OpenCode (et DeepSeek, piloté par le même binaire) : un processus par tour, permissions statiques. */
+export const OPENCODE_CAPABILITIES: AdapterCapabilities = {
+  dynamicPermissions: false,
+  staticPermissionsOnly: true,
+  interrupt: true,
+  resume: true,
+  mcpInjection: true,
+  streamingInput: false,
+  dynamicModels: true,
+  chatNoTools: false,
+  switchModelMidSession: true,
+  compact: false,
+};
+
 export const CAPABILITIES_BY_PROVIDER: Record<Provider, AdapterCapabilities> = {
   claude: CLAUDE_CAPABILITIES,
   codex: CODEX_CAPABILITIES,
   agy: AGY_CAPABILITIES,
   ollama: OLLAMA_CAPABILITIES,
+  opencode: OPENCODE_CAPABILITIES,
+  deepseek: OPENCODE_CAPABILITIES,
 };
 
 export interface AgentAdapter {

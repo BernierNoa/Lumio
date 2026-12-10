@@ -8,7 +8,14 @@ import {
 } from '@lumio/protocol';
 import { activeMachine } from '../remote/machine';
 
-export const PROVIDERS: readonly Provider[] = ['claude', 'codex', 'agy', 'ollama'];
+export const PROVIDERS: readonly Provider[] = [
+  'claude',
+  'codex',
+  'agy',
+  'ollama',
+  'opencode',
+  'deepseek',
+];
 
 export const PROVIDER_INFO: Record<
   Provider,
@@ -55,6 +62,24 @@ export const PROVIDER_INFO: Record<
     loginCommand: 'ollama serve',
     limitNote:
       'Modèles 100 % locaux sans abonnement ni quota, liste dynamique. Disponible uniquement en local (pas sur serveur distant).',
+  },
+  opencode: {
+    name: 'OpenCode',
+    vendor: 'open source',
+    short: 'OpenCode',
+    dotClass: 'bg-accent',
+    loginCommand: 'opencode auth login',
+    limitNote:
+      'Agent de code open source : modèles gratuits sans compte, ou tes propres comptes (opencode auth login). Permissions statiques, liste de modèles dynamique.',
+  },
+  deepseek: {
+    name: 'DeepSeek',
+    vendor: 'DeepSeek',
+    short: 'DeepSeek',
+    dotClass: 'bg-danger',
+    loginCommand: 'Clé API DeepSeek',
+    limitNote:
+      'Piloté par OpenCode avec ta clé API DeepSeek (facturation au jeton chez DeepSeek, aucune limite d’abonnement). Permissions statiques.',
   },
 };
 
@@ -104,6 +129,30 @@ export const FALLBACK_CAPABILITIES: Record<Provider, AdapterCapabilities> = {
     streamingInput: true,
     dynamicModels: true,
     chatNoTools: true,
+    switchModelMidSession: true,
+    compact: false,
+  },
+  opencode: {
+    dynamicPermissions: false,
+    staticPermissionsOnly: true,
+    interrupt: true,
+    resume: true,
+    mcpInjection: true,
+    streamingInput: false,
+    dynamicModels: true,
+    chatNoTools: false,
+    switchModelMidSession: true,
+    compact: false,
+  },
+  deepseek: {
+    dynamicPermissions: false,
+    staticPermissionsOnly: true,
+    interrupt: true,
+    resume: true,
+    mcpInjection: true,
+    streamingInput: false,
+    dynamicModels: true,
+    chatNoTools: false,
     switchModelMidSession: true,
     compact: false,
   },

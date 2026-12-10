@@ -105,6 +105,8 @@ describe('réglages globaux et surcharges par projet', () => {
       codex: false,
       agy: true,
       ollama: true,
+      opencode: true,
+      deepseek: true,
     });
     repo.setSetting('customModels', { claude: ['claude-sonnet-5-5'], codex: ['gpt-5.4'], agy: [] });
     expect(settings.get().customModels.ollama).toEqual([]);

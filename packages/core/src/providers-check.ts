@@ -20,19 +20,28 @@ const run: Runner = (file, args, timeoutMs, extraEnv) =>
     delete env['GOOGLE_API_KEY'];
     delete env['DEEPSEEK_API_KEY'];
     Object.assign(env, extraEnv);
-    execFile(
-      file,
-      args,
-      { timeout: timeoutMs, windowsHide: true, maxBuffer: 512 * 1024, env },
-      (err, stdout) => {
-        const code = (err as { code?: unknown } | null)?.code;
-        resolve({
-          stdout: String(stdout),
-          code: err ? (typeof code === 'number' ? code : null) : 0,
-          ...(err ? { error: (err as { code?: string }).code ?? err.message } : {}),
-        });
-      },
-    );
+    try {
+      execFile(
+        file,
+        args,
+        { timeout: timeoutMs, windowsHide: true, maxBuffer: 512 * 1024, env },
+        (err, stdout) => {
+          const code = (err as { code?: unknown } | null)?.code;
+          resolve({
+            stdout: String(stdout),
+            code: err ? (typeof code === 'number' ? code : null) : 0,
+            ...(err ? { error: (err as { code?: string }).code ?? err.message } : {}),
+          });
+        },
+      );
+    } catch (e) {
+      // Windows : un binaire invalide fait lever `spawn` de façon synchrone.
+      resolve({
+        stdout: '',
+        code: null,
+        error: (e as { code?: string }).code ?? (e instanceof Error ? e.message : String(e)),
+      });
+    }
   });
 
 export function parseAgyModels(stdout: string): ProviderModelInfo[] {
@@ -348,6 +357,14 @@ export async function checkDeepseek(opts: ProviderCheckOptions = {}): Promise<Pr
     };
   }
   const v = /\d+\.\d+\.\d+/.exec(version.stdout)?.[0];
+  if (version.code !== 0) {
+    return {
+      ...base,
+      state: 'error',
+      models: fallback,
+      message: 'Le binaire OpenCode ne démarre pas : réinstalle-le depuis Lumio.',
+    };
+  }
   if (!hasKey) {
     return {
       ...base,

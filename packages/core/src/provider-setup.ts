@@ -88,6 +88,8 @@ export interface ProviderSetupOptions {
   fetchFn?: SetupFetch;
   platform?: NodeJS.Platform;
   arch?: string;
+  /** Linux musl (Alpine) : détecté par défaut ; forçable pour les tests. */
+  musl?: boolean;
   onProgress?: (p: ProviderSetupProgress) => void;
   /** Contrôle exécuté après l'installation (défaut : aucun) : `binary --version` doit répondre. */
   smokeTest?: (binary: string) => Promise<boolean>;
@@ -103,9 +105,22 @@ export class ProviderSetup {
     this.fetchFn = o.fetchFn ?? ((url, init) => fetch(url, init));
   }
 
-  /** Charge les clés enregistrées (à appeler au démarrage du cœur). */
-  async load(): Promise<void> {
-    this.deepseekKey = (await this.o.secrets.get(DEEPSEEK_SECRET_KEY)) || undefined;
+  private loading: Promise<void> | null = null;
+
+  /**
+   * Charge les clés enregistrées. Ne bloque jamais le démarrage du cœur : le SecretStore de l'app passe par
+   * le processus principal, qui n'est pas forcément prêt. Idempotent ; un échec est réessayé au prochain appel.
+   */
+  ready(): Promise<void> {
+    this.loading ??= this.o.secrets
+      .get(DEEPSEEK_SECRET_KEY)
+      .then((v) => {
+        this.deepseekKey = v || undefined;
+      })
+      .catch(() => {
+        this.loading = null;
+      });
+    return this.loading;
   }
 
   private dir(): string {
@@ -192,7 +207,7 @@ export class ProviderSetup {
       throw new ProtocolError('adapter_error', message);
     };
     try {
-      const pkg = opencodePlatformPackage(this.o.platform, this.o.arch);
+      const pkg = opencodePlatformPackage(this.o.platform, this.o.arch, this.o.musl);
       this.progress(provider, {
         phase: 'start',
         message: `Recherche de ${pkg}@${OPENCODE_VERSION}…`,

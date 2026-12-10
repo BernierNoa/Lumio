@@ -43,19 +43,28 @@ export type Runner = (
 
 const run: Runner = (file, args, timeoutMs) =>
   new Promise((resolve) => {
-    execFile(
-      file,
-      args,
-      { timeout: timeoutMs, windowsHide: true, maxBuffer: 256 * 1024, env: cleanEnv() },
-      (err, stdout) => {
-        const code = (err as { code?: unknown } | null)?.code;
-        resolve({
-          stdout: String(stdout),
-          code: err ? (typeof code === 'number' ? code : null) : 0,
-          ...(err ? { error: (err as { code?: string }).code ?? err.message } : {}),
-        });
-      },
-    );
+    try {
+      execFile(
+        file,
+        args,
+        { timeout: timeoutMs, windowsHide: true, maxBuffer: 256 * 1024, env: cleanEnv() },
+        (err, stdout) => {
+          const code = (err as { code?: unknown } | null)?.code;
+          resolve({
+            stdout: String(stdout),
+            code: err ? (typeof code === 'number' ? code : null) : 0,
+            ...(err ? { error: (err as { code?: string }).code ?? err.message } : {}),
+          });
+        },
+      );
+    } catch (e) {
+      // Windows : un binaire invalide fait lever `spawn` de façon synchrone.
+      resolve({
+        stdout: '',
+        code: null,
+        error: (e as { code?: string }).code ?? (e instanceof Error ? e.message : String(e)),
+      });
+    }
   });
 
 /** Environnement du contrôle : jamais de clé API (seule la connexion `claude login` compte). */

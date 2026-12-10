@@ -69,6 +69,10 @@ export default tseslint.config(
     languageOptions: { globals: { ...globals.browser } },
   },
   {
+    files: ['apps/desktop/src/renderer/public/sw.js'],
+    languageOptions: { globals: { ...globals.serviceworker } },
+  },
+  {
     files: ['apps/desktop/src/renderer/**/*.{ts,tsx}'],
     rules: { 'no-restricted-imports': ['error', rendererRestriction] },
   },

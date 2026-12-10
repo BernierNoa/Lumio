@@ -115,6 +115,8 @@ export const AgentInfo = z.object({
   mcp: z.boolean(),
   /** Peut écrire aux autres agents (MCP `lumio_agents`). */
   talk: z.boolean(),
+  /** Agent « code » : travaille dans ce projet (conversation de code : lecture, édition, commandes). null = agent classique. */
+  projectId: z.string().nullable().default(null),
   schedule: z.string().nullable(),
   scheduleEnabled: z.boolean(),
   /** Si vrai, chaque exécution planifiée repart d'un contexte moteur neuf (seul le dernier compte rendu est gardé). */
@@ -142,6 +144,7 @@ export const AgentDraft = z
     effort: Effort.nullable().default(null),
     mcp: z.boolean().default(true),
     talk: z.boolean().default(true),
+    projectId: z.string().min(1).nullable().default(null),
     schedule: CronExpr.nullable().default(null),
     scheduleEnabled: z.boolean().default(false),
     freshSessionOnCron: z.boolean().default(false),
@@ -162,6 +165,7 @@ export const AgentPatch = z
     effort: Effort.nullable().optional(),
     mcp: z.boolean().optional(),
     talk: z.boolean().optional(),
+    projectId: z.string().min(1).nullable().optional(),
     schedule: CronExpr.nullable().optional(),
     scheduleEnabled: z.boolean().optional(),
     freshSessionOnCron: z.boolean().optional(),

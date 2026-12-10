@@ -317,6 +317,7 @@ describe('Vague 2 â€” compaction universelle, auto-compaction, continuation fraÃ
         effort: null,
         mcp: false,
         talk: false,
+        projectId: null,
         schedule: '0 8 * * *',
         scheduleEnabled: true,
         freshSessionOnCron: true,

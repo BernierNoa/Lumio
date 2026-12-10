@@ -151,6 +151,38 @@ describe('Agents', () => {
     expect(r.agent).toMatchObject({ lastRunTrigger: 'manual', lastRunAt: clock });
   });
 
+  it('agent code : conversation de code dans le projet, avec le contexte de l’agent', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lumio-agent-proj-'));
+    try {
+      new Repo(storage.db).insertProject({
+        id: 'p1',
+        name: 'Projet',
+        path: dir,
+        createdAt: 1,
+        useClaudeSettings: false,
+        useClaudeSettingsOverride: null,
+        includeConnectorsOverride: null,
+      });
+      expect(() => agents.create(draft({ name: 'X', projectId: 'absent' }))).toThrow(
+        /Projet inconnu/,
+      );
+      const a = agents.create(draft({ name: 'Dev', mission: 'Relire le code', projectId: 'p1' }));
+      const { session } = agents.ensureSession(a.id);
+      expect(session).toMatchObject({ kind: 'code', projectId: 'p1', permissionMode: 'auto' });
+      expect(session.cwd).toBe(dir);
+      const done = idle(session.id);
+      await agents.run(a.id, 'manual');
+      await done;
+      expect(started.at(-1)?.systemPromptAppend).toContain('Relire le code');
+      // Repasser en agent classique repart d'une conversation de chat.
+      const u = await agents.update(a.id, { projectId: null });
+      expect(u.sessionId).toBeNull();
+      expect(agents.ensureSession(a.id).session.kind).toBe('chat');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('un agent écrit à un autre et reçoit sa réponse', async () => {
     const a = agents.create(draft({ name: 'Chef' }));
     agents.create(draft({ name: 'Expert' }));

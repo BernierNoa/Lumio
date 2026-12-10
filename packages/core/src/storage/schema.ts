@@ -95,6 +95,8 @@ export const agents = sqliteTable(
     effort: text('effort', { enum: ['low', 'medium', 'high', 'xhigh', 'max'] }),
     mcp: integer('mcp', { mode: 'boolean' }).notNull().default(true),
     talk: integer('talk', { mode: 'boolean' }).notNull().default(true),
+    /** Agent « code » : projet dans lequel il travaille (null = agent classique, conversation de chat). */
+    projectId: text('project_id').references(() => projects.id, { onDelete: 'set null' }),
     schedule: text('schedule'),
     scheduleEnabled: integer('schedule_enabled', { mode: 'boolean' }).notNull().default(false),
     freshSessionOnCron: integer('fresh_session_on_cron', { mode: 'boolean' })

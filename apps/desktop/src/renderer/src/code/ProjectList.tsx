@@ -3,6 +3,7 @@ import type { ProjectInfo, Provider, SessionInfo } from '@lumio/protocol';
 import { PROVIDER_INFO, enabledProviderList, modelsForProvider } from '../app/providers-ui';
 import { useMemo, useState } from 'react';
 import { useChat, useRuntime } from '../chat/runtime';
+import { useAgentSessionIds } from '../agents/hooks';
 import { ConfirmDialog } from '../shell/ConfirmDialog';
 import { openMobileDetail } from '../shell/mobile';
 import {
@@ -475,15 +476,17 @@ export function ProjectList({
     () => Object.values(projects).sort((a, b) => a.createdAt - b.createdAt),
     [projects],
   );
+  const agentSessions = useAgentSessionIds();
   const byProject = useMemo(() => {
     const m = new Map<string, SessionInfo[]>();
     for (const s of Object.values(sessions)) {
-      if (s.kind !== 'code' || !s.projectId) continue;
+      // Les conversations des agents code vivent dans la page Agents, pas dans la liste des sessions du projet.
+      if (s.kind !== 'code' || !s.projectId || agentSessions.has(s.id)) continue;
       m.set(s.projectId, [...(m.get(s.projectId) ?? []), s]);
     }
     for (const arr of m.values()) arr.sort((a, b) => b.updatedAt - a.updatedAt);
     return m;
-  }, [sessions]);
+  }, [sessions, agentSessions]);
 
   return (
     <section

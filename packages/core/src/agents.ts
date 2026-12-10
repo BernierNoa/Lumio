@@ -17,7 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { silentLogger, type Logger } from './logger';
 import type { SessionManager } from './session-manager';
 import type { LumioDb } from './storage/db';
-import { agents } from './storage/schema';
+import { agents, projects } from './storage/schema';
 
 type AgentRow = typeof agents.$inferSelect;
 
@@ -115,6 +115,13 @@ export class AgentService {
 
   // ---------- écriture ----------
 
+  /** Un agent « code » doit pointer un projet existant (le chemin, lui, est revalidé à la création de la session). */
+  private ensureProject(projectId: string | null | undefined): void {
+    if (!projectId) return;
+    const p = this.db.select().from(projects).where(eq(projects.id, projectId)).get();
+    if (!p) throw new ProtocolError('unknown_project', `Projet inconnu : ${projectId}`);
+  }
+
   private ensureUniqueName(name: string, exceptId?: string): void {
     const other = this.byName(name);
     if (other && other.id !== exceptId)
@@ -123,6 +130,7 @@ export class AgentService {
 
   create(draft: AgentDraft): AgentInfo {
     this.ensureUniqueName(draft.name);
+    this.ensureProject(draft.projectId);
     const now = this.now();
     const row: AgentRow = {
       id: randomUUID(),
@@ -156,6 +164,7 @@ export class AgentService {
   async update(id: string, patch: AgentPatch): Promise<AgentInfo> {
     const current = this.row(id);
     if (patch.name !== undefined) this.ensureUniqueName(patch.name, id);
+    this.ensureProject(patch.projectId);
     const set: Partial<AgentRow> = { ...patch };
     if (patch.name !== undefined) set.name = patch.name.trim();
     if (patch.role !== undefined) set.role = patch.role.trim();
@@ -163,7 +172,9 @@ export class AgentService {
     const sid = current.sessionId;
     if (sid && this.manager.list().some((s) => s.id === sid)) {
       // Moteur ou modèle changés : appliqués à la conversation (un changement de fournisseur repart de zéro).
-      if (patch.provider !== undefined && patch.provider !== current.provider) {
+      // Un changement de projet (ou le passage agent classique ↔ agent code) change la nature de la conversation.
+      const projectChanged = patch.projectId !== undefined && patch.projectId !== current.projectId;
+      if (projectChanged || (patch.provider !== undefined && patch.provider !== current.provider)) {
         await this.manager.delete(sid);
         return this.touch(id, { sessionId: null });
       }
@@ -205,7 +216,9 @@ export class AgentService {
       : undefined;
     if (existing) return { agent: this.info(r), session: existing };
     const session = this.manager.create({
-      kind: 'chat',
+      // Agent code : vraie conversation de code dans le projet (le cwd est résolu par le core), sinon chat isolé.
+      kind: r.projectId ? 'code' : 'chat',
+      ...(r.projectId ? { projectId: r.projectId } : {}),
       provider: r.provider,
       engine: this.options.engineFor(r.provider),
       title: `Agent · ${r.name}`,
@@ -222,7 +235,7 @@ export class AgentService {
     const a = this.ofSession(sessionId);
     if (!a) return undefined;
     const parts = [
-      `Tu es « ${a.name} », un agent autonome de Lumio. Tu as ta propre mémoire de conversation, tu peux ` +
+      `Tu es « ${a.name} », un agent autonome de Lumio.${a.projectId ? ' Tu travailles dans le dossier du projet (ton répertoire courant) : tu peux lire, chercher, modifier le code et lancer des commandes.' : ''} Tu as ta propre mémoire de conversation, tu peux ` +
         "agir sans que l'utilisateur te le demande (exécutions planifiées) et tu rends compte de ce que tu as fait, " +
         'brièvement et en français.',
       `<agent name="${escapeAttr(a.name)}">`,

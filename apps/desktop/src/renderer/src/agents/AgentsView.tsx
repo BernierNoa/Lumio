@@ -11,6 +11,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { availableProviders, modelsForProvider, PROVIDER_INFO } from '../app/providers-ui';
 import { StatusBanners } from '../chat/ChatView';
 import { ConversationView } from '../chat/ConversationView';
+import { CodeConversation } from '../code/CodeConversation';
 import { formatWhen } from '../chat/groups';
 import { useChat, useRuntime } from '../chat/runtime';
 import { ConfirmDialog } from '../shell/ConfirmDialog';
@@ -181,19 +182,26 @@ export function Toggle({
   label,
   hint,
   testId,
+  disabled,
 }: {
   checked: boolean;
   onChange: (v: boolean) => void;
   label: string;
   hint: string;
   testId?: string;
+  disabled?: boolean;
 }) {
   return (
-    <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-line px-3 py-2.5 hover:bg-panel-3">
+    <label
+      className={`flex items-start gap-3 rounded-lg border border-line px-3 py-2.5 ${
+        disabled ? 'opacity-60' : 'cursor-pointer hover:bg-panel-3'
+      }`}
+    >
       <input
         type="checkbox"
         className="mt-0.5 accent-[var(--color-accent)]"
         checked={checked}
+        disabled={disabled}
         data-testid={testId}
         onChange={(e) => onChange(e.target.checked)}
       />
@@ -292,6 +300,11 @@ function AgentConfig({ agent }: { agent: AgentInfo }) {
   const { agents } = useRuntime();
   const providers = useChat((s) => s.providers);
   const settings = useChat((s) => s.settings);
+  const projects = useChat((s) => s.projects);
+  const projectList = useMemo(
+    () => Object.values(projects).sort((a, b) => a.createdAt - b.createdAt),
+    [projects],
+  );
   const [form, setForm] = useState(agent);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -315,6 +328,7 @@ function AgentConfig({ agent }: { agent: AgentInfo }) {
       'model',
       'mcp',
       'talk',
+      'projectId',
       'schedule',
       'scheduleEnabled',
       'freshSessionOnCron',
@@ -431,6 +445,28 @@ function AgentConfig({ agent }: { agent: AgentInfo }) {
           label="Accès aux serveurs MCP"
           hint="Les serveurs MCP globaux et le navigateur intégré ; leurs outils sont acceptés automatiquement."
         />
+        <Toggle
+          checked={form.projectId !== null}
+          testId="agent-code"
+          onChange={(v) => set('projectId', v ? (projectList[0]?.id ?? null) : null)}
+          label="Agent code"
+          hint={
+            projectList.length
+              ? 'L’agent travaille dans un projet : il lit, cherche, modifie le code et lance des commandes, comme dans l’onglet Code. Ses actions sont acceptées automatiquement.'
+              : 'Ajoute d’abord un projet dans l’onglet Code pour pouvoir en confier un à l’agent.'
+          }
+          disabled={!projectList.length && form.projectId === null}
+        />
+        {form.projectId !== null && (
+          <Field label="Projet" hint="changer repart d’une conversation neuve">
+            <Select
+              ariaLabel="Projet de l’agent"
+              value={form.projectId}
+              options={projectList.map((p) => ({ value: p.id, label: p.name }))}
+              onChange={(v) => set('projectId', v)}
+            />
+          </Field>
+        )}
         <Toggle
           checked={form.talk}
           onChange={(v) => set('talk', v)}
@@ -665,7 +701,11 @@ function AgentPage({ agent }: { agent: AgentInfo }) {
       {tab === 'conversation' ? (
         <div className="flex min-h-0 flex-1 flex-col" aria-label="Conversation de l’agent">
           <StatusBanners />
-          <ConversationView />
+          {agent.projectId ? (
+            <CodeConversation sessionId={agent.sessionId} />
+          ) : (
+            <ConversationView />
+          )}
         </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto">

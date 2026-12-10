@@ -105,6 +105,13 @@ export class AgentsController {
       const r = await this.client.request({ type: 'agent.update', agentId: id, patch });
       if (r.command === 'agent.update') this.upsert(r.data.agent);
       this.store.setState({ error: null });
+      // Conversation réinitialisée (changement de fournisseur ou de projet) : on rouvre la nouvelle.
+      if (
+        r.command === 'agent.update' &&
+        !r.data.agent.sessionId &&
+        this.store.getState().openId === id
+      )
+        await this.open(id);
     } catch (e) {
       this.fail(e);
     }
@@ -161,7 +168,13 @@ export function describeCron(expr: string): string {
   if (/^\d+$/.test(dom) && dow === '*' && /^\d+$/.test(mi) && /^\d+$/.test(h))
     return `le ${dom === '1' ? '1er' : dom} de chaque mois à ${h} h ${two(mi)}`;
   if (dom !== '*') return expr;
-  if (/^\d(,\d)+$/.test(dow) && /^\d+$/.test(mi) && /^\d+$/.test(h) && dow !== '6,0' && dow !== '0,6') {
+  if (
+    /^\d(,\d)+$/.test(dow) &&
+    /^\d+$/.test(mi) &&
+    /^\d+$/.test(h) &&
+    dow !== '6,0' &&
+    dow !== '0,6'
+  ) {
     const names = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
     const list = [...new Set(dow.split(',').map((d) => Number(d) % 7))]
       .sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7))

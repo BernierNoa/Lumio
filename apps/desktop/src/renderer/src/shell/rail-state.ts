@@ -42,13 +42,13 @@ export function activityOf(
   route: string,
   agentSessions: ReadonlySet<string> = new Set(),
 ): { waiting: number; working: number } {
-  const kind = route === 'chat' || route === 'agents' ? 'chat' : route === 'code' ? 'code' : null;
-  if (!kind) return { waiting: 0, working: 0 };
+  if (route !== 'chat' && route !== 'agents' && route !== 'code') return { waiting: 0, working: 0 };
   let waiting = 0;
   let working = 0;
   for (const s of sessions) {
-    if (s.kind !== kind) continue;
-    if (kind === 'chat' && agentSessions.has(s.id ?? '') !== (route === 'agents')) continue;
+    // Une conversation d'agent (chat ou code) compte pour la page Agents, jamais pour le Chat ni le Code.
+    const isAgent = agentSessions.has(s.id ?? '');
+    if (route === 'agents' ? !isAgent : isAgent || s.kind !== route) continue;
     if (s.status === 'waiting') waiting += 1;
     else if (s.status === 'working') working += 1;
   }

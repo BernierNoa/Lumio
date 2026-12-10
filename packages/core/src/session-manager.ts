@@ -247,12 +247,13 @@ export class SessionManager {
     if (mcp?.statuses.length)
       this.emit(sessionId, { type: 'mcp.status', servers: mcp.statuses }, live);
     // Projet du Chat / Agent + éventuel résumé de compaction synthétique (avant la création d'engineSessionId).
-    const agentContext =
-      session.kind === 'chat' ? this.options.agents?.contextOf(session.id) : undefined;
+    // Agent : contexte propre à l'agent, qu'il soit « chat » ou « code » (agent attaché à un projet).
+    const agentContext = this.options.agents?.contextOf(session.id);
     const baseContext =
-      session.kind === 'chat'
-        ? (agentContext ?? this.options.chatProjects?.contextOf(session.chatProjectId))
-        : undefined;
+      agentContext ??
+      (session.kind === 'chat'
+        ? this.options.chatProjects?.contextOf(session.chatProjectId)
+        : undefined);
     const chatAgentsHint =
       session.kind === 'chat' && !agentContext && mcp?.servers[AGENTS_MCP_NAME]
         ? CHAT_AGENTS_HINT

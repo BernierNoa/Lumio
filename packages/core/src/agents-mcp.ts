@@ -148,6 +148,12 @@ export async function createAgentsMcpServer(
             .optional()
             .describe('Accès aux serveurs MCP globaux et au navigateur intégré'),
           talk: z.boolean().optional().describe('Autoriser la discussion avec les autres agents'),
+          projectId: z
+            .string()
+            .min(1)
+            .nullable()
+            .optional()
+            .describe('Agent code : identifiant du projet Lumio dans lequel il travaille, ou null'),
           schedule: CronExpr.nullable()
             .optional()
             .describe('Expression cron à 5 champs (min heure jour mois jour-semaine), ou null'),

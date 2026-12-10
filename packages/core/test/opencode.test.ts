@@ -93,6 +93,12 @@ describe('modèles et configuration', () => {
     ) as { mcp: Record<string, Record<string, unknown>> };
     expect(cfg.mcp['a']).toMatchObject({ type: 'remote', url: 'http://127.0.0.1:1/mcp' });
     expect(cfg.mcp['b']).toMatchObject({ type: 'local', command: ['node', 'x.js'] });
+    expect(cfg).not.toHaveProperty('permission');
+
+    const restricted = JSON.parse(openCodeMcpConfig({}, true)) as {
+      permission?: Record<string, string>;
+    };
+    expect(restricted.permission).toEqual({ bash: 'deny', edit: 'deny', write: 'deny' });
   });
   it('analyse `opencode models` (repli texte brut) avec noms lisibles et catégories', () => {
     expect(
@@ -402,6 +408,49 @@ describe('OpenCodeAdapter (processus simulé)', () => {
       expect(JSON.parse(seen.cfg)).toHaveProperty('mcp.m');
       expect(engineSession).toMatch(/^ses_/);
       expect(events.filter((e) => e.type === 'turn.completed')).toHaveLength(1);
+      await session.close();
+    },
+  );
+
+  it.skipIf(process.platform === 'win32')(
+    'agent sans projet (restrictTools + auto) passe --auto sans --agent plan et refuse bash/edit/write',
+    async () => {
+      const out = join(dir, 'agent-out.json');
+      const script = join(dir, 'fake-opencode-agent');
+      const stream = readFileSync(fixture('opencode-stream.jsonl'), 'utf8');
+      writeFileSync(
+        script,
+        `#!/usr/bin/env node\nconst fs=require('fs');\nfs.writeFileSync(${JSON.stringify(out)}, JSON.stringify({argv:process.argv.slice(2),cfg:process.env.OPENCODE_CONFIG_CONTENT}));\nprocess.stdout.write(${JSON.stringify(stream)});\n`,
+      );
+      chmodSync(script, 0o755);
+      const events: AgentEventDraft[] = [];
+      const adapter = new OpenCodeAdapter({ engine: 'opencode', binary: () => script });
+      const session = adapter.start(
+        {
+          cwd: dir,
+          model: 'opencode-go/claude-haiku-5-5',
+          permissionMode: 'auto',
+          restrictTools: true,
+          mcpServers: { m: { type: 'http', url: 'http://127.0.0.1:2/mcp', headers: {} } },
+        },
+        {
+          emit: (d) => events.push(d),
+          setEngineSessionId: () => undefined,
+          crash: (e) => {
+            throw e;
+          },
+        },
+      );
+      session.send('Exécute ta mission');
+      await waitFor(() => events.some((e) => e.type === 'turn.completed'));
+      const seen = JSON.parse(readFileSync(out, 'utf8')) as { argv: string[]; cfg: string };
+      expect(seen.argv).toContain('--auto');
+      expect(seen.argv).not.toContain('--agent');
+      expect(seen.argv).not.toContain('plan');
+      expect(JSON.parse(seen.cfg)).toMatchObject({
+        mcp: { m: { type: 'remote' } },
+        permission: { bash: 'deny', edit: 'deny', write: 'deny' },
+      });
       await session.close();
     },
   );

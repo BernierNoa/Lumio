@@ -56,8 +56,9 @@ commandes `providers.install` et `providers.setKey` s'exécutent donc là-bas).
   0600 sur un serveur), transmise au processus uniquement par la variable d'environnement `DEEPSEEK_API_KEY`, et
   n'est jamais renvoyée à l'interface ni écrite dans les journaux. Les modèles `deepseek/*` sont listés par
   `opencode models deepseek`.
-- Permissions : statiques. Le mode Plan et les conversations sans outil utilisent l'agent `plan` d'OpenCode
-  (lecture seule) ; le mode Auto passe `--auto`. Les serveurs MCP de Lumio sont injectés via
-  `OPENCODE_CONFIG_CONTENT`.
+- Permissions : statiques. Le mode Plan utilise l'agent `plan` d'OpenCode (lecture seule) ; le mode Auto (y compris
+  les agents) passe `--auto`. Dans le Chat et les agents sans projet, `bash`, `edit` et `write` sont refusés via
+  `OPENCODE_CONFIG_CONTENT` afin que les outils MCP s'exécutent en mode Auto sans commande dangereuse. Les serveurs
+  MCP de Lumio sont injectés via `OPENCODE_CONFIG_CONTENT`.
 - Limites : binaires `-baseline` (processeurs sans AVX2) non gérés ; OpenCode n'a pas de prompt système ajoutable,
   le contexte (agent, mémoire…) est donc préfixé au premier message.

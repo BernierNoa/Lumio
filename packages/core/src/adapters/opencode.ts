@@ -35,8 +35,15 @@ export function qualifyModel(engine: 'opencode' | 'deepseek', model: string | nu
   return model;
 }
 
-/** Configuration MCP d'OpenCode (variable `OPENCODE_CONFIG_CONTENT`) : serveurs HTTP distants et locaux. */
-export function openCodeMcpConfig(servers: Record<string, SdkMcpServer>): string {
+/**
+ * Configuration d'OpenCode (variable `OPENCODE_CONFIG_CONTENT`) : serveurs MCP (distants et locaux) et,
+ * en mode restreint (Chat / agents sans projet), blocage des outils shell et d'édition sans passer par
+ * l'agent `plan` (qui empêche `--auto` et place le modèle en mode planification).
+ */
+export function openCodeMcpConfig(
+  servers: Record<string, SdkMcpServer>,
+  restrictTools = false,
+): string {
   const mcp: Record<string, unknown> = {};
   for (const [name, srv] of Object.entries(servers)) {
     if (srv.type === 'stdio') {
@@ -53,13 +60,20 @@ export function openCodeMcpConfig(servers: Record<string, SdkMcpServer>): string
       };
     }
   }
-  return JSON.stringify({ mcp });
+  const config: Record<string, unknown> = {};
+  if (Object.keys(mcp).length || !restrictTools) config['mcp'] = mcp;
+  if (restrictTools) {
+    config['permission'] = { bash: 'deny', edit: 'deny', write: 'deny' };
+  }
+  return JSON.stringify(config);
 }
 
 /**
  * Adaptateur OpenCode (`opencode run --format json`), un processus par tour, reprise par `--session`.
- * Permissions : OpenCode accepte ses outils par défaut ; le mode Plan / Chat sans outil utilise l'agent `plan`
- * (lecture seule). Aucun jeton OAuth n'est lu : les comptes sont gérés par `opencode auth login`.
+ * Permissions : `--agent plan` uniquement en mode Plan explicite, `--auto` en mode Auto (y compris pour les
+ * agents). En mode restreint (Chat / agents sans projet), `bash`, `edit` et `write` sont refusés via
+ * `OPENCODE_CONFIG_CONTENT` pour laisser les outils MCP s'exécuter en mode Auto sans commande dangereuse.
+ * Aucun jeton OAuth n'est lu : les comptes sont gérés par `opencode auth login` ou la clé du trousseau.
  */
 export class OpenCodeAdapter implements AgentAdapter {
   readonly engine: Engine;
@@ -117,7 +131,12 @@ class OpenCodeSession implements AdapterSession {
     if (this.engine === 'opencode') delete env['DEEPSEEK_API_KEY'];
     if (this.engine === 'deepseek') delete env['OPENCODE_API_KEY'];
     const servers = this.start.mcpServers ?? {};
-    if (Object.keys(servers).length) env['OPENCODE_CONFIG_CONTENT'] = openCodeMcpConfig(servers);
+    if (Object.keys(servers).length || this.start.restrictTools) {
+      env['OPENCODE_CONFIG_CONTENT'] = openCodeMcpConfig(
+        servers,
+        Boolean(this.start.restrictTools),
+      );
+    }
     return env;
   }
 
@@ -125,7 +144,7 @@ class OpenCodeSession implements AdapterSession {
     const args = ['run', '--format', 'json'];
     if (this.model) args.push('-m', this.model);
     if (this.effort) args.push('--variant', this.effort);
-    if (this.start.restrictTools || this.mode === 'plan') args.push('--agent', 'plan');
+    if (this.mode === 'plan') args.push('--agent', 'plan');
     else if (this.mode === 'auto') args.push('--auto');
     if (this.sessionId) args.push('--session', this.sessionId);
     for (const f of files) args.push('--file', f);

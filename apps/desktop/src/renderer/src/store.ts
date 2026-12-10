@@ -15,6 +15,7 @@ import {
   type McpServerInfo,
   type ProjectInfo,
   type Provider,
+  type ProviderSetupProgress,
   type ProviderStatus,
   type ServerMessage,
   type SessionInfo,
@@ -149,6 +150,8 @@ export interface ChatState {
   claude: ClaudeState;
   providers: ProviderStatus[];
   providersLoaded: boolean;
+  /** Dernière progression d'installation par fournisseur (OpenCode, DeepSeek). */
+  providerSetup: Partial<Record<Provider, ProviderSetupProgress>>;
   draftChatProvider: Provider | null;
   draftChatModel: string | null;
   /** Effort choisi pour la prochaine conversation (null : défaut du modèle). */
@@ -206,6 +209,7 @@ const initial = (): ChatState => ({
   claude: { phase: 'unknown' },
   providers: [],
   providersLoaded: false,
+  providerSetup: {},
   draftChatProvider: null,
   draftChatModel: null,
   draftChatEffort: null,
@@ -403,6 +407,9 @@ export function createChatStore() {
     },
     setProviders(providers: ProviderStatus[]) {
       set({ providers, providersLoaded: true });
+    },
+    setProviderSetup(progress: ProviderSetupProgress) {
+      set((s) => ({ providerSetup: { ...s.providerSetup, [progress.provider]: progress } }));
     },
     setDraftChatProvider(draftChatProvider: Provider | null) {
       set({ draftChatProvider });
@@ -633,6 +640,7 @@ export function createChatStore() {
       if (m.type === 'event') actions.pushEvent(m.event);
       else if (m.type === 'session.updated') actions.upsertSession(m.session);
       else if (m.type === 'session.removed') actions.removeSession(m.sessionId);
+      else if (m.type === 'providers.setup') actions.setProviderSetup(m.progress);
       else if (m.type === 'project.updated') actions.upsertProject(m.project);
       else if (m.type === 'project.removed') actions.removeProject(m.projectId);
       else if (m.type === 'terminal.exit') actions.markTerminalExited(m.terminalId, m.code);

@@ -37,13 +37,25 @@ export function ErrorCard({
   provider?: Provider;
 }) {
   const info = PROVIDER_INFO[provider];
+  if (item.code === 'auth_required' && provider === 'deepseek') {
+    return (
+      <Card role="alert" className="border-danger/50" data-testid="error-auth">
+        <h3 className="text-sm font-semibold text-danger">Clé API DeepSeek refusée</h3>
+        <p className="mt-1 text-sm text-fg-2">
+          DeepSeek a refusé la clé (absente, invalide ou sans crédit). Vérifie-la ou remplace-la
+          dans Réglages → Fournisseurs, puis renvoie ton message.
+        </p>
+      </Card>
+    );
+  }
   if (item.code === 'auth_required') {
     return (
       <Card role="alert" className="border-danger/50" data-testid="error-auth">
         <h3 className="text-sm font-semibold text-danger">{info.name} n’est pas connecté</h3>
         <p className="mt-1 text-sm text-fg-2">
-          Lumio utilise ta connexion {info.name} (ton abonnement), jamais une clé API. Ouvre un
-          terminal, connecte-toi, puis renvoie ton message :
+          {provider === 'opencode'
+            ? 'Le compte du modèle choisi n’est pas connecté. Ouvre un terminal, connecte-le, puis renvoie ton message :'
+            : `Lumio utilise ta connexion ${info.name} (ton abonnement), jamais une clé API. Ouvre un terminal, connecte-toi, puis renvoie ton message :`}
         </p>
         <CopyCommand command={info.loginCommand} />
       </Card>
@@ -94,6 +106,18 @@ export function ErrorCard({
           installé. Démarre Ollama (ou télécharge le modèle), puis renvoie ton message :
         </p>
         <CopyCommand command="ollama serve" />
+        <p className="mt-2 font-mono text-xs text-fg-2">{item.message}</p>
+      </Card>
+    );
+  }
+  if (item.code === 'opencode_not_found') {
+    return (
+      <Card role="alert" className="border-danger/50" data-testid="error-not-found">
+        <h3 className="text-sm font-semibold text-danger">OpenCode est introuvable</h3>
+        <p className="mt-1 text-sm text-fg-2">
+          Installe-le en un clic depuis Réglages → Fournisseurs (sur la machine affichée : ce PC ou
+          le serveur distant).
+        </p>
         <p className="mt-2 font-mono text-xs text-fg-2">{item.message}</p>
       </Card>
     );

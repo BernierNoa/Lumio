@@ -1,10 +1,12 @@
 # Fournisseurs et modèles (Phase 8)
 
-Lumio pilote trois fournisseurs via leurs **CLI officiels** avec tes abonnements personnels (sans clé API, sans jamais lire ni copier de jeton OAuth) :
+Lumio pilote ses fournisseurs via leurs **CLI officiels** avec tes abonnements personnels (sans jamais lire ni copier de jeton OAuth), plus OpenCode et DeepSeek qui s'installent depuis l'interface :
 
 - **Claude (Anthropic)** — Claude Agent SDK / `claude`
 - **ChatGPT (OpenAI)** — Codex CLI (`codex exec --json`)
 - **Gemini (Google)** — Antigravity CLI (`agy -p= --output-format stream-json --input-format stream-json`)
+- **OpenCode** — agent de code open source (`opencode run --format json`) : modèles gratuits sans compte, ou tes comptes via `opencode auth login`
+- **DeepSeek** — piloté par le même binaire OpenCode avec ta clé API DeepSeek (`DEEPSEEK_API_KEY`, facturation au jeton chez DeepSeek)
 
 ## Tableau des capacités
 
@@ -35,3 +37,24 @@ L'interface et le cœur s'adaptent aux capacités déclarées par chaque adaptat
 
 - **Usage personnel uniquement** : chaque CLI est invoqué tel quel, uniquement sur action directe de l'utilisateur dans Lumio (pas de polling autonome, pas de redistribution avec abonnements grand public). Voir le détail des sources dans [docs/spikes-providers.md](spikes-providers.md).
 - **Windows** : la validation réelle de `codex` et `agy` sous Windows reste à effectuer (les tests réels et Playwright de la Phase 8 ont tourné sous Linux).
+
+## OpenCode et DeepSeek : installation et connexion depuis Lumio (Réglages → Fournisseurs)
+
+Tout se passe **sur la machine du cœur affiché** : ce PC, ou un serveur distant (l'interface y est branchée, les
+commandes `providers.install` et `providers.setKey` s'exécutent donc là-bas).
+
+- **Installer** : Lumio télécharge le paquet npm de la plateforme (`opencode-<os>-<arch>`, version épinglée
+  `1.19.6`) directement depuis le registre, **vérifie l'empreinte SHA-512**, extrait le binaire dans
+  `<données>/providers/opencode/<version>/` (aucun droit administrateur, ni npm ni Node requis). Sur un serveur,
+  c'est `~/.lumio-server/data/providers/`. Linux/macOS/Windows, x64 et arm64.
+- **OpenCode** : modèles gratuits utilisables sans compte. « Connecter un compte… » ouvre le terminal de la
+  machine affichée où lancer `opencode auth login` (les comptes restent gérés par OpenCode, Lumio ne lit rien).
+- **DeepSeek** : colle ta clé API ; elle est rangée dans le SecretStore du cœur (safeStorage sur ce PC, fichier
+  0600 sur un serveur), transmise au processus uniquement par la variable d'environnement `DEEPSEEK_API_KEY`, et
+  n'est jamais renvoyée à l'interface ni écrite dans les journaux. Les modèles `deepseek/*` sont listés par
+  `opencode models deepseek`.
+- Permissions : statiques. Le mode Plan et les conversations sans outil utilisent l'agent `plan` d'OpenCode
+  (lecture seule) ; le mode Auto passe `--auto`. Les serveurs MCP de Lumio sont injectés via
+  `OPENCODE_CONFIG_CONTENT`.
+- Limites : binaires `-baseline` (processeurs sans AVX2) non gérés ; OpenCode n'a pas de prompt système ajoutable,
+  le contexte (agent, mémoire…) est donc préfixé au premier message.

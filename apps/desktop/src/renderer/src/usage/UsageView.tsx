@@ -56,6 +56,8 @@ const MISSING_LIMIT_HINT: Record<Provider, string> = {
   codex: 'Lue depuis les sessions Codex locales (~/.codex/sessions).',
   agy: 'Clique sur « Vérifier les quotas » pour interroger agy (/usage).',
   ollama: 'Modèles locaux sans limite d’abonnement.',
+  opencode: 'Pas de quota d’abonnement suivi par Lumio.',
+  deepseek: 'Facturation au jeton chez DeepSeek, sans limite d’abonnement.',
 };
 
 function WindowGauge({

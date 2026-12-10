@@ -4,12 +4,15 @@ import { VoiceEngine, VoiceId, VoiceInputMode, VoiceLanguage, WhisperModelId } f
 export const SessionKind = z.enum(['chat', 'code']);
 export type SessionKind = z.infer<typeof SessionKind>;
 
-/** Fournisseur d'agent choisi par l'utilisateur (Claude, ChatGPT, Gemini, ou Ollama local). */
-export const Provider = z.enum(['claude', 'codex', 'agy', 'ollama']);
+/**
+ * Fournisseur d'agent choisi par l'utilisateur (Claude, ChatGPT, Gemini, Ollama local, OpenCode, ou DeepSeek).
+ * DeepSeek est piloté par OpenCode (même binaire) avec une clé API DeepSeek rangée dans le SecretStore.
+ */
+export const Provider = z.enum(['claude', 'codex', 'agy', 'ollama', 'opencode', 'deepseek']);
 export type Provider = z.infer<typeof Provider>;
 
 /** `fake` n'existe que pour les tests et le CLI de démonstration. */
-export const Engine = z.enum(['claude', 'codex', 'agy', 'ollama', 'fake']);
+export const Engine = z.enum(['claude', 'codex', 'agy', 'ollama', 'opencode', 'deepseek', 'fake']);
 export type Engine = z.infer<typeof Engine>;
 
 /** Capacités déclarées par chaque adaptateur ; le cœur et l'UI s'y adaptent sans rien simuler en silence. */
@@ -61,8 +64,24 @@ export const ProviderStatus = z.object({
   loginCommand: z.string(),
   capabilities: AdapterCapabilities,
   models: z.array(ProviderModelInfo),
+  /** Lumio sait télécharger et installer ce fournisseur sur la machine du cœur (local ou serveur distant). */
+  canInstall: z.boolean().optional(),
+  /** Le fournisseur se connecte avec une clé API saisie dans Lumio (rangée dans le SecretStore du cœur). */
+  needsKey: z.boolean().optional(),
+  /** Une clé API est enregistrée (jamais sa valeur). */
+  hasKey: z.boolean().optional(),
 });
 export type ProviderStatus = z.infer<typeof ProviderStatus>;
+
+/** Progression d'une installation de fournisseur (`providers.install`), poussée au fil de l'eau. */
+export const ProviderSetupProgress = z.object({
+  provider: Provider,
+  phase: z.enum(['start', 'download', 'verify', 'extract', 'done', 'error']),
+  message: z.string(),
+  /** Avancement 0..1 du téléchargement quand il est connu. */
+  ratio: z.number().min(0).max(1).optional(),
+});
+export type ProviderSetupProgress = z.infer<typeof ProviderSetupProgress>;
 
 export const DEFAULT_MODELS_BY_PROVIDER: Record<Provider, readonly ProviderModelInfo[]> = {
   claude: [
@@ -85,6 +104,14 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<Provider, readonly ProviderModel
     { id: 'llama3.2', label: 'Llama 3.2' },
     { id: 'qwen2.5-coder:7b', label: 'Qwen 2.5 Coder (7B)' },
     { id: 'mistral', label: 'Mistral' },
+  ],
+  opencode: [
+    { id: 'opencode/big-pickle', label: 'OpenCode · Big Pickle (gratuit)' },
+    { id: 'opencode/deepseek-v4.1-flash-free', label: 'OpenCode · DeepSeek V4.1 Flash (gratuit)' },
+  ],
+  deepseek: [
+    { id: 'deepseek/deepseek-v4-pro', label: 'DeepSeek V4 Pro' },
+    { id: 'deepseek/deepseek-flash', label: 'DeepSeek Flash' },
   ],
 };
 
@@ -389,6 +416,8 @@ export const EnabledProviders = z.object({
   codex: z.boolean(),
   agy: z.boolean(),
   ollama: z.boolean().default(true),
+  opencode: z.boolean().default(true),
+  deepseek: z.boolean().default(true),
 });
 
 export const CustomModelsByProvider = z.object({
@@ -396,6 +425,8 @@ export const CustomModelsByProvider = z.object({
   codex: z.array(z.string().min(1).max(120)).max(50),
   agy: z.array(z.string().min(1).max(120)).max(50),
   ollama: z.array(z.string().min(1).max(120)).max(50).default([]),
+  opencode: z.array(z.string().min(1).max(120)).max(50).default([]),
+  deepseek: z.array(z.string().min(1).max(120)).max(50).default([]),
 });
 
 export const OllamaUrl = z
@@ -508,12 +539,21 @@ export const DEFAULT_SETTINGS: AppSettings = {
   defaultCodeProvider: 'claude',
   defaultCodeModel: 'claude-sonnet-5-5',
   defaultCodeEffort: null,
-  enabledProviders: { claude: true, codex: true, agy: true, ollama: true },
+  enabledProviders: {
+    claude: true,
+    codex: true,
+    agy: true,
+    ollama: true,
+    opencode: true,
+    deepseek: true,
+  },
   customModels: {
     claude: DEFAULT_MODELS_BY_PROVIDER.claude.map((m) => m.id),
     codex: DEFAULT_MODELS_BY_PROVIDER.codex.map((m) => m.id),
     agy: DEFAULT_MODELS_BY_PROVIDER.agy.map((m) => m.id),
     ollama: [],
+    opencode: [],
+    deepseek: [],
   },
   ollamaUrl: 'http://127.0.0.1:11434',
   browserForAgent: true,

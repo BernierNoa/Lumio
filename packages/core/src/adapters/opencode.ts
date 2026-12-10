@@ -1,0 +1,263 @@
+import type { Effort, Engine, PermissionMode } from '@lumio/protocol';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import {
+  CAPABILITIES_BY_PROVIDER,
+  type AdapterMedia,
+  type AdapterSession,
+  type AdapterSink,
+  type AdapterStartOptions,
+  type AgentAdapter,
+} from '../adapter';
+import { redactSecrets } from '../mcp/redact';
+import type { SdkMcpServer } from '../mcp/launch';
+import { OpenCodeEventMapper, opencodeSessionIdOf } from './opencode-mapper';
+
+export interface OpenCodeAdapterOptions {
+  /** `opencode` (modèles/comptes d'OpenCode) ou `deepseek` (même binaire, clé API DeepSeek). */
+  engine?: 'opencode' | 'deepseek';
+  /** Chemin du binaire, résolu à chaque démarrage (installation gérée par Lumio, sinon `opencode` du PATH). */
+  binary?: () => string;
+  /** Variables ajoutées à l'environnement du processus (ex. `DEEPSEEK_API_KEY`), évaluées à chaque tour. */
+  extraEnv?: () => Record<string, string>;
+  env?: NodeJS.ProcessEnv;
+}
+
+export const DEEPSEEK_DEFAULT_MODEL = 'deepseek/deepseek-v4-pro';
+
+/** Préfixe de modèle imposé par moteur : `deepseek` n'accepte que des modèles `deepseek/…`. */
+export function qualifyModel(engine: 'opencode' | 'deepseek', model: string | null): string | null {
+  if (!model) return engine === 'deepseek' ? DEEPSEEK_DEFAULT_MODEL : null;
+  if (engine === 'deepseek' && !model.includes('/')) return `deepseek/${model}`;
+  return model;
+}
+
+/** Configuration MCP d'OpenCode (variable `OPENCODE_CONFIG_CONTENT`) : serveurs HTTP distants et locaux. */
+export function openCodeMcpConfig(servers: Record<string, SdkMcpServer>): string {
+  const mcp: Record<string, unknown> = {};
+  for (const [name, srv] of Object.entries(servers)) {
+    if (srv.type === 'stdio') {
+      mcp[name] = {
+        type: 'local',
+        command: [srv.command, ...srv.args],
+        ...(Object.keys(srv.env).length ? { environment: srv.env } : {}),
+      };
+    } else {
+      mcp[name] = {
+        type: 'remote',
+        url: srv.url,
+        ...(Object.keys(srv.headers).length ? { headers: srv.headers } : {}),
+      };
+    }
+  }
+  return JSON.stringify({ mcp });
+}
+
+/**
+ * Adaptateur OpenCode (`opencode run --format json`), un processus par tour, reprise par `--session`.
+ * Permissions : OpenCode accepte ses outils par défaut ; le mode Plan / Chat sans outil utilise l'agent `plan`
+ * (lecture seule). Aucun jeton OAuth n'est lu : les comptes sont gérés par `opencode auth login`.
+ */
+export class OpenCodeAdapter implements AgentAdapter {
+  readonly engine: Engine;
+  readonly capabilities;
+
+  constructor(private readonly options: OpenCodeAdapterOptions = {}) {
+    this.engine = options.engine ?? 'opencode';
+    this.capabilities =
+      CAPABILITIES_BY_PROVIDER[this.engine === 'deepseek' ? 'deepseek' : 'opencode'];
+  }
+
+  start(start: AdapterStartOptions, sink: AdapterSink): AdapterSession {
+    return new OpenCodeSession(this.options, this.engine as 'opencode' | 'deepseek', start, sink);
+  }
+}
+
+class OpenCodeSession implements AdapterSession {
+  private readonly mapper: OpenCodeEventMapper;
+  private sessionId: string | null;
+  private mode: PermissionMode;
+  private model: string | null;
+  private effort: Effort | null;
+  private activeChild: ChildProcess | null = null;
+  private interrupted = false;
+  private closed = false;
+  private pendingContext: string | null;
+
+  constructor(
+    private readonly opts: OpenCodeAdapterOptions,
+    private readonly engine: 'opencode' | 'deepseek',
+    private readonly start: AdapterStartOptions,
+    private readonly sink: AdapterSink,
+  ) {
+    this.sessionId = start.resume ?? null;
+    this.mode = start.permissionMode;
+    this.model = qualifyModel(engine, start.model ?? null);
+    this.effort = start.effort ?? null;
+    this.pendingContext = start.systemPromptAppend?.trim() || null;
+    this.mapper = new OpenCodeEventMapper(start.secretValues ?? [], this.model ?? undefined);
+    const servers = Object.keys(start.mcpServers ?? {});
+    if (servers.length) {
+      this.sink.emit({
+        type: 'mcp.status',
+        servers: servers.map((name) => ({ name, status: 'pending' as const })),
+      });
+    }
+  }
+
+  private buildEnv(): NodeJS.ProcessEnv {
+    const env: NodeJS.ProcessEnv = {
+      ...(this.opts.env ?? process.env),
+      ...(this.opts.extraEnv?.() ?? {}),
+    };
+    // Clés d'autres fournisseurs : jamais transmises par hasard ; DeepSeek n'arrive que via `extraEnv`.
+    if (this.engine === 'opencode') delete env['DEEPSEEK_API_KEY'];
+    const servers = this.start.mcpServers ?? {};
+    if (Object.keys(servers).length) env['OPENCODE_CONFIG_CONTENT'] = openCodeMcpConfig(servers);
+    return env;
+  }
+
+  private buildArgs(prompt: string, files: readonly string[]): string[] {
+    const args = ['run', '--format', 'json'];
+    if (this.model) args.push('-m', this.model);
+    if (this.effort) args.push('--variant', this.effort === 'xhigh' ? 'max' : this.effort);
+    if (this.start.restrictTools || this.mode === 'plan') args.push('--agent', 'plan');
+    else if (this.mode === 'auto') args.push('--auto');
+    if (this.sessionId) args.push('--session', this.sessionId);
+    for (const f of files) args.push('--file', f);
+    // `--` : le message n'est jamais pris pour une option (il peut commencer par un tiret).
+    args.push('--', prompt);
+    return args;
+  }
+
+  send(text: string, media?: readonly AdapterMedia[]): void {
+    if (this.closed || this.activeChild) return;
+    this.interrupted = false;
+    this.mapper.resetTurn();
+    const binary = this.opts.binary?.() ?? process.env['LUMIO_OPENCODE_BIN'] ?? 'opencode';
+    const files: string[] = [];
+    const pdfBlocks: string[] = [];
+    let tempDir: string | null = null;
+    const cleanupTemp = () => {
+      if (!tempDir) return;
+      rmSync(tempDir, { recursive: true, force: true });
+      tempDir = null;
+    };
+    for (const m of media ?? []) {
+      if (m.kind === 'image') {
+        if (m.filePath) files.push(m.filePath);
+        else {
+          tempDir ??= mkdtempSync(join(tmpdir(), 'lumio-opencode-img-'));
+          const ext = m.mediaType.split('/')[1]?.replace('jpeg', 'jpg') ?? 'png';
+          const fp = join(tempDir, `${m.id}.${ext}`);
+          writeFileSync(fp, m.data, { mode: 0o600 });
+          files.push(fp);
+        }
+      } else {
+        const safeName = m.name.replace(/["<>&]/g, (c) => `&#${c.charCodeAt(0)};`);
+        const body = m.extractedText?.trim()
+          ? m.extractedText.replace(/<\/document>/gi, '<\\/document>')
+          : '[Aucun texte extractible dans ce PDF — document probablement scanné.]';
+        pdfBlocks.push(`<document name="${safeName}">\n${body}\n</document>`);
+      }
+    }
+    const baseText = text.trim() ? text : 'Analyse les pièces jointes ci-dessus.';
+    const parts = [
+      // Contexte (agent, projet du chat, mémoire…) : OpenCode n'a pas de prompt système ajoutable, on le préfixe une fois.
+      this.pendingContext && !this.sessionId ? this.pendingContext : '',
+      pdfBlocks.join('\n\n'),
+      baseText,
+    ].filter(Boolean);
+    this.pendingContext = null;
+    const child = spawn(binary, this.buildArgs(parts.join('\n\n'), files), {
+      cwd: this.start.cwd,
+      env: this.buildEnv(),
+      stdio: ['ignore', 'pipe', 'pipe'],
+      windowsHide: true,
+    });
+    this.activeChild = child;
+
+    let stderrBuf = '';
+    child.stderr?.on('data', (chunk: Buffer) => {
+      if (stderrBuf.length < 16_000) stderrBuf += chunk.toString('utf8');
+    });
+    if (child.stdout) {
+      const rl = createInterface({ input: child.stdout });
+      rl.on('line', (line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(trimmed);
+        } catch {
+          return;
+        }
+        const sid = opencodeSessionIdOf(parsed);
+        if (sid && !this.sessionId) {
+          this.sessionId = sid;
+          this.sink.setEngineSessionId(sid);
+        }
+        for (const draft of this.mapper.map(parsed)) this.sink.emit(draft);
+      });
+    }
+    child.on('error', (err) => {
+      cleanupTemp();
+      if (this.activeChild === child) this.activeChild = null;
+      if (!this.closed) this.sink.crash(err);
+    });
+    child.on('exit', (code) => {
+      cleanupTemp();
+      if (this.activeChild === child) this.activeChild = null;
+      if (this.closed || this.mapper.finished) return;
+      if (this.interrupted) {
+        for (const d of this.mapper.finish('interrupted')) this.sink.emit(d);
+      } else if (code !== 0) {
+        const msg = redactSecrets(
+          stderrBuf.trim() || `OpenCode terminé avec le code ${String(code)}`,
+          this.start.secretValues ?? [],
+        );
+        this.sink.emit({ type: 'error', code: 'opencode_exit', message: msg });
+        for (const d of this.mapper.finish('error')) this.sink.emit(d);
+      } else {
+        for (const d of this.mapper.finish('completed')) this.sink.emit(d);
+      }
+    });
+  }
+
+  async interrupt(): Promise<void> {
+    if (!this.activeChild) return;
+    this.interrupted = true;
+    this.mapper.markInterrupted();
+    this.activeChild.kill('SIGINT');
+    await Promise.resolve();
+  }
+
+  async setMode(mode: PermissionMode): Promise<void> {
+    this.mode = mode;
+    await Promise.resolve();
+  }
+
+  async setModel(model: string): Promise<void> {
+    this.model = qualifyModel(this.engine, model);
+    await Promise.resolve();
+  }
+
+  async setEffort(effort: Effort | null): Promise<void> {
+    this.effort = effort;
+    await Promise.resolve();
+  }
+
+  respondPermission(): void {
+    // Permissions statiques uniquement (`capabilities.dynamicPermissions === false`).
+  }
+
+  async close(): Promise<void> {
+    this.closed = true;
+    this.activeChild?.kill('SIGTERM');
+    this.activeChild = null;
+    await Promise.resolve();
+  }
+}

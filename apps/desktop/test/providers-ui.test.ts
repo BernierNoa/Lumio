@@ -27,7 +27,14 @@ afterEach(() => {
 describe('providers-ui — disponibilité d’Ollama local vs serveur distant', () => {
   it('inclut Ollama en local lorsque le cœur l’expose ou avant chargement', () => {
     setActiveMachine(null);
-    expect(availableProviders()).toEqual(['claude', 'codex', 'agy', 'ollama']);
+    expect(availableProviders()).toEqual([
+      'claude',
+      'codex',
+      'agy',
+      'ollama',
+      'opencode',
+      'deepseek',
+    ]);
     expect(
       availableProviders([
         makeStatus('claude'),
@@ -35,8 +42,15 @@ describe('providers-ui — disponibilité d’Ollama local vs serveur distant', 
         makeStatus('agy'),
         makeStatus('ollama'),
       ]),
-    ).toEqual(['claude', 'codex', 'agy', 'ollama']);
-    expect(enabledProviderList(DEFAULT_SETTINGS)).toEqual(['claude', 'codex', 'agy', 'ollama']);
+    ).toEqual(['claude', 'codex', 'agy', 'ollama', 'opencode', 'deepseek']);
+    expect(enabledProviderList(DEFAULT_SETTINGS)).toEqual([
+      'claude',
+      'codex',
+      'agy',
+      'ollama',
+      'opencode',
+      'deepseek',
+    ]);
   });
 
   it('exclut strictement Ollama lorsqu’un serveur distant est actif (lumio-server)', () => {
@@ -47,16 +61,34 @@ describe('providers-ui — disponibilité d’Ollama local vs serveur distant', 
       makeStatus('agy'),
       makeStatus('ollama'),
     ];
-    expect(availableProviders()).toEqual(['claude', 'codex', 'agy']);
-    expect(availableProviders(allFour)).toEqual(['claude', 'codex', 'agy']);
-    expect(enabledProviderList(DEFAULT_SETTINGS, allFour)).toEqual(['claude', 'codex', 'agy']);
+    expect(availableProviders()).toEqual(['claude', 'codex', 'agy', 'opencode', 'deepseek']);
+    expect(availableProviders(allFour)).toEqual(['claude', 'codex', 'agy', 'opencode', 'deepseek']);
+    expect(enabledProviderList(DEFAULT_SETTINGS, allFour)).toEqual([
+      'claude',
+      'codex',
+      'agy',
+      'opencode',
+      'deepseek',
+    ]);
   });
 
   it('exclut Ollama dès que providers.status du cœur l’omet', () => {
     setActiveMachine(null);
     const serverThree = [makeStatus('claude'), makeStatus('codex'), makeStatus('agy')];
-    expect(availableProviders(serverThree)).toEqual(['claude', 'codex', 'agy']);
-    expect(enabledProviderList(DEFAULT_SETTINGS, serverThree)).toEqual(['claude', 'codex', 'agy']);
+    expect(availableProviders(serverThree)).toEqual([
+      'claude',
+      'codex',
+      'agy',
+      'opencode',
+      'deepseek',
+    ]);
+    expect(enabledProviderList(DEFAULT_SETTINGS, serverThree)).toEqual([
+      'claude',
+      'codex',
+      'agy',
+      'opencode',
+      'deepseek',
+    ]);
   });
 
   it('résout dynamiquement les modèles Ollama détectés puis se replie sur la liste par défaut', () => {

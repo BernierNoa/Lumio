@@ -10,7 +10,7 @@ import { CAPABILITIES_BY_PROVIDER } from './adapter';
 import { normalizeOllamaUrl, type OllamaFetch } from './adapters/ollama';
 import { checkClaude, type Runner } from './claude-check';
 
-const run: Runner = (file, args, timeoutMs) =>
+const run: Runner = (file, args, timeoutMs, extraEnv) =>
   new Promise((resolve) => {
     const env = { ...process.env };
     delete env['ANTHROPIC_API_KEY'];
@@ -18,6 +18,8 @@ const run: Runner = (file, args, timeoutMs) =>
     delete env['OPENAI_API_KEY'];
     delete env['GEMINI_API_KEY'];
     delete env['GOOGLE_API_KEY'];
+    delete env['DEEPSEEK_API_KEY'];
+    Object.assign(env, extraEnv);
     execFile(
       file,
       args,
@@ -98,6 +100,11 @@ export interface ProviderCheckOptions {
   }>;
   codexBinary?: string;
   agyBinary?: string;
+  /** Binaire OpenCode (défaut : installation gérée par Lumio, sinon `opencode` du PATH). */
+  opencodeBinary?: string;
+  /** Une clé API DeepSeek est-elle enregistrée ? Sa valeur passe par `deepseekEnv`, jamais par le statut. */
+  hasDeepseekKey?: boolean;
+  deepseekEnv?: Record<string, string>;
   /** Inclure Ollama local dans `checkAllProviders` (faux en mode `--server` et par défaut en tests isolés). */
   includeOllama?: boolean;
   /** Adresse Ollama explicite (défaut : `settings.ollamaUrl` ou `http://127.0.0.1:11434`). */
@@ -116,6 +123,9 @@ export async function checkCodex(opts: ProviderCheckOptions = {}): Promise<Provi
     provider: 'codex' as const,
     loginCommand: 'codex login',
     capabilities: CAPABILITIES_BY_PROVIDER.codex,
+    canInstall: false,
+    needsKey: false,
+    hasKey: false,
     models,
   };
 
@@ -165,6 +175,9 @@ export async function checkAgy(opts: ProviderCheckOptions = {}): Promise<Provide
     provider: 'agy' as const,
     loginCommand: 'agy',
     capabilities: CAPABILITIES_BY_PROVIDER.agy,
+    canInstall: false,
+    needsKey: false,
+    hasKey: false,
   };
 
   const version = await runner(binary, ['--version'], timeoutMs);
@@ -211,6 +224,9 @@ export async function checkOllama(opts: ProviderCheckOptions = {}): Promise<Prov
     provider: 'ollama' as const,
     loginCommand: 'ollama serve',
     capabilities: CAPABILITIES_BY_PROVIDER.ollama,
+    canInstall: false,
+    needsKey: false,
+    hasKey: false,
   };
 
   const fetchJson = async (path: string): Promise<{ ok: boolean; data?: unknown }> => {
@@ -254,16 +270,115 @@ export async function checkOllama(opts: ProviderCheckOptions = {}): Promise<Prov
   };
 }
 
+/** Lignes `fournisseur/modèle` de `opencode models` → modèles proposés. */
+export function parseOpencodeModels(stdout: string): ProviderModelInfo[] {
+  const out: ProviderModelInfo[] = [];
+  const seen = new Set<string>();
+  for (const raw of stdout.split('\n')) {
+    const id = raw.trim();
+    if (!/^[\w.-]+\/[^\s]+$/.test(id) || seen.has(id)) continue;
+    seen.add(id);
+    out.push({ id, label: id });
+  }
+  return out;
+}
+
+const quote = (p: string) => (/\s/.test(p) ? `"${p}"` : p);
+
+/** Vérifie OpenCode (`opencode --version` + `opencode models`) ; aucun identifiant n'est lu. */
+export async function checkOpencode(opts: ProviderCheckOptions = {}): Promise<ProviderStatus> {
+  const runner = opts.runner ?? run;
+  const binary = opts.opencodeBinary ?? process.env['LUMIO_OPENCODE_BIN'] ?? 'opencode';
+  const timeoutMs = opts.timeoutMs ?? 20_000;
+  const fallback = staticModelsFor('opencode', opts.settings);
+  const base = {
+    provider: 'opencode' as const,
+    loginCommand: `${quote(binary)} auth login`,
+    capabilities: CAPABILITIES_BY_PROVIDER.opencode,
+    canInstall: true,
+    needsKey: false,
+    hasKey: false,
+  };
+  const version = await runner(binary, ['--version'], timeoutMs);
+  if (version.error === 'ENOENT') {
+    return {
+      ...base,
+      state: 'not_found',
+      models: fallback,
+      message: 'OpenCode introuvable : installe-le depuis Lumio.',
+    };
+  }
+  const v = /\d+\.\d+\.\d+/.exec(version.stdout)?.[0];
+  const res = await runner(binary, ['models'], timeoutMs);
+  const models = parseOpencodeModels(res.stdout);
+  if (res.code === 0 && models.length > 0) {
+    return { ...base, state: 'ok', ...(v ? { version: v } : {}), models };
+  }
+  return {
+    ...base,
+    state: 'error',
+    ...(v ? { version: v } : {}),
+    models: fallback,
+    message: 'Impossible de lister les modèles OpenCode.',
+  };
+}
+
+/** DeepSeek : même binaire qu'OpenCode, clé API DeepSeek enregistrée dans Lumio (variable `DEEPSEEK_API_KEY`). */
+export async function checkDeepseek(opts: ProviderCheckOptions = {}): Promise<ProviderStatus> {
+  const runner = opts.runner ?? run;
+  const binary = opts.opencodeBinary ?? process.env['LUMIO_OPENCODE_BIN'] ?? 'opencode';
+  const timeoutMs = opts.timeoutMs ?? 20_000;
+  const fallback = staticModelsFor('deepseek', opts.settings);
+  const hasKey = Boolean(opts.hasDeepseekKey);
+  const base = {
+    provider: 'deepseek' as const,
+    loginCommand: 'Clé API DeepSeek (platform.deepseek.com)',
+    capabilities: CAPABILITIES_BY_PROVIDER.deepseek,
+    canInstall: true,
+    needsKey: true,
+    hasKey,
+  };
+  const version = await runner(binary, ['--version'], timeoutMs);
+  if (version.error === 'ENOENT') {
+    return {
+      ...base,
+      state: 'not_found',
+      models: fallback,
+      message: 'DeepSeek utilise OpenCode : installe-le depuis Lumio.',
+    };
+  }
+  const v = /\d+\.\d+\.\d+/.exec(version.stdout)?.[0];
+  if (!hasKey) {
+    return {
+      ...base,
+      state: 'not_logged_in',
+      ...(v ? { version: v } : {}),
+      models: fallback,
+      message: 'Colle ta clé API DeepSeek pour te connecter.',
+    };
+  }
+  const res = await runner(binary, ['models', 'deepseek'], timeoutMs, opts.deepseekEnv);
+  const models = parseOpencodeModels(res.stdout).filter((m) => m.id.startsWith('deepseek/'));
+  return {
+    ...base,
+    state: 'ok',
+    ...(v ? { version: v } : {}),
+    models: models.length ? models : fallback,
+  };
+}
+
 export async function checkAllProviders(
   opts: ProviderCheckOptions = {},
 ): Promise<ProviderStatus[]> {
-  const [claudeRaw, codex, agy, ollama] = await Promise.all([
+  const [claudeRaw, codex, agy, ollama, opencode, deepseek] = await Promise.all([
     opts.claudeCheck
       ? opts.claudeCheck()
       : checkClaude({ ...(opts.runner ? { runner: opts.runner } : {}) }),
     checkCodex(opts),
     checkAgy(opts),
     opts.includeOllama ? checkOllama(opts) : Promise.resolve(null),
+    checkOpencode(opts),
+    checkDeepseek(opts),
   ]);
   const claude: ProviderStatus = {
     provider: 'claude',
@@ -272,9 +387,13 @@ export async function checkAllProviders(
     ...(claudeRaw.message ? { message: claudeRaw.message } : {}),
     loginCommand: 'claude login',
     capabilities: CAPABILITIES_BY_PROVIDER.claude,
+    canInstall: false,
+    needsKey: false,
+    hasKey: false,
     models: staticModelsFor('claude', opts.settings),
   };
-  return ollama ? [claude, codex, agy, ollama] : [claude, codex, agy];
+  const all = ollama ? [claude, codex, agy, ollama] : [claude, codex, agy];
+  return [...all, opencode, deepseek];
 }
 
 export async function listProviderModels(
@@ -287,6 +406,10 @@ export async function listProviderModels(
   }
   if (provider === 'ollama') {
     const status = await checkOllama(opts);
+    return { models: status.models, dynamic: status.state === 'ok' };
+  }
+  if (provider === 'opencode' || provider === 'deepseek') {
+    const status = await (provider === 'opencode' ? checkOpencode(opts) : checkDeepseek(opts));
     return { models: status.models, dynamic: status.state === 'ok' };
   }
   return { models: staticModelsFor(provider, opts.settings), dynamic: false };

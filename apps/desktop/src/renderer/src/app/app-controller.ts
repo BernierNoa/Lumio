@@ -51,6 +51,28 @@ export class AppController {
     }
   }
 
+  /** Télécharge et installe un fournisseur sur la machine du cœur (PC local ou serveur distant). */
+  async installProvider(provider: Provider): Promise<void> {
+    try {
+      await this.client.request({ type: 'providers.install', provider });
+      await this.checkProviders();
+    } catch (e) {
+      this.store.actions.addNotice('request', e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  /** Enregistre (ou supprime, clé vide) la clé API d'un fournisseur ; la clé reste sur la machine du cœur. */
+  async setProviderKey(provider: Provider, key: string): Promise<boolean> {
+    try {
+      await this.client.request({ type: 'providers.setKey', provider, key });
+      await this.checkProviders();
+      return true;
+    } catch (e) {
+      this.store.actions.addNotice('request', e instanceof Error ? e.message : String(e));
+      return false;
+    }
+  }
+
   async refreshModels(provider: Provider): Promise<void> {
     try {
       const r = await this.client.request({ type: 'providers.models', provider });

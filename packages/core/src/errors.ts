@@ -9,13 +9,14 @@ export type ErrorClass =
   | 'claude_not_found'
   | 'codex_not_found'
   | 'agy_not_found'
+  | 'opencode_not_found'
   | 'ollama_unavailable'
   | 'rate_limit'
   | 'network';
 
 export function classifyError(
   message: string,
-  provider?: 'claude' | 'codex' | 'agy' | 'ollama',
+  provider?: 'claude' | 'codex' | 'agy' | 'ollama' | 'opencode' | 'deepseek',
 ): ErrorClass | undefined {
   if (
     provider === 'ollama' &&
@@ -33,6 +34,7 @@ export function classifyError(
         ?.replace(/\.(exe|cmd)$/, '') ?? provider;
     if (bin === 'agy') return 'agy_not_found';
     if (bin === 'codex') return 'codex_not_found';
+    if (bin === 'opencode') return 'opencode_not_found';
   }
   // Limite d'usage de l'abonnement : prioritaire (un 429 n'est pas un problème de connexion).
   if (

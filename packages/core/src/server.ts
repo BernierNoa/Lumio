@@ -17,12 +17,14 @@ import {
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { homedir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import type { AgentAdapter } from './adapter';
 import { AgyAdapter } from './adapters/agy';
+import { OpenCodeAdapter } from './adapters/opencode';
+import { ProviderSetup, type SetupFetch } from './provider-setup';
 import { ClaudeAdapter } from './adapters/claude';
 import { CodexAdapter } from './adapters/codex';
 import { OllamaAdapter } from './adapters/ollama';
@@ -93,6 +95,10 @@ export interface CoreOptions {
   claudeCheck?: () => Promise<ClaudeCheck>;
   /** Contrôle multi-fournisseurs injectable (tests et e2e sans binaires réels). */
   providersCheck?: () => Promise<ProviderStatus[]>;
+  /** `fetch` injectable pour l'installation des fournisseurs (tests sans réseau). */
+  providerFetch?: SetupFetch;
+  /** Contrôle post-installation injectable (tests : le binaire téléchargé n'est pas exécutable). */
+  providerSmokeTest?: (binary: string) => Promise<boolean>;
   /** Navigateur intégré (processus principal d'Electron) ; absent : core seul, pas de navigateur. */
   browser?: BrowserBackend;
   /** Ne pas lancer le planificateur des agents (tests). */
@@ -187,11 +193,29 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           : (chatProjects.list().find((p) => p.id === id)?.name ?? '');
       return { ...i, scopeLabel: label };
     });
+  // Installation des fournisseurs (OpenCode, DeepSeek) et clés API : sur la machine de ce cœur (PC ou serveur distant).
+  const providerSetup = new ProviderSetup({
+    dataDir:
+      options.dataDir === ':memory:' ? join(tmpdir(), 'lumio-providers-mem') : options.dataDir,
+    secrets: secretStore,
+    ...(options.providerFetch ? { fetchFn: options.providerFetch } : {}),
+    onProgress: (progress) => {
+      for (const ws of wss.clients) send(ws, { type: 'providers.setup', progress });
+    },
+    smokeTest: options.providerSmokeTest ?? (async () => true),
+  });
+  await providerSetup.load();
   const ref: { mcp?: McpRegistry; agents?: AgentService; workflows?: WorkflowService } = {};
   const rawAdapters: Partial<Record<Engine, AgentAdapter>> = options.adapters ?? {
     claude: new ClaudeAdapter(),
     codex: new CodexAdapter(),
     agy: new AgyAdapter(),
+    opencode: new OpenCodeAdapter({ engine: 'opencode', binary: () => providerSetup.binary() }),
+    deepseek: new OpenCodeAdapter({
+      engine: 'deepseek',
+      binary: () => providerSetup.binary(),
+      extraEnv: () => providerSetup.envFor('deepseek'),
+    }),
     ...(options.serverMode
       ? {}
       : { ollama: new OllamaAdapter({ baseUrl: () => settings.get().ollamaUrl }) }),
@@ -1208,6 +1232,9 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           : checkAllProviders({
               settings: settings.get(),
               includeOllama: !options.serverMode,
+              opencodeBinary: providerSetup.binary(),
+              hasDeepseekKey: providerSetup.hasKey('deepseek'),
+              deepseekEnv: providerSetup.envFor('deepseek'),
               ...(options.claudeCheck ? { claudeCheck: options.claudeCheck } : {}),
             }));
         return {
@@ -1230,7 +1257,28 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           type: 'reply',
           id: m.id,
           command: m.type,
-          data: await listProviderModels(m.provider, { settings: settings.get() }),
+          data: await listProviderModels(m.provider, {
+            settings: settings.get(),
+            opencodeBinary: providerSetup.binary(),
+            hasDeepseekKey: providerSetup.hasKey('deepseek'),
+            deepseekEnv: providerSetup.envFor('deepseek'),
+          }),
+        };
+      case 'providers.install': {
+        const r = await providerSetup.install(m.provider);
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { provider: m.provider, version: r.version, binary: r.binary },
+        };
+      }
+      case 'providers.setKey':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { hasKey: await providerSetup.setKey(m.provider, m.key) },
         };
       case 'core.info':
         return {

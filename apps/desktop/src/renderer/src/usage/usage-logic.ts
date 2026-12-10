@@ -18,6 +18,8 @@ export const PROVIDER_LABEL: Record<Provider, string> = {
   codex: 'ChatGPT (Codex)',
   agy: 'Gemini (Antigravity)',
   ollama: 'Ollama (Local)',
+  opencode: 'OpenCode',
+  deepseek: 'DeepSeek',
 };
 
 const WINDOW_LABEL: Record<string, string> = {

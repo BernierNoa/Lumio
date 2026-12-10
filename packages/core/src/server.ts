@@ -59,6 +59,7 @@ import { AgentService } from './agents';
 import { MemoryService, projectScopeId } from './memory';
 import { MEMORY_MCP_NAME, MEMORY_MCP_PATH, createMemoryMcpHandler } from './memory-mcp';
 import { WorkflowService } from './workflows';
+import { createWorkflowWebhookHandler } from './workflows-webhook';
 import { WORKFLOWS_MCP_NAME, WORKFLOWS_MCP_PATH, createWorkflowsMcpHandler } from './workflows-mcp';
 import { FakeVoiceService, LocalVoiceService, type VoiceServiceLike } from './voice';
 import {
@@ -408,6 +409,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     },
   });
 
+  const workflowWebhook = createWorkflowWebhookHandler({ workflows, logger });
   const browserMcp = createBrowserMcpHandler({ backend: browser, token: browserToken, logger });
   const artifacts = new ArtifactStore();
   const artifactPage = createArtifactHandler(artifacts);
@@ -420,6 +422,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       browserMcp(req, res) ||
       agentsMcp(req, res) ||
       workflowsMcp(req, res) ||
+      workflowWebhook(req, res) ||
       memoryMcp(req, res) ||
       artifactPage(req, res) ||
       mediaPage(req, res)
@@ -653,14 +656,14 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           type: 'reply',
           id: m.id,
           command: m.type,
-          data: { workflow: workflows.create(m.draft) },
+          data: workflows.createWithSecret(m.draft),
         };
       case 'workflow.update':
         return {
           type: 'reply',
           id: m.id,
           command: m.type,
-          data: { workflow: workflows.update(m.workflowId, m.patch) },
+          data: workflows.updateWithSecret(m.workflowId, m.patch),
         };
       case 'workflow.remove':
         workflows.remove(m.workflowId);
@@ -677,6 +680,23 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           command: m.type,
           data: { runs: workflows.runs(m.workflowId) },
         };
+      case 'workflow.webhook.rotate':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: workflows.rotateWebhookSecret(m.workflowId),
+        };
+      case 'workflow.approval.resolve': {
+        const { done, run } = workflows.resolveApproval(
+          m.runId,
+          m.decision === 'approve'
+            ? { action: 'approve', content: m.content }
+            : { action: 'reject', reason: m.reason },
+        );
+        done.catch(() => undefined);
+        return { type: 'reply', id: m.id, command: m.type, data: { run } };
+      }
       case 'chatProject.list':
         return {
           type: 'reply',

@@ -16,6 +16,11 @@ export interface WorkflowsUiState {
   loaded: boolean;
   openId: string | null;
   error: string | null;
+  /**
+   * Secrets de webhook, gardés en mémoire seulement : le cœur n'en conserve que l'empreinte, un secret n'est donc
+   * visible qu'à sa création ou à sa rotation.
+   */
+  webhookSecrets: Record<string, string>;
 }
 
 /** Workflows : liste, création, édition, lancement, historique. Tout passe par le WebSocket du cœur. */
@@ -26,6 +31,7 @@ export class WorkflowsController {
     loaded: false,
     openId: null,
     error: null,
+    webhookSecrets: {},
   }));
 
   constructor(
@@ -53,6 +59,16 @@ export class WorkflowsController {
       offMsg();
       offLink();
     };
+  }
+
+  /** Adresse de base du cœur (pour afficher l'URL d'un webhook). */
+  get webhookBase(): string {
+    return this.client.httpBase.replace(/\/+$/, '');
+  }
+
+  private keepSecret(id: string, secret: string | undefined): void {
+    if (secret)
+      this.store.setState((s) => ({ webhookSecrets: { ...s.webhookSecrets, [id]: secret } }));
   }
 
   private upsert(workflow: WorkflowInfo): void {
@@ -110,6 +126,7 @@ export class WorkflowsController {
       });
       if (r.command !== 'workflow.create') throw new Error('Réponse inattendue');
       this.upsert(r.data.workflow);
+      this.keepSecret(r.data.workflow.id, r.data.webhookSecret);
       return r.data.workflow;
     } catch (e) {
       return this.fail(e);
@@ -119,7 +136,10 @@ export class WorkflowsController {
   async update(id: string, patch: WorkflowPatch): Promise<void> {
     try {
       const r = await this.client.request({ type: 'workflow.update', workflowId: id, patch });
-      if (r.command === 'workflow.update') this.upsert(r.data.workflow);
+      if (r.command === 'workflow.update') {
+        this.upsert(r.data.workflow);
+        this.keepSecret(id, r.data.webhookSecret);
+      }
       this.store.setState({ error: null });
     } catch (e) {
       this.fail(e);
@@ -143,6 +163,42 @@ export class WorkflowsController {
         ...(text?.trim() ? { text: text.trim() } : {}),
       });
       if (r.command === 'workflow.run') this.upsertRun(r.data.run);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  /** Régénère le secret du webhook : l'ancien cesse de fonctionner, le nouveau n'est montré qu'ici. */
+  async rotateWebhook(id: string): Promise<void> {
+    try {
+      const r = await this.client.request({ type: 'workflow.webhook.rotate', workflowId: id });
+      if (r.command !== 'workflow.webhook.rotate') return;
+      this.upsert(r.data.workflow);
+      this.keepSecret(id, r.data.secret);
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  /** Approuve (contenu éventuellement édité) ou rejette une exécution en attente de validation humaine. */
+  async resolveApproval(
+    runId: string,
+    decision: { action: 'approve'; content?: string } | { action: 'reject'; reason?: string },
+  ): Promise<void> {
+    try {
+      const r = await this.client.request({
+        type: 'workflow.approval.resolve',
+        runId,
+        decision: decision.action,
+        ...(decision.action === 'approve' && decision.content !== undefined
+          ? { content: decision.content }
+          : {}),
+        ...(decision.action === 'reject' && decision.reason?.trim()
+          ? { reason: decision.reason.trim() }
+          : {}),
+      });
+      if (r.command === 'workflow.approval.resolve') this.upsertRun(r.data.run);
+      this.store.setState({ error: null });
     } catch (e) {
       this.fail(e);
     }

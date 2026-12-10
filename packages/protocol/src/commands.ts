@@ -412,6 +412,15 @@ export const clientCommands = [
   /** Lance le workflow maintenant (répond dès le démarrage ; la progression arrive par `workflow.run.updated`). */
   cmd('workflow.run', { workflowId: Id, text: z.string().max(10_000).optional() }),
   cmd('workflow.runs', { workflowId: Id }),
+  /** Régénère le secret du webhook (le nouveau secret n'est renvoyé qu'une seule fois, dans la réponse). */
+  cmd('workflow.webhook.rotate', { workflowId: Id }),
+  /** Résout une validation humaine (`waiting_approval`) : approuver (contenu éventuellement édité) ou rejeter. */
+  cmd('workflow.approval.resolve', {
+    runId: Id,
+    decision: z.enum(['approve', 'reject']),
+    content: z.string().max(100_000).optional(),
+    reason: z.string().max(2_000).optional(),
+  }),
   cmd('artifact.put', { html: z.string().min(1).max(2_000_000) }),
   /** Dépose une image ou un PDF auprès du cœur ; renvoie une référence légère (`MediaRef`) pour `session.send`. */
   cmd('media.upload', {

@@ -3,6 +3,7 @@ import { SidebarItem, Tooltip } from '@lumio/ui';
 import type { KeyboardEvent } from 'react';
 import { useChat } from '../chat/runtime';
 import { useAgentSessionIds } from '../agents/hooks';
+import { usePendingApprovals } from '../workflows/hooks';
 import { navigate, type Route } from '../router';
 import { activityOf, toggleRail, useRailExpanded } from './rail-state';
 import { displayKeys, keysOfRoute } from '../shortcuts';
@@ -62,10 +63,14 @@ export function Sidebar({ route }: { route: Route }) {
   const sessions = useChat((s) => s.sessions);
   const list = Object.values(sessions);
   const agentSessions = useAgentSessionIds();
+  const pendingApprovals = usePendingApprovals();
   const item = (it: (typeof ACTIVE)[number]) => {
     const keys = keysOfRoute(it.id);
     const hint = keys ? displayKeys(keys, window.lumio.platform) : '';
-    const { waiting, working } = activityOf(list, it.id, agentSessions);
+    const activity = activityOf(list, it.id, agentSessions);
+    // Workflows : les validations humaines en attente comptent comme des « en attente de ta réponse ».
+    const waiting = activity.waiting + (it.id === 'workflows' ? pendingApprovals : 0);
+    const { working } = activity;
     const badge =
       waiting > 0 ? (
         <span

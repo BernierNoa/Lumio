@@ -190,7 +190,19 @@ export const workflows = sqliteTable(
       .notNull()
       .default('user'),
     lastRunAt: integer('last_run_at'),
-    lastStatus: text('last_status', { enum: ['running', 'success', 'error', 'stopped'] }),
+    lastStatus: text('last_status', {
+      enum: [
+        'running',
+        'success',
+        'error',
+        'stopped',
+        'waiting_approval',
+        'cancelled',
+        'timed_out',
+      ],
+    }),
+    /** Webhook : empreinte SHA-256 (hex) du secret ; le secret en clair n'est jamais stocké. */
+    webhookDigest: text('webhook_digest'),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },
@@ -205,12 +217,26 @@ export const workflowRuns = sqliteTable(
     workflowId: text('workflow_id')
       .notNull()
       .references(() => workflows.id, { onDelete: 'cascade' }),
-    trigger: text('trigger', { enum: ['manual', 'schedule', 'ai'] }).notNull(),
-    status: text('status', { enum: ['running', 'success', 'error', 'stopped'] }).notNull(),
+    trigger: text('trigger', { enum: ['manual', 'schedule', 'ai', 'webhook'] }).notNull(),
+    status: text('status', {
+      enum: [
+        'running',
+        'success',
+        'error',
+        'stopped',
+        'waiting_approval',
+        'cancelled',
+        'timed_out',
+      ],
+    }).notNull(),
     startedAt: integer('started_at').notNull(),
     endedAt: integer('ended_at'),
     resultsJson: text('results_json').notNull().default('[]'),
     error: text('error'),
+    /** État de reprise (contexte, pointeur d'étape, étapes figées) tant que le run attend une validation humaine. */
+    stateJson: text('state_json'),
+    /** Échéance de la validation humaine (ms epoch), pour l'expiration. */
+    waitingUntil: integer('waiting_until'),
   },
   (t) => [index('workflow_runs_wf_idx').on(t.workflowId, t.startedAt)],
 );

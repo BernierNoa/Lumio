@@ -1,5 +1,7 @@
 import {
+  WORKFLOW_MAX_DEPTH,
   WORKFLOW_MAX_STEPS,
+  WORKFLOW_MAX_TOTAL_STEPS,
   WorkflowDraft,
   WorkflowName,
   WorkflowPatch,
@@ -20,28 +22,42 @@ export const WORKFLOWS_MCP_PATH = '/mcp/workflows';
 
 const FORMAT = `
 Un workflow = un déclencheur + des étapes exécutées dans l'ordre.
-Déclencheur : {"type":"manual"} ou {"type":"schedule","cron":"0 8 * * 1-5"} (cron 5 champs, heure locale).
+Déclencheur : {"type":"manual"}, {"type":"schedule","cron":"0 8 * * 1-5"} (cron 5 champs, heure locale) ou {"type":"webhook","responseMode":"async"|"sync"} (appel HTTP POST entrant ; le secret est généré par Lumio et n'est jamais montré à l'IA : l'utilisateur le copie dans l'onglet Workflows).
 Étapes (champ "type") :
-- ai : {"type":"ai","prompt":"…"} — une IA (conversation neuve, outils MCP autorisés) ; sortie = sa réponse. Options : provider, model, effort.
-- agent : {"type":"agent","agent":"Nom","message":"…"} — écrit à un agent Lumio existant ; sortie = sa réponse.
-- http : {"type":"http","method":"GET","url":"https://…","headers":{},"body":""} — appel HTTP sans IA ; sortie = corps de la réponse. Pas d'en-tête Authorization/Cookie/clé API : pour un service authentifié, passer par une étape ai qui utilise un serveur MCP.
-- condition : {"type":"condition","value":"{{last}}","operator":"contains","operand":"urgent"} — si faux, le workflow s'arrête (sans erreur). Opérateurs : contains, not_contains, equals, not_equals, matches (regex), empty, not_empty.
+- ai : {"type":"ai","prompt":"…"} — une IA (conversation neuve, outils MCP autorisés) ; sortie = sa réponse. Options : provider, model, effort, outputSchema (JSON Schema simple, ex. {"type":"object","properties":{"summary":{"type":"string"}},"required":["summary"]} : la réponse est alors validée (1 nouvel essai) et l'objet est lisible via {{steps.<id>.json.summary}}).
+- agent : {"type":"agent","agent":"Nom","message":"…"} — écrit à un agent Lumio existant ; sortie = sa réponse. Option : outputSchema (comme ai).
+- http : {"type":"http","method":"GET","url":"https://…","headers":{},"body":""} — appel HTTP sans IA ; sortie = corps de la réponse. Option "parseJson":true : la réponse est analysée en JSON ({{steps.<id>.json.chemin}}). Pas d'en-tête Authorization/Cookie/clé API : pour un service authentifié, passer par une étape ai qui utilise un serveur MCP.
+- condition : {"type":"condition","value":"{{last}}","operator":"contains","operand":"urgent"} — si faux, le workflow s'arrête (sans erreur). Opérateurs : contains, not_contains, equals, not_equals, matches (regex), empty, not_empty, gt, lt, gte, lte (nombres).
+- branch : {"type":"branch","id":"check","value":"{{last}}","operator":"contains","operand":"urgent","then":[étapes…],"else":[étapes…]} — si/sinon (mêmes opérateurs que condition) ; n'arrête pas le workflow ; {{last}} après = sortie de la dernière étape de la branche prise ; "else" facultatif.
+- parallel : {"type":"parallel","id":"fetch_all","failFast":false,"steps":[étapes…]} — exécute les sous-étapes en même temps ; chacune garde son id ({{steps.<id>.output}}) ; la sortie du parallel est un objet JSON {id: sortie}. Pas d'approval dedans.
+- approval : {"type":"approval","id":"ok","prompt":"Envoyer ?","content":"{{last}}","editable":true,"timeoutMinutes":1440} — met le workflow en pause (statut waiting_approval) jusqu'à ce que l'utilisateur approuve (éventuellement en éditant le contenu) ou rejette dans l'onglet Workflows ; la sortie de l'étape est le contenu approuvé. Rejet ou délai dépassé : le run s'arrête.
 - transform : {"type":"transform","template":"Bilan : {{last}}"} — assemble du texte sans IA.
 Chaque étape peut avoir "id" (minuscules/chiffres/_, sinon step1, step2…) et "label". Dans tous les textes :
-{{trigger.text}} consigne du lancement manuel, {{last}} sortie de l'étape précédente, {{steps.<id>.output}} sortie d'une étape, {{now}} date et heure, {{workflow.name}}.
-Maximum ${WORKFLOW_MAX_STEPS} étapes.`.trim();
+{{trigger.text}} consigne du lancement manuel (ou texte du webhook), {{trigger.body}} corps brut du webhook, {{trigger.json.<chemin>}} corps JSON du webhook, {{trigger.query.<clé>}} paramètre d'URL, {{last}} sortie de l'étape précédente, {{last.json.<chemin>}}, {{steps.<id>.output}} sortie d'une étape, {{steps.<id>.json.<chemin>}} (ex. items.0.title), {{now}} date et heure, {{workflow.name}}. Chemin introuvable = texte vide.
+Limites : ${WORKFLOW_MAX_STEPS} étapes de premier niveau, ${WORKFLOW_MAX_TOTAL_STEPS} au total (sous-étapes comprises), ${WORKFLOW_MAX_DEPTH} niveaux d'imbrication, identifiants uniques dans tout l'arbre.`.trim();
 
 const summarize = (w: WorkflowInfo) =>
   `- ${w.name} (id: ${w.id}) | ${w.enabled ? 'activé' : 'désactivé'} | ${
-    w.trigger.type === 'schedule' ? `cron ${w.trigger.cron}` : 'manuel'
-  } | ${w.steps.length} étape(s)${w.lastStatus ? ` | dernier : ${w.lastStatus}` : ''}`;
+    w.trigger.type === 'schedule'
+      ? `cron ${w.trigger.cron}`
+      : w.trigger.type === 'webhook'
+        ? `webhook (${w.trigger.responseMode})`
+        : 'manuel'
+  } | ${w.steps.length} étape(s)${w.lastStatus ? ` | dernier : ${w.lastStatus}` : ''}${
+    w.pendingApprovals ? ` | ${w.pendingApprovals} en attente de validation` : ''
+  }`;
 
 const summarizeRun = (run: WorkflowRun) =>
   [
     `Exécution ${run.id} : ${run.status}${run.error ? ` — ${run.error}` : ''}`,
+    ...(run.status === 'waiting_approval' && run.waiting
+      ? [
+          `En attente de validation humaine à l'étape [${run.waiting.stepId}] : « ${run.waiting.prompt} » (expire le ${new Date(run.waiting.expiresAt).toISOString()}). L'utilisateur doit approuver ou rejeter dans l'onglet Workflows.`,
+        ]
+      : []),
     ...run.results.map(
       (r) =>
-        `[${r.stepId}] ${r.status}${r.error ? ` (${r.error})` : ''}\n${r.output.slice(0, 2_000)}`,
+        `[${r.parentId ? `${r.parentId}/` : ''}${r.stepId}] ${r.status}${r.branch ? ` (branche ${r.branch})` : ''}${r.error ? ` (${r.error})` : ''}\n${r.output.slice(0, 2_000)}`,
     ),
   ].join('\n\n');
 
@@ -76,14 +92,29 @@ export async function createWorkflowsMcpServer(workflows: WorkflowService) {
     'get_workflow',
     {
       description:
-        'Lit un workflow (déclencheur, étapes) et ses dernières exécutions. À appeler avant update_workflow : les étapes fournies remplacent toute la liste.',
+        'Lit un workflow (déclencheur, étapes), ses dernières exécutions et celles qui attendent une validation humaine (waiting_approval). À appeler avant update_workflow : les étapes fournies remplacent toute la liste.',
       inputSchema: { workflow: z.string().min(1).max(120).describe('Nom ou identifiant') },
     },
     ({ workflow }) => {
       const w = workflows.find(workflow);
       if (!w) return unknown(workflow);
-      const runs = workflows.runs(w.id).slice(0, 3).map(summarizeRun);
-      return text([JSON.stringify(w, null, 2), ...runs].join('\n\n'));
+      const all = workflows.runs(w.id);
+      // Les exécutions en attente de validation humaine remontent toujours, même anciennes.
+      const waiting = all.filter((r) => r.status === 'waiting_approval');
+      const recent = all.filter((r) => r.status !== 'waiting_approval').slice(0, 3);
+      const webhook = w.webhook
+        ? [
+            `Webhook : POST ${w.webhook.path} (secret requis dans X-Lumio-Secret ou Authorization: Bearer ; non communiqué, rotation dans l'onglet Workflows).`,
+          ]
+        : [];
+      return text(
+        [
+          JSON.stringify(w, null, 2),
+          ...webhook,
+          ...waiting.map((r) => `⏸ ${summarizeRun(r)}`),
+          ...recent.map(summarizeRun),
+        ].join('\n\n'),
+      );
     },
   );
 

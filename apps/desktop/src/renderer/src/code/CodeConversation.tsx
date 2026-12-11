@@ -26,6 +26,8 @@ import { PermissionRequestCard } from './CodePermission';
 import { ToolCard } from './ToolCard';
 import { withSummaries } from './tools';
 
+const EMPTY_CHECKPOINTS: CheckpointInfo[] = [];
+
 export interface CodeConversationProps {
   sessionId: string | null;
   paneId?: string;
@@ -53,7 +55,9 @@ export function CodeConversation({
   const coreState = useChat((s) => s.core?.state);
   const settings = useChat((s) => s.settings);
   const providers = useChat((s) => s.providers);
-  const checkpoints = useChat((s) => (sessionId ? (s.checkpoints[sessionId] ?? []) : []));
+  const checkpoints = useChat((s) =>
+    sessionId ? (s.checkpoints[sessionId] ?? EMPTY_CHECKPOINTS) : EMPTY_CHECKPOINTS,
+  );
   const [rewindTarget, setRewindTarget] = useState<CheckpointInfo | null>(null);
 
   useEffect(() => {

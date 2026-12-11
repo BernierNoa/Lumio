@@ -2,7 +2,7 @@ import { WidgetDaily, type WidgetAgent, type WidgetApproval, type WidgetError } 
 import { useCallback, useEffect, useState } from 'react';
 import { navigate } from '../router';
 import { IconChevron, IconReload } from '../shell/icons';
-import { webBasePath } from '../host/web-host';
+import { isWeb, webBasePath } from '../host/web-host';
 
 const REFRESH_MS = 5 * 60_000;
 const url = () => `${webBasePath()}api/widget/daily`;
@@ -91,6 +91,7 @@ export function DailyWidget() {
   const [open, setOpen] = useState(true);
 
   const load = useCallback(async () => {
+    if (!isWeb()) return; // pas d'API HTTP dans Electron (file://)
     try {
       const r = await fetch(url(), { credentials: 'same-origin', cache: 'no-store' });
       if (!r.ok) throw new Error(`Le cœur répond ${r.status}`);
@@ -110,6 +111,7 @@ export function DailyWidget() {
     };
   }, [load]);
 
+  if (!isWeb()) return null;
   return (
     <section
       aria-label="Résumé du jour"

@@ -1,9 +1,26 @@
-import { useMemo } from 'react';
-import { Diff, Hunk, parseDiff, tokenize } from 'react-diff-view';
+import { Button } from '@lumio/ui';
+import { useMemo, useState, type ReactNode } from 'react';
+import {
+  Diff,
+  Hunk,
+  getChangeKey,
+  parseDiff,
+  tokenize,
+  type ChangeData,
+  type HunkData,
+} from 'react-diff-view';
 import 'react-diff-view/style/index.css';
 import type { GitDiff } from '@lumio/protocol';
 import { diffRefractor } from '../highlight-diff';
 import { countDiffLines, languageFor, MAX_HIGHLIGHT_LINES, MAX_RENDER_LINES } from '../panel-logic';
+
+export interface DiffCommentPayload {
+  path: string;
+  line: number;
+  code: string;
+  instruction: string;
+  mode: 'explain' | 'edit';
+}
 
 function Notice({ children, id }: { children: string; id: string }) {
   return (
@@ -13,16 +30,25 @@ function Notice({ children, id }: { children: string; id: string }) {
   );
 }
 
-/** Rendu d'un diff (unifié ou côte à côte) avec numéros de ligne et coloration ; protège l'interface des gros diffs. */
+/** Rendu d'un diff (unifié ou côte à côte) avec numéros de ligne, coloration et commentaires inline. */
 export function DiffView({
   diff,
   path,
   viewMode,
+  onComment,
 }: {
   diff: GitDiff;
   path: string;
   viewMode: 'unified' | 'split';
+  onComment?: (payload: DiffCommentPayload) => void;
 }) {
+  const [activeTarget, setActiveTarget] = useState<{
+    key: string;
+    line: number;
+    code: string;
+  } | null>(null);
+  const [instruction, setInstruction] = useState('');
+
   const parsed = useMemo(() => {
     if (!diff.text) return null;
     try {
@@ -57,6 +83,80 @@ export function DiffView({
       <Notice id="diff-empty">Aucune différence à afficher (fichier vide ou inchangé).</Notice>
     );
 
+  function openComment(change: ChangeData) {
+    if (!onComment) return;
+    const key = getChangeKey(change);
+    const line =
+      change.type === 'normal'
+        ? change.newLineNumber
+        : change.type === 'insert'
+          ? change.lineNumber
+          : change.lineNumber;
+    setActiveTarget({ key, line, code: change.content });
+    setInstruction('');
+  }
+
+  function submit(mode: 'explain' | 'edit') {
+    if (!activeTarget || !onComment) return;
+    onComment({
+      path,
+      line: activeTarget.line,
+      code: activeTarget.code,
+      instruction: instruction.trim(),
+      mode,
+    });
+    setActiveTarget(null);
+    setInstruction('');
+  }
+
+  const widgets: Record<string, ReactNode> = activeTarget
+    ? {
+        [activeTarget.key]: (
+          <div
+            className="border-y border-line bg-panel px-3 py-2.5 text-xs"
+            data-testid="diff-inline-comment"
+          >
+            <div className="mb-1.5 flex items-center justify-between text-[11px] text-fg-2">
+              <span>
+                Commentaire sur <code className="text-fg">{path}</code> (ligne {activeTarget.line})
+              </span>
+              <button
+                type="button"
+                onClick={() => setActiveTarget(null)}
+                className="text-fg-2 hover:text-fg"
+              >
+                Fermer
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                autoFocus
+                value={instruction}
+                onChange={(e) => setInstruction(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    submit('edit');
+                  } else if (e.key === 'Escape') {
+                    setActiveTarget(null);
+                  }
+                }}
+                placeholder="Instruction pour l’agent (ex. simplifie cette condition)…"
+                className="min-w-[14rem] flex-1 rounded-md border border-line bg-bg px-2.5 py-1 text-xs text-fg outline-none focus:border-accent"
+              />
+              <Button size="sm" variant="ghost" onClick={() => submit('explain')}>
+                Expliquer
+              </Button>
+              <Button size="sm" variant="primary" onClick={() => submit('edit')}>
+                Modifier
+              </Button>
+            </div>
+          </div>
+        ),
+      }
+    : {};
+
   return (
     <div className="lumio-diff" data-testid="diff-view" data-view={viewMode}>
       {parsed.map((file) => (
@@ -65,9 +165,17 @@ export function DiffView({
           viewType={viewMode}
           diffType={file.type}
           hunks={file.hunks}
+          widgets={widgets}
+          {...(onComment
+            ? {
+                gutterEvents: {
+                  onClick: ({ change }: { change: ChangeData }) => openComment(change),
+                },
+              }
+            : {})}
           {...(tokens ? { tokens } : {})}
         >
-          {(hunks) => hunks.map((h) => <Hunk key={h.content} hunk={h} />)}
+          {(hunks: HunkData[]) => hunks.map((h: HunkData) => <Hunk key={h.content} hunk={h} />)}
         </Diff>
       ))}
     </div>

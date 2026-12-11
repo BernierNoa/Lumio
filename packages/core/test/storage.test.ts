@@ -42,6 +42,7 @@ describe('SQLite + migrations', () => {
       'agents',
       'chat_project_docs',
       'chat_projects',
+      'checkpoints',
       'events',
       'mcp_bindings',
       'mcp_servers',
@@ -75,7 +76,7 @@ describe('SQLite + migrations', () => {
       const n = again.raw.prepare('select count(*) c from __drizzle_migrations').get() as {
         c: number;
       };
-      expect(n.c).toBe(16);
+      expect(n.c).toBe(17);
       again.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

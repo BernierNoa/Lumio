@@ -19,8 +19,9 @@ const STATUS_TONE: Record<string, string> = {
 
 /** Onglet Diff : fichiers modifiés (case = indexé), diff du fichier choisi, zone de commit. */
 export function DiffPanel({ projectId }: { projectId: string }) {
-  const { panel } = useRuntime();
+  const { panel, controller } = useRuntime();
   const git = useChat((s) => s.git[projectId]);
+  const selectedCodeId = useChat((s) => s.selectedCodeId);
   const savedViewMode = useChat((s) => s.panel.viewMode);
   const viewMode = useIsMobile() ? 'unified' : savedViewMode;
   const status = git?.status;
@@ -207,7 +208,25 @@ export function DiffPanel({ projectId }: { projectId: string }) {
             {git.diffError}
           </p>
         ) : git?.selected && git.diff ? (
-          <DiffView diff={git.diff} path={git.selected} viewMode={viewMode} />
+          <DiffView
+            diff={git.diff}
+            path={git.selected}
+            viewMode={viewMode}
+            onComment={
+              selectedCodeId
+                ? ({ path: filePath, line, code, instruction, mode }) => {
+                    const header =
+                      mode === 'explain'
+                        ? `Explique ce passage dans \`${filePath}\` (ligne ${line}) :`
+                        : `Modifie \`${filePath}\` (ligne ${line}) :`;
+                    const body =
+                      instruction || (mode === 'explain' ? '' : 'Améliore ce passage.');
+                    const prompt = `${header}\n\`\`\`\n${code}\n\`\`\`${body ? `\n\n${body}` : ''}`;
+                    void controller.sendCode(selectedCodeId, prompt);
+                  }
+                : undefined
+            }
+          />
         ) : (
           <p className="p-6 text-sm text-fg-2">
             {git?.diffLoading

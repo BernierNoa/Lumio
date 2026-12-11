@@ -51,6 +51,8 @@ export interface CreateSessionParams {
   browserEnabled?: boolean | null | undefined;
   /** Résumé initial (continuation fraîche), persisté hors WS. */
   compactedSummary?: string | null | undefined;
+  /** Worktree Git isolé créé pour cette session de code. */
+  worktree?: { worktreePath: string; branch: string; baseBranch: string } | undefined;
   permissionMode: PermissionMode;
 }
 
@@ -121,6 +123,8 @@ export class SessionManager {
       autoCompactRatio?: () => number;
       /** En mode Chat vocal, ajoute une brève consigne de concision orale au message envoyé au modèle. */
       voiceConcisePrompt?: () => boolean;
+      /** Notifié quand un tour d'agent se termine (statut repassé à idle/error). */
+      onTurnCompleted?: (session: SessionInfo, reason: string) => void;
     } = {},
   ) {}
 
@@ -194,8 +198,8 @@ export class SessionManager {
       const project = this.repo.getProject(params.projectId);
       if (!project)
         throw new ProtocolError('unknown_project', `Projet inconnu : ${params.projectId}`);
-      cwd = validateProjectDir(project.path);
-      branch = detectGit(cwd).branch;
+      cwd = params.worktree ? params.worktree.worktreePath : validateProjectDir(project.path);
+      branch = params.worktree ? params.worktree.branch : detectGit(cwd).branch;
     } else if (!cwd) {
       throw new ProtocolError(
         'invalid_message',
@@ -220,6 +224,10 @@ export class SessionManager {
       engineSessionId: null,
       preview: null,
       archivedAt: null,
+      worktreePath: params.worktree?.worktreePath ?? null,
+      worktreeBranch: params.worktree?.branch ?? null,
+      worktreeBaseBranch: params.worktree?.baseBranch ?? null,
+      worktreeMergedAt: null,
       status: 'idle',
       createdAt: now,
       updatedAt: now,
@@ -788,6 +796,10 @@ export class SessionManager {
         this.applyAutoTitle(sessionId, toPersist.reason);
         live.pendingPermissions.clear();
         this.setStatus(sessionId, toPersist.reason === 'error' ? 'error' : 'idle', live);
+        {
+          const finished = this.repo.getSession(sessionId);
+          if (finished) this.options.onTurnCompleted?.(finished, toPersist.reason);
+        }
         if (
           toPersist.reason === 'completed' &&
           toPersist.contextTokens !== undefined &&
@@ -905,6 +917,47 @@ export class SessionManager {
       // Base fermée ou session supprimée pendant le crash : on ne relance jamais une exception depuis un handler d'adaptateur.
       this.logger.error('journalisation du crash impossible', { sessionId, error: errMessage(e) });
     }
+  }
+
+  /** Marque le worktree d'une session comme fusionné/supprimé et ramène son `cwd` sur le dépôt principal. */
+  markWorktreeMerged(sessionId: string, projectCwd: string, targetBranch: string | null): SessionInfo {
+    this.patch(sessionId, {
+      cwd: projectCwd,
+      branch: targetBranch,
+      worktreeMergedAt: Date.now(),
+    });
+    return this.require(sessionId);
+  }
+
+  /**
+   * Revient en arrière dans l'historique d'une session jusqu'à `maxSeq` :
+   * ferme l'adaptateur vivant, tronque les événements postérieurs, et prépare un résumé de continuation.
+   */
+  async rewindSession(
+    sessionId: string,
+    maxSeq: number,
+  ): Promise<{ session: SessionInfo; events: AgentEvent[] }> {
+    const session = this.require(sessionId);
+    if (session.status === 'working' || session.status === 'waiting') {
+      throw new ProtocolError('session_busy', 'Interromps le tour en cours avant de revenir en arrière.');
+    }
+    const live = this.live.get(sessionId);
+    if (live) {
+      this.live.delete(sessionId);
+      await live.adapterSession.close().catch(() => undefined);
+    }
+    this.repo.truncateEventsAfter(sessionId, maxSeq);
+    const remaining = this.repo.replay(sessionId);
+    const summaryText = buildTranscriptForSummary(remaining, 12_000);
+    this.repo.setCompactedSummary(
+      sessionId,
+      summaryText ? formatCompactedContext(summaryText) : null,
+    );
+    this.patch(sessionId, {
+      engineSessionId: null,
+      status: 'idle',
+    });
+    return { session: this.require(sessionId), events: remaining };
   }
 }
 

@@ -14,9 +14,10 @@ import {
   type ServerMessage,
   type SessionInfo,
 } from '@lumio/protocol';
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
@@ -38,12 +39,14 @@ import { createLogger, type Logger } from './logger';
 import { MemorySecretStore, type SecretStore } from './secrets';
 import { suggestCommitMessage } from './commit-message';
 import { ProjectGit } from './git';
+import { WorktreeGit } from './git-worktree';
 import { McpRegistry, type McpLaunch } from './mcp/registry';
 import { checkClaude } from './claude-check';
 import { checkAllProviders, listProviderModels } from './providers-check';
 import { SettingsService } from './settings';
 import { CORE_VERSION } from './version';
 import { ProjectService } from './project-service';
+import { detectGit } from './projects';
 import { TerminalManager, type PtyFactory } from './terminal';
 import { SessionManager } from './session-manager';
 import { openStorage } from './storage/db';
@@ -193,6 +196,10 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const chatsDir =
     options.chatsDir ??
     (options.dataDir === ':memory:' ? undefined : join(options.dataDir, 'chats'));
+  const worktreesDir =
+    options.dataDir === ':memory:'
+      ? join(tmpdir(), 'lumio-worktrees-mem')
+      : join(options.dataDir, 'worktrees');
   // Le registre MCP a besoin des projets, et le gestionnaire de sessions du registre : on les relie ensuite.
   const settings = new SettingsService(repo);
   const skills = new SkillsService(options.dataDir, options.homeDir ?? homedir());
@@ -257,6 +264,33 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     media,
     autoCompactRatio: () => settings.get().autoCompactRatio,
     voiceConcisePrompt: () => settings.get().voiceConcisePrompt,
+    onTurnCompleted: (finished) => {
+      if (
+        finished.kind !== 'code' ||
+        !finished.projectId ||
+        !finished.worktreePath ||
+        finished.worktreeMergedAt
+      ) {
+        return;
+      }
+      const projectId = finished.projectId;
+      void (async () => {
+        const wtSessions = repo.listActiveWorktreeSessions(projectId);
+        if (wtSessions.length === 0) return;
+        // Si au moins un autre agent worktree travaille encore (ou attend une permission), on attend le dernier.
+        if (wtSessions.some((s) => s.status === 'working' || s.status === 'waiting')) return;
+        const prompt = await buildWorktreePrompt(projectId);
+        if (prompt.branches.some((b) => b.aheadCount > 0 || b.dirtyCount > 0)) {
+          for (const ws of wss.clients) {
+            send(ws, { type: 'worktree.mergePrompt', prompt });
+          }
+        }
+      })().catch((e: unknown) => {
+        logger.warn('vérification merge worktree ignorée', {
+          error: e instanceof Error ? e.message : String(e),
+        });
+      });
+    },
   });
   /** Le contexte d'un projet du Chat a changé : ses conversations au repos repartent avec le nouveau. */
   const refreshChatProject = (id: string) =>
@@ -389,6 +423,47 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   });
   ref.mcp = mcp;
   const gitOf = (projectId: string) => new ProjectGit(projects.pathOf(projectId));
+  const wtGitOf = (projectId: string) => new WorktreeGit(projects.pathOf(projectId));
+
+  async function buildWorktreePrompt(projectId: string) {
+    const project = repo.getProject(projectId);
+    if (!project) throw new ProtocolError('unknown_project', `Projet inconnu : ${projectId}`);
+    const wtSessions = repo.listActiveWorktreeSessions(projectId);
+    const git = wtGitOf(projectId);
+    const targetBranch =
+      wtSessions[0]?.worktreeBaseBranch ??
+      (wtSessions.length > 0
+        ? await git.defaultBaseBranch()
+        : (detectGit(project.path).branch ?? 'main'));
+    const branches = await Promise.all(
+      wtSessions.map(async (s) => {
+        const branch = s.worktreeBranch!;
+        const baseBranch = s.worktreeBaseBranch ?? targetBranch;
+        const worktreePath = s.worktreePath!;
+        const { aheadCount, dirtyCount } = await git.worktreeBranchInfo(
+          worktreePath,
+          branch,
+          baseBranch,
+        );
+        return {
+          sessionId: s.id,
+          sessionTitle: s.title,
+          branch,
+          baseBranch,
+          worktreePath,
+          aheadCount,
+          dirtyCount,
+          status: s.status,
+        };
+      }),
+    );
+    return {
+      projectId,
+      projectName: project.name,
+      targetBranch,
+      branches,
+    };
+  }
   const push = new PushService(storage.db, {
     logger,
     vapid: () => (options.dataDir === ':memory:' ? null : loadVapidKeys(options.dataDir)),
@@ -674,6 +749,13 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
             'Ollama est disponible uniquement en local (pas sur un serveur distant).',
           );
         }
+        let worktree: { worktreePath: string; branch: string; baseBranch: string } | undefined;
+        if (m.kind === 'code' && m.projectId && m.useWorktree) {
+          const shortId = randomUUID().slice(0, 8);
+          const branchName = `lumio/${shortId}`;
+          const wtPath = join(worktreesDir, m.projectId, shortId);
+          worktree = await wtGitOf(m.projectId).createWorktree(wtPath, branchName);
+        }
         const session = manager.create({
           kind: m.kind,
           provider,
@@ -686,6 +768,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           effort: m.effort,
           toolsEnabled: m.toolsEnabled,
           browserEnabled: m.browserEnabled,
+          worktree,
           permissionMode: m.permissionMode,
         });
         return { type: 'reply', id: m.id, command: m.type, data: { session } };
@@ -860,8 +943,30 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           command: m.type,
           data: manager.get(m.sessionId, m.afterSeq),
         };
-      case 'session.send':
+      case 'session.send': {
         await manager.prepareMcp(m.sessionId);
+        const sess = repo.getSession(m.sessionId);
+        if (sess && sess.kind === 'code' && existsSync(sess.cwd)) {
+          const seqBefore = repo.getLastEventSeq(m.sessionId);
+          const snap = await new WorktreeGit(sess.cwd)
+            .createSnapshot(m.text.slice(0, 60))
+            .catch(() => null);
+          if (snap) {
+            repo.insertCheckpoint({
+              id: randomUUID(),
+              sessionId: m.sessionId,
+              projectId: sess.projectId,
+              eventSeq: seqBefore,
+              gitRef: snap,
+              label: m.text.trim().slice(0, 60) || 'Tour',
+              createdAt: Date.now(),
+            });
+            const checkpoints = repo.listCheckpoints(m.sessionId);
+            for (const ws of wss.clients) {
+              send(ws, { type: 'checkpoint.updated', sessionId: m.sessionId, checkpoints });
+            }
+          }
+        }
         manager.send(
           m.sessionId,
           m.text,
@@ -870,6 +975,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           m.voiceMode ? { voiceMode: true } : undefined,
         );
         return { type: 'reply', id: m.id, command: m.type, data: {} };
+      }
       case 'session.interrupt':
         await manager.interrupt(m.sessionId);
         return { type: 'reply', id: m.id, command: m.type, data: {} };
@@ -1136,6 +1242,91 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           command: m.type,
           data: { status: await gitOf(m.projectId).init() },
         };
+      case 'worktree.status':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: await buildWorktreePrompt(m.projectId),
+        };
+      case 'worktree.mergeAll': {
+        const project = repo.getProject(m.projectId);
+        if (!project) throw new ProtocolError('unknown_project', `Projet inconnu : ${m.projectId}`);
+        const wtSessions = repo.listActiveWorktreeSessions(m.projectId);
+        const wanted = m.sessionIds ? new Set(m.sessionIds) : null;
+        const selected = wanted ? wtSessions.filter((s) => wanted.has(s.id)) : wtSessions;
+        const git = wtGitOf(m.projectId);
+        const targetBranch =
+          m.targetBranch ?? wtSessions[0]?.worktreeBaseBranch ?? (await git.defaultBaseBranch());
+        const res = await git.mergeWorktreeBranches(
+          selected.map((s) => ({
+            sessionId: s.id,
+            sessionTitle: s.title,
+            branch: s.worktreeBranch!,
+            worktreePath: s.worktreePath!,
+          })),
+          targetBranch,
+          m.deleteAfterMerge,
+        );
+        if (m.deleteAfterMerge) {
+          for (const item of [...res.merged, ...res.skipped]) {
+            manager.markWorktreeMerged(item.sessionId, project.path, targetBranch);
+          }
+        }
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { projectId: m.projectId, targetBranch, ...res },
+        };
+      }
+      case 'worktree.discard': {
+        const session = repo.getSession(m.sessionId);
+        if (!session) throw new ProtocolError('unknown_session', `Session inconnue : ${m.sessionId}`);
+        if (session.projectId && session.worktreePath) {
+          await wtGitOf(session.projectId).removeWorktree(
+            session.worktreePath,
+            session.worktreeBranch,
+            true,
+          );
+          const updated = manager.markWorktreeMerged(
+            m.sessionId,
+            projects.pathOf(session.projectId),
+            detectGit(projects.pathOf(session.projectId)).branch ?? null,
+          );
+          return { type: 'reply', id: m.id, command: m.type, data: { session: updated } };
+        }
+        return { type: 'reply', id: m.id, command: m.type, data: { session } };
+      }
+      case 'checkpoint.list':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { checkpoints: repo.listCheckpoints(m.sessionId) },
+        };
+      case 'checkpoint.rewind': {
+        const cp = repo.getCheckpoint(m.checkpointId);
+        if (!cp || cp.sessionId !== m.sessionId) {
+          throw new ProtocolError('invalid_message', 'Checkpoint introuvable');
+        }
+        const session = repo.getSession(m.sessionId);
+        if (!session) throw new ProtocolError('unknown_session', `Session inconnue : ${m.sessionId}`);
+        if (session.kind === 'code' && existsSync(session.cwd)) {
+          await new WorktreeGit(session.cwd).restoreSnapshot(cp.gitRef);
+        }
+        const { session: updated, events } = await manager.rewindSession(m.sessionId, cp.eventSeq);
+        const checkpoints = repo.listCheckpoints(m.sessionId);
+        for (const ws of wss.clients) {
+          send(ws, { type: 'checkpoint.updated', sessionId: m.sessionId, checkpoints });
+        }
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { session: updated, events, checkpoints },
+        };
+      }
       case 'git.suggestMessage': {
         const git = gitOf(m.projectId);
         const diff = await git.stagedDiff(30_000);

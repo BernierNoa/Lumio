@@ -2,6 +2,7 @@ import {
   DEFAULT_SETTINGS,
   type AgentEvent,
   type AppSettings,
+  type CheckpointInfo,
   type ClaudeCheck,
   type Effort,
   type CoreInfo,
@@ -19,6 +20,7 @@ import {
   type ProviderStatus,
   type ServerMessage,
   type SessionInfo,
+  type WorktreeMergePrompt,
 } from '@lumio/protocol';
 import { createStore } from 'zustand/vanilla';
 import {
@@ -194,6 +196,8 @@ export interface ChatState {
   selectedId: string | null;
   search: string;
   notices: Notice[];
+  checkpoints: Record<string, CheckpointInfo[]>;
+  worktreeMergePrompt: WorktreeMergePrompt | null;
 }
 
 export const DEFAULT_PANEL: PanelState = {
@@ -239,6 +243,8 @@ const initial = (): ChatState => ({
   selectedId: null,
   search: '',
   notices: [],
+  checkpoints: {},
+  worktreeMergePrompt: null,
 });
 
 let noticeCounter = 0;
@@ -635,6 +641,12 @@ export function createChatStore() {
     dismissNotice(id: number) {
       set((s) => ({ notices: s.notices.filter((n) => n.id !== id) }));
     },
+    setCheckpoints(sessionId: string, checkpoints: CheckpointInfo[]) {
+      set((s) => ({ checkpoints: { ...s.checkpoints, [sessionId]: checkpoints } }));
+    },
+    setWorktreeMergePrompt(worktreeMergePrompt: WorktreeMergePrompt | null) {
+      set({ worktreeMergePrompt });
+    },
     /** Applique un message poussé par le core (hors réponses aux requêtes). */
     applyServerMessage(m: ServerMessage) {
       if (m.type === 'event') actions.pushEvent(m.event);
@@ -647,6 +659,8 @@ export function createChatStore() {
       else if (m.type === 'settings.updated') actions.setSettings(m.settings);
       else if (m.type === 'mcp.updated') actions.upsertMcp(m.server);
       else if (m.type === 'mcp.removed') actions.removeMcp(m.serverId);
+      else if (m.type === 'worktree.mergePrompt') actions.setWorktreeMergePrompt(m.prompt);
+      else if (m.type === 'checkpoint.updated') actions.setCheckpoints(m.sessionId, m.checkpoints);
     },
   };
 

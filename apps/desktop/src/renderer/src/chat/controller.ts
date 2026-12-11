@@ -7,6 +7,7 @@ import type {
   ProjectInfo,
   Provider,
   SessionInfo,
+  WorktreeMergeResult,
 } from '@lumio/protocol';
 import type { CoreClient } from '../core/client';
 import type { ChatStore } from '../store';
@@ -334,7 +335,7 @@ export class ChatController {
     mode: PermissionMode = this.store.getState().settings.defaultPermissionMode,
     provider?: Provider,
     model?: string,
-    opts?: { split?: boolean; targetPaneId?: string; open?: boolean },
+    opts?: { split?: boolean; targetPaneId?: string; open?: boolean; useWorktree?: boolean },
   ): Promise<SessionInfo | null> {
     try {
       const s = this.store.getState().settings;
@@ -350,6 +351,7 @@ export class ChatController {
         projectId,
         ...(chosenModel ? { model: chosenModel } : {}),
         ...(chosenEffort ? { effort: chosenEffort } : {}),
+        ...(opts?.useWorktree ? { useWorktree: true } : {}),
         permissionMode: mode,
       });
       if (r.command !== 'session.create') return null;
@@ -434,6 +436,88 @@ export class ChatController {
       return r.command === 'project.files' ? r.data.files : [];
     } catch {
       return [];
+    }
+  }
+
+  async loadCheckpoints(sessionId: string): Promise<void> {
+    try {
+      const r = await this.client.request({ type: 'checkpoint.list', sessionId });
+      if (r.command === 'checkpoint.list') {
+        this.store.actions.setCheckpoints(sessionId, r.data.checkpoints);
+      }
+    } catch {
+      /* silencieux */
+    }
+  }
+
+  async rewindToCheckpoint(sessionId: string, checkpointId: string): Promise<boolean> {
+    try {
+      const r = await this.client.request({
+        type: 'checkpoint.rewind',
+        sessionId,
+        checkpointId,
+      });
+      if (r.command === 'checkpoint.rewind') {
+        this.store.actions.setHistory(r.data.session, r.data.events);
+        this.store.actions.setCheckpoints(sessionId, r.data.checkpoints);
+        return true;
+      }
+      return false;
+    } catch (e) {
+      this.fail(e);
+      return false;
+    }
+  }
+
+  async loadWorktreeStatus(projectId: string): Promise<void> {
+    try {
+      const r = await this.client.request({ type: 'worktree.status', projectId });
+      if (r.command === 'worktree.status' && r.data.branches.length > 0) {
+        this.store.actions.setWorktreeMergePrompt(r.data);
+      }
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async mergeWorktreeBranches(
+    projectId: string,
+    sessionIds?: string[],
+    deleteAfterMerge = true,
+  ): Promise<WorktreeMergeResult | null> {
+    try {
+      const r = await this.client.request({
+        type: 'worktree.mergeAll',
+        projectId,
+        ...(sessionIds ? { sessionIds } : {}),
+        deleteAfterMerge,
+      });
+      if (r.command !== 'worktree.mergeAll') return null;
+      const res = r.data;
+      if (res.conflicts.length === 0) {
+        this.store.actions.setWorktreeMergePrompt(null);
+      }
+      if (res.conflicts.length > 0) {
+        this.store.actions.addNotice(
+          'request',
+          `${res.conflicts.length} conflit(s) lors de la fusion — worktree(s) conservé(s).`,
+        );
+      }
+      return res;
+    } catch (e) {
+      this.fail(e);
+      return null;
+    }
+  }
+
+  async discardWorktree(sessionId: string): Promise<void> {
+    try {
+      const r = await this.client.request({ type: 'worktree.discard', sessionId });
+      if (r.command === 'worktree.discard') {
+        this.store.actions.upsertSession(r.data.session);
+      }
+    } catch (e) {
+      this.fail(e);
     }
   }
 }

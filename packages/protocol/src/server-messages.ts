@@ -13,6 +13,7 @@ import { SearchHit, UsageSummary } from './usage';
 import { DirListing, RemoteConnectResult, RemoteHostInfo, RemoteStatus } from './remote';
 import {
   AppSettings,
+  CheckpointInfo,
   ClaudeCheck,
   CoreInfo,
   GitBranches,
@@ -33,6 +34,8 @@ import {
   SessionInfo,
   TerminalInfo,
   McpTransport,
+  WorktreeMergePrompt,
+  WorktreeMergeResult,
 } from './common';
 
 /** Codes d'erreur typés : un message invalide n'est jamais ignoré en silence. */
@@ -264,6 +267,18 @@ export const ReplySchema = z.discriminatedUnion('command', [
     'mcp.active',
     z.object({ servers: z.array(z.object({ name: z.string(), transport: McpTransport })) }),
   ),
+  reply('worktree.status', WorktreeMergePrompt),
+  reply('worktree.mergeAll', WorktreeMergeResult),
+  reply('worktree.discard', z.object({ session: SessionInfo })),
+  reply('checkpoint.list', z.object({ checkpoints: z.array(CheckpointInfo) })),
+  reply(
+    'checkpoint.rewind',
+    z.object({
+      session: SessionInfo,
+      events: z.array(AgentEventSchema),
+      checkpoints: z.array(CheckpointInfo),
+    }),
+  ),
 ]);
 
 export const ServerMessageSchema = z.union([
@@ -294,6 +309,12 @@ export const ServerMessageSchema = z.union([
   z.object({ type: z.literal('voice.downloadProgress'), progress: VoiceDownloadProgress }),
   z.object({ type: z.literal('providers.setup'), progress: ProviderSetupProgress }),
   z.object({ type: z.literal('notification'), notification: NotificationInfo }),
+  z.object({ type: z.literal('worktree.mergePrompt'), prompt: WorktreeMergePrompt }),
+  z.object({
+    type: z.literal('checkpoint.updated'),
+    sessionId: Id,
+    checkpoints: z.array(CheckpointInfo),
+  }),
 ]);
 export type ServerMessage =
   | { type: 'event'; event: AgentEvent }
@@ -320,4 +341,6 @@ export type ServerMessage =
   | { type: 'workflow.run.updated'; run: WorkflowRun }
   | { type: 'voice.downloadProgress'; progress: VoiceDownloadProgress }
   | { type: 'providers.setup'; progress: ProviderSetupProgress }
-  | { type: 'notification'; notification: NotificationInfo };
+  | { type: 'notification'; notification: NotificationInfo }
+  | { type: 'worktree.mergePrompt'; prompt: WorktreeMergePrompt }
+  | { type: 'checkpoint.updated'; sessionId: string; checkpoints: CheckpointInfo[] };

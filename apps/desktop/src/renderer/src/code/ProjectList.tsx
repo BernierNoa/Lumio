@@ -112,8 +112,18 @@ function SessionRow({
           />
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm text-fg">{session.title}</span>
-            <span className="block truncate text-[11px] text-fg-2">
-              {attention ? 'Attend ta réponse' : INDICATOR_LABEL[indicator]}
+            <span className="flex items-center gap-1.5 truncate text-[11px] text-fg-2">
+              <span className="truncate">
+                {attention ? 'Attend ta réponse' : INDICATOR_LABEL[indicator]}
+              </span>
+              {session.worktreeBranch && !session.worktreeMergedAt && (
+                <code
+                  className="shrink-0 rounded bg-panel-3 px-1 py-0.2 text-[10px] text-accent"
+                  title={`Worktree isolé : ${session.worktreeBranch}`}
+                >
+                  {session.worktreeBranch}
+                </code>
+              )}
             </span>
           </span>
           {paneBadge !== null && (
@@ -365,6 +375,43 @@ function ProjectBlock({
             </span>
           )}
         </button>
+        {(() => {
+          const activeWtCount = sessions.filter(
+            (s) => s.worktreePath && !s.worktreeMergedAt,
+          ).length;
+          return (
+            activeWtCount > 0 && (
+              <button
+                type="button"
+                aria-label={`Fusionner les ${activeWtCount} branches d'agents de ${project.name}`}
+                title={`Fusionner les ${activeWtCount} branches d'agents sur la branche principale`}
+                data-testid="merge-worktrees"
+                disabled={!project.available || link !== 'open'}
+                onClick={() => void controller.loadWorktreeStatus(project.id)}
+                className="shrink-0 rounded-md bg-accent/15 px-1.5 py-1 text-[10px] font-medium text-accent transition hover:bg-accent/25 disabled:opacity-40"
+              >
+                Fusionner ({activeWtCount})
+              </button>
+            )
+          );
+        })()}
+        {project.isGit && (
+          <button
+            type="button"
+            aria-label={`Nouvelle session isolée (worktree) dans ${project.name}`}
+            title="Nouvelle session isolée (worktree Git)"
+            data-testid="new-worktree-session"
+            disabled={!project.available || link !== 'open'}
+            onClick={() =>
+              void controller.newCodeSession(project.id, undefined, newProvider, newModel, {
+                useWorktree: true,
+              })
+            }
+            className="rounded-md p-1.5 text-fg-2 opacity-0 pointer-coarse:opacity-100 transition group-focus-within/proj:opacity-100 group-hover/proj:opacity-100 hover:bg-panel-3 hover:text-accent focus-visible:opacity-100 disabled:opacity-40"
+          >
+            <IconBranch />
+          </button>
+        )}
         <button
           type="button"
           aria-label={`Nouvelle session dans ${project.name}`}

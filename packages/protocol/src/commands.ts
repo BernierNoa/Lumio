@@ -141,6 +141,8 @@ export const clientCommands = [
     effort: Effort.optional(),
     toolsEnabled: z.boolean().nullable().optional(),
     browserEnabled: z.boolean().nullable().optional(),
+    /** Code seulement : crée un git worktree isolé et sa branche dédiée pour éviter les conflits entre agents. */
+    useWorktree: z.boolean().optional(),
     permissionMode: PermissionMode.default('default'),
   }),
   cmd('session.send', {
@@ -462,6 +464,18 @@ export const clientCommands = [
     target: z.enum(['piper-voice', 'whisper-model']),
     itemId: z.string().min(1).max(120),
   }),
+  /** Worktrees Git : état des branches d'agents et fusion groupée vers main. */
+  cmd('worktree.status', projectRef),
+  cmd('worktree.mergeAll', {
+    ...projectRef,
+    sessionIds: z.array(Id).optional(),
+    targetBranch: GitRefName.optional(),
+    deleteAfterMerge: z.boolean().default(true),
+  }),
+  cmd('worktree.discard', sessionId),
+  /** Checkpoints / Rewind : liste et restauration avant un tour d'agent. */
+  cmd('checkpoint.list', sessionId),
+  cmd('checkpoint.rewind', { ...sessionId, checkpointId: Id }),
 ] as const;
 
 export const ClientMessageSchema = z

@@ -75,6 +75,10 @@ export const sessions = sqliteTable('sessions', {
   engineSessionId: text('engine_session_id'),
   preview: text('preview'),
   archivedAt: integer('archived_at'),
+  worktreePath: text('worktree_path'),
+  worktreeBranch: text('worktree_branch'),
+  worktreeBaseBranch: text('worktree_base_branch'),
+  worktreeMergedAt: integer('worktree_merged_at'),
   status: text('status', { enum: ['idle', 'working', 'waiting', 'error'] }).notNull(),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
@@ -279,4 +283,21 @@ export const notifications = sqliteTable(
     index('notifications_dedup_idx').on(t.dedupKey, t.updatedAt),
     index('notifications_created_idx').on(t.createdAt),
   ],
+);
+
+/** Checkpoints Git pris avant chaque tour d'agent pour permettre le retour arrière (rewind). */
+export const checkpoints = sqliteTable(
+  'checkpoints',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => sessions.id, { onDelete: 'cascade' }),
+    projectId: text('project_id').references(() => projects.id, { onDelete: 'set null' }),
+    eventSeq: integer('event_seq').notNull(),
+    gitRef: text('git_ref').notNull(),
+    label: text('label').notNull().default(''),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('checkpoints_session_idx').on(t.sessionId, t.eventSeq)],
 );

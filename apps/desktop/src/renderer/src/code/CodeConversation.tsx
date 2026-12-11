@@ -1,7 +1,8 @@
 import { Button, EffortBar, Select } from '@lumio/ui';
-import type { Effort, Provider } from '@lumio/protocol';
+import type { CheckpointInfo, Effort, Provider } from '@lumio/protocol';
 import { choiceOf, effortControl, groupModels } from '../chat/effort';
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ConfirmDialog } from '../shell/ConfirmDialog';
 import { useStore } from 'zustand';
 import { ErrorCard } from '../chat/ErrorCards';
 import { Message, Skeleton, Thinking } from '../chat/ConversationView';
@@ -52,6 +53,12 @@ export function CodeConversation({
   const coreState = useChat((s) => s.core?.state);
   const settings = useChat((s) => s.settings);
   const providers = useChat((s) => s.providers);
+  const checkpoints = useChat((s) => (sessionId ? (s.checkpoints[sessionId] ?? []) : []));
+  const [rewindTarget, setRewindTarget] = useState<CheckpointInfo | null>(null);
+
+  useEffect(() => {
+    if (sessionId && link === 'open') void controller.loadCheckpoints(sessionId);
+  }, [controller, sessionId, link]);
 
   const cwd = session?.cwd ?? '';
   const entries = useMemo(() => withSummaries(buildTranscript(events ?? []), cwd), [events, cwd]);
@@ -358,14 +365,27 @@ export function CodeConversation({
               }
               const item = entry.item;
               switch (item.kind) {
-                case 'user':
-                case 'assistant':
+                case 'user': {
+                  const cp = checkpoints.find((c) => c.eventSeq === item.seq - 1);
                   return (
-                    <Message
-                      key={`${item.kind}-${item.kind === 'user' ? item.seq : item.id}`}
-                      item={item}
-                    />
+                    <div key={`user-${item.seq}`} className="group/msg flex flex-col items-end gap-1">
+                      <Message item={item} />
+                      {cp && !working && !archived && (
+                        <button
+                          type="button"
+                          onClick={() => setRewindTarget(cp)}
+                          data-testid="checkpoint-rewind-btn"
+                          title="Revenir aux fichiers et à la conversation juste avant ce message"
+                          className="rounded px-1.5 py-0.5 text-[11px] text-fg-2 opacity-0 transition group-hover/msg:opacity-100 hover:bg-panel-3 hover:text-fg focus-visible:opacity-100"
+                        >
+                          ↺ Revenir ici
+                        </button>
+                      )}
+                    </div>
                   );
+                }
+                case 'assistant':
+                  return <Message key={`assistant-${item.id}`} item={item} />;
                 case 'tool':
                   return <ToolCard key={item.id} item={item} cwd={cwd} />;
                 case 'permission':
@@ -421,6 +441,19 @@ export function CodeConversation({
         }
         onStop={() => void controller.interrupt(session.id)}
       />
+      {rewindTarget && (
+        <ConfirmDialog
+          title="Revenir à ce checkpoint ?"
+          text={`Les fichiers du dossier et la conversation seront restaurés exactement comme avant « ${rewindTarget.label} ». Les modifications ultérieures seront annulées.`}
+          confirmLabel="Restaurer"
+          onCancel={() => setRewindTarget(null)}
+          onConfirm={() => {
+            const target = rewindTarget;
+            setRewindTarget(null);
+            void controller.rewindToCheckpoint(session.id, target.id);
+          }}
+        />
+      )}
     </section>
   );
 }

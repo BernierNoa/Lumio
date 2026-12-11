@@ -1,8 +1,22 @@
-import type { AgentEvent, AgentEventDraft, SessionInfo, SessionStatus } from '@lumio/protocol';
+import type {
+  AgentEvent,
+  AgentEventDraft,
+  CheckpointInfo,
+  SessionInfo,
+  SessionStatus,
+} from '@lumio/protocol';
 import { AgentEventSchema } from '@lumio/protocol';
-import { and, asc, desc, eq, gt, max, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNotNull, isNull, max, or } from 'drizzle-orm';
 import type { LumioDb } from './db';
-import { events, mcpBindings, mcpServers, projects, sessions, settings } from './schema';
+import {
+  checkpoints,
+  events,
+  mcpBindings,
+  mcpServers,
+  projects,
+  sessions,
+  settings,
+} from './schema';
 
 type SessionRow = typeof sessions.$inferSelect;
 export type ProjectRow = typeof projects.$inferSelect;
@@ -29,6 +43,10 @@ export class Repo {
         ...s,
         toolsEnabled: s.toolsEnabled ?? null,
         browserEnabled: s.browserEnabled ?? null,
+        worktreePath: s.worktreePath ?? null,
+        worktreeBranch: s.worktreeBranch ?? null,
+        worktreeBaseBranch: s.worktreeBaseBranch ?? null,
+        worktreeMergedAt: s.worktreeMergedAt ?? null,
         compactedSummary,
       })
       .run();
@@ -58,6 +76,24 @@ export class Repo {
 
   listSessions(): SessionInfo[] {
     return this.db.select().from(sessions).orderBy(desc(sessions.updatedAt)).all().map(toInfo);
+  }
+
+  /** Sessions de code d'un projet ayant un worktree actif (non encore fusionné/supprimé). */
+  listActiveWorktreeSessions(projectId: string): SessionInfo[] {
+    return this.db
+      .select()
+      .from(sessions)
+      .where(
+        and(
+          eq(sessions.projectId, projectId),
+          isNotNull(sessions.worktreePath),
+          isNotNull(sessions.worktreeBranch),
+          isNull(sessions.worktreeMergedAt),
+        ),
+      )
+      .orderBy(asc(sessions.createdAt))
+      .all()
+      .map(toInfo);
   }
 
   updateSession(id: string, patch: Partial<Omit<SessionInfo, 'id'>>): void {
@@ -231,5 +267,45 @@ export class Repo {
           ...JSON.parse(r.payload),
         }),
       );
+  }
+
+  /** Dernier numéro de séquence enregistré pour une session (-1 si aucun événement). */
+  getLastEventSeq(sessionId: string): number {
+    const row = this.db
+      .select({ m: max(events.seq) })
+      .from(events)
+      .where(eq(events.sessionId, sessionId))
+      .get();
+    return row?.m ?? -1;
+  }
+
+  /** Supprime les événements et checkpoints postérieurs à `maxSeq` (inclus? non, strictement > maxSeq). */
+  truncateEventsAfter(sessionId: string, maxSeq: number): void {
+    this.db
+      .delete(events)
+      .where(and(eq(events.sessionId, sessionId), gt(events.seq, maxSeq)))
+      .run();
+    this.db
+      .delete(checkpoints)
+      .where(and(eq(checkpoints.sessionId, sessionId), gt(checkpoints.eventSeq, maxSeq)))
+      .run();
+    this.nextSeq.set(sessionId, maxSeq + 1);
+  }
+
+  insertCheckpoint(cp: CheckpointInfo): void {
+    this.db.insert(checkpoints).values(cp).run();
+  }
+
+  listCheckpoints(sessionId: string): CheckpointInfo[] {
+    return this.db
+      .select()
+      .from(checkpoints)
+      .where(eq(checkpoints.sessionId, sessionId))
+      .orderBy(asc(checkpoints.eventSeq))
+      .all();
+  }
+
+  getCheckpoint(id: string): CheckpointInfo | undefined {
+    return this.db.select().from(checkpoints).where(eq(checkpoints.id, id)).get();
   }
 }

@@ -177,6 +177,11 @@ export const SessionInfo = z.object({
   preview: z.string().nullable(),
   /** Session archivée (masquée par défaut dans la liste), sinon null. */
   archivedAt: z.number().int().nullable(),
+  /** Worktree Git isolé (chemin du dossier, branche dédiée, branche de base, horodatage de fusion). */
+  worktreePath: z.string().nullable().optional(),
+  worktreeBranch: z.string().nullable().optional(),
+  worktreeBaseBranch: z.string().nullable().optional(),
+  worktreeMergedAt: z.number().int().nullable().optional(),
   status: SessionStatus,
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
@@ -657,3 +662,65 @@ export type UpdateState =
   | { state: 'downloading'; version: string; percent: number }
   | { state: 'ready'; version: string }
   | { state: 'error'; message: string; checkedAt?: number };
+
+/** Snapshot Git léger pris avant un tour d'agent pour permettre le retour arrière (rewind). */
+export const CheckpointInfo = z.object({
+  id: Id,
+  sessionId: Id,
+  projectId: Id.nullable(),
+  eventSeq: z.number().int().nonnegative(),
+  gitRef: z.string().min(1),
+  label: z.string(),
+  createdAt: z.number().int(),
+});
+export type CheckpointInfo = z.infer<typeof CheckpointInfo>;
+
+/** État d'une branche de worktree associée à une session de code. */
+export const WorktreeBranchStatus = z.object({
+  sessionId: Id,
+  sessionTitle: z.string(),
+  branch: z.string(),
+  baseBranch: z.string(),
+  worktreePath: z.string(),
+  aheadCount: z.number().int().nonnegative(),
+  dirtyCount: z.number().int().nonnegative(),
+  status: SessionStatus,
+});
+export type WorktreeBranchStatus = z.infer<typeof WorktreeBranchStatus>;
+
+/** Demande de fusion groupée proposée quand le dernier agent actif sur un projet a terminé. */
+export const WorktreeMergePrompt = z.object({
+  projectId: Id,
+  projectName: z.string(),
+  targetBranch: z.string(),
+  branches: z.array(WorktreeBranchStatus),
+});
+export type WorktreeMergePrompt = z.infer<typeof WorktreeMergePrompt>;
+
+/** Résultat d'une fusion groupée des branches de worktrees vers la branche cible. */
+export const WorktreeMergeResult = z.object({
+  projectId: Id,
+  targetBranch: z.string(),
+  merged: z.array(
+    z.object({
+      sessionId: Id,
+      branch: z.string(),
+      commits: z.number().int().nonnegative(),
+    }),
+  ),
+  conflicts: z.array(
+    z.object({
+      sessionId: Id,
+      branch: z.string(),
+      message: z.string(),
+    }),
+  ),
+  skipped: z.array(
+    z.object({
+      sessionId: Id,
+      branch: z.string(),
+      reason: z.string(),
+    }),
+  ),
+});
+export type WorktreeMergeResult = z.infer<typeof WorktreeMergeResult>;

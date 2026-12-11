@@ -169,7 +169,9 @@ export function DiffView({
           {...(onComment
             ? {
                 gutterEvents: {
-                  onClick: ({ change }: { change: ChangeData }) => openComment(change),
+                  onClick: ({ change }: { change: ChangeData | null }) => {
+                    if (change) openComment(change);
+                  },
                 },
               }
             : {})}

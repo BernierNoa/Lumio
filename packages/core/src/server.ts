@@ -703,6 +703,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       // Sortie invalide = bug du cœur : on le signale au client plutôt que de l'ignorer.
       logger.error('message serveur invalide', {
         error: e instanceof Error ? e.message : String(e),
+        ...(e instanceof ProtocolError && e.details !== undefined ? { details: e.details } : {}),
       });
       const err = new ProtocolError('internal_error', 'Message serveur invalide');
       ws.send(JSON.stringify({ type: 'error', error: err.toWire() }));

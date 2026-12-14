@@ -679,7 +679,8 @@ export const CheckpointInfo = z.object({
   id: Id,
   sessionId: Id,
   projectId: Id.nullable(),
-  eventSeq: z.number().int().nonnegative(),
+  /** Dernier `seq` d'événement avant ce tour (`-1` avant le tout premier message `seq = 0`). */
+  eventSeq: z.number().int().min(-1),
   gitRef: z.string().min(1),
   label: z.string(),
   createdAt: z.number().int(),

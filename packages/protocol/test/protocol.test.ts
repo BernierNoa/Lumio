@@ -361,4 +361,24 @@ describe('médias (images collées et PDF)', () => {
       ),
     ).toThrow(ProtocolError);
   });
+
+  it('accepte un checkpoint initial avec eventSeq = -1 (avant le 1er événement)', () => {
+    expect(() =>
+      encodeServerMessage({
+        type: 'checkpoint.updated',
+        sessionId: 's1',
+        checkpoints: [
+          {
+            id: 'cp1',
+            sessionId: 's1',
+            projectId: 'p1',
+            eventSeq: -1,
+            gitRef: 'abc1234',
+            label: 'Premier message',
+            createdAt: 1000,
+          },
+        ],
+      }),
+    ).not.toThrow();
+  });
 });

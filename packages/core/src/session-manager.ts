@@ -49,6 +49,7 @@ export interface CreateSessionParams {
   effort?: Effort | undefined;
   toolsEnabled?: boolean | null | undefined;
   browserEnabled?: boolean | null | undefined;
+  memoryEnabled?: boolean | null | undefined;
   /** Résumé initial (continuation fraîche), persisté hors WS. */
   compactedSummary?: string | null | undefined;
   /** Worktree Git isolé créé pour cette session de code. */
@@ -115,8 +116,12 @@ export class SessionManager {
       };
       /** Agents : contexte (rôle, instructions, mission, connaissances, équipe) de la conversation d'un agent. */
       agents?: { contextOf: (sessionId: string) => string | undefined };
-      /** Mémoire persistante : bloc compact de faits durables (global + projet) injecté au démarrage d'une session. */
-      memory?: { contextOf: (session: SessionInfo) => string | undefined };
+      /** Mémoire persistante : bloc dynamique (Core + projet + pertinent à la requête) injecté au démarrage. */
+      memory?: {
+        contextOf: (session: SessionInfo, prompt?: string) => string | undefined;
+        prepareContext?: (session: SessionInfo, prompt?: string) => Promise<string | undefined>;
+        onCompact?: (session: SessionInfo) => void;
+      };
       /** Stockage des médias (images et PDF joints aux messages). */
       media?: MediaStore;
       /** Seuil de compaction automatique (0 = désactivée ; ex. 0.7 = 70 % de la fenêtre). */
@@ -130,6 +135,31 @@ export class SessionManager {
 
   /** Serveurs MCP résolus à l'avance (async : les secrets viennent du processus principal), consommés par `start`. */
   private readonly mcpPrepared = new Map<string, McpLaunch>();
+  /** Contexte mémoire pré-calculé (async : embeddings locaux sur le 1er message), consommé par `start`. */
+  private readonly memoryPrepared = new Map<string, string | undefined>();
+
+  /**
+   * Prépare le bloc mémoire hybride (vecteurs + FTS5 + graphe) pour le premier message d'une session.
+   * Ne lève jamais : en cas d'erreur, `start()` replie sur le mode synchrone.
+   */
+  async prepareMemory(sessionId: string, prompt?: string): Promise<void> {
+    const prep = this.options.memory?.prepareContext;
+    const session = this.repo.getSession(sessionId);
+    if (!prep || !session || this.live.has(sessionId)) return;
+    try {
+      this.memoryPrepared.set(sessionId, await prep(session, prompt));
+    } catch (e) {
+      this.logger.warn('préparation mémoire impossible', { error: errMessage(e) });
+    }
+  }
+
+  /** Persiste et diffuse un événement synthétique (ex. pill `memory.updated` dans le fil de conversation). */
+  emitSyntheticEvent(sessionId: string, draft: AgentEventDraft): AgentEvent | null {
+    if (!this.repo.getSession(sessionId)) return null;
+    const ev = this.repo.appendEvent(sessionId, draft);
+    this.broadcast(ev);
+    return ev;
+  }
 
   /**
    * À appeler (await) avant `send`/`resume` d'une session de code non démarrée : résout les serveurs MCP actifs
@@ -218,6 +248,7 @@ export class SessionManager {
       effort: params.effort ?? null,
       toolsEnabled: params.toolsEnabled ?? null,
       browserEnabled: params.browserEnabled ?? null,
+      memoryEnabled: params.memoryEnabled ?? null,
       permissionMode: params.permissionMode,
       cwd,
       branch,
@@ -238,7 +269,7 @@ export class SessionManager {
   }
 
   /** Démarre l'adaptateur de la session ; reprend (`resume`) si elle a déjà un identifiant moteur. Idempotent. */
-  start(sessionId: string): SessionInfo {
+  start(sessionId: string, initialPrompt?: string): SessionInfo {
     const session = this.require(sessionId);
     if (this.live.has(sessionId)) return session;
     const adapter = this.adapters[session.engine];
@@ -251,6 +282,9 @@ export class SessionManager {
     this.live.set(sessionId, live);
     const mcp = this.mcpPrepared.get(sessionId);
     this.mcpPrepared.delete(sessionId);
+    const hasPreparedMemory = this.memoryPrepared.has(sessionId);
+    const preparedMemory = this.memoryPrepared.get(sessionId);
+    this.memoryPrepared.delete(sessionId);
     // Avertissements visibles (serveur ignoré, secret manquant) AVANT le démarrage du moteur.
     if (mcp?.statuses.length)
       this.emit(sessionId, { type: 'mcp.status', servers: mcp.statuses }, live);
@@ -269,9 +303,12 @@ export class SessionManager {
     const resumeSummary = !session.engineSessionId
       ? this.repo.getCompactedSummary(sessionId)
       : null;
+    const memoryContext = hasPreparedMemory
+      ? preparedMemory
+      : this.options.memory?.contextOf(session, initialPrompt);
     const contextParts = [
       baseContext,
-      agentContext ? undefined : this.options.memory?.contextOf(session),
+      memoryContext,
       chatAgentsHint,
       resumeSummary ? formatCompactedContext(resumeSummary) : undefined,
     ].filter((x): x is string => Boolean(x));
@@ -377,7 +414,7 @@ export class SessionManager {
       const missing = attachments.filter((a) => !input.includes(`@${a}`));
       if (missing.length) text = `${input} ${missing.map((a) => `@${a}`).join(' ')}`.trim();
     }
-    this.start(sessionId);
+    this.start(sessionId, text);
     const live = this.live.get(sessionId);
     if (!live) throw new ProtocolError('session_not_running', 'Session non démarrée');
     const titleSource = text.trim() || storedMedia.map((m) => m.ref.name).join(', ');
@@ -433,6 +470,8 @@ export class SessionManager {
     const session = this.require(sessionId);
     if (session.status === 'working' || session.status === 'waiting')
       throw new ProtocolError('session_busy', 'Un tour est déjà en cours');
+
+    this.options.memory?.onCompact?.(session);
 
     const nativeCapable =
       Boolean(CAPABILITIES_BY_PROVIDER[session.provider]?.compact) &&
@@ -534,6 +573,7 @@ export class SessionManager {
       effort: src.effort ?? undefined,
       toolsEnabled: src.toolsEnabled ?? null,
       browserEnabled: src.browserEnabled ?? null,
+      memoryEnabled: src.memoryEnabled ?? null,
       compactedSummary: summary || null,
       permissionMode: src.permissionMode,
     });
@@ -564,18 +604,20 @@ export class SessionManager {
     return { session: this.require(created.id), summary };
   }
 
-  /** Surcharge par session des outils MCP et/ou du navigateur intégré (`null` = hérite du réglage global). */
+  /** Surcharge par session des outils MCP, du navigateur intégré et/ou de la mémoire (`null` = hérite). */
   async setTools(
     sessionId: string,
     patch: {
       toolsEnabled?: boolean | null | undefined;
       browserEnabled?: boolean | null | undefined;
+      memoryEnabled?: boolean | null | undefined;
     },
   ): Promise<SessionInfo> {
     this.require(sessionId);
     const changes: Partial<Omit<SessionInfo, 'id'>> = {};
     if (patch.toolsEnabled !== undefined) changes.toolsEnabled = patch.toolsEnabled;
     if (patch.browserEnabled !== undefined) changes.browserEnabled = patch.browserEnabled;
+    if (patch.memoryEnabled !== undefined) changes.memoryEnabled = patch.memoryEnabled;
     if (Object.keys(changes).length) {
       this.patch(sessionId, changes);
       await this.refreshContext(sessionId);

@@ -17,7 +17,7 @@ import {
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
@@ -59,8 +59,15 @@ import { listDirs } from './fs-list';
 import { SkillsService } from './skills';
 import { ChatProjectService } from './chat-projects';
 import { AgentService } from './agents';
-import { MemoryService, projectScopeId } from './memory';
-import { MEMORY_MCP_NAME, MEMORY_MCP_PATH, createMemoryMcpHandler } from './memory-mcp';
+import { MemoryService, agentScopeId, projectScopeId, type MemoryItem } from './memory';
+import { LocalEmbeddingService } from './memory-embeddings';
+import { consolidateMemories, extractMemoriesFromSession } from './memory-extract';
+import {
+  MEMORY_MCP_NAME,
+  MEMORY_MCP_PATH,
+  createMemoryMcpHandler,
+  type MemoryMcpSessionContext,
+} from './memory-mcp';
 import { WorkflowService } from './workflows';
 import { createWorkflowWebhookHandler } from './workflows-webhook';
 import { PushService, loadVapidKeys } from './push';
@@ -209,17 +216,94 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     options.voice ??
     (isFakeOnly ? new FakeVoiceService() : new LocalVoiceService(options.dataDir, logger));
   const memory = new MemoryService(storage.raw);
-  /** Faits de toutes les portées, avec le nom lisible du projet concerné. */
-  const memoryItems = (): MemoryItemInfo[] =>
-    memory.listAll().map((i) => {
-      const [kind, id] = i.scopeId.split(':', 2);
-      const label = !id
-        ? ''
-        : kind === 'code'
-          ? (repo.getProject(id)?.name ?? '')
+  const embeddings = new LocalEmbeddingService(options.dataDir, logger, {
+    enabled: settings.get().memoryLocalEmbeddings && !isFakeOnly,
+  });
+  memory.setEmbeddingProvider(embeddings);
+  const formatMemoryItem = (i: MemoryItem): MemoryItemInfo => {
+    const [kind, id] = i.scopeId.split(':', 2);
+    const label = !id
+      ? ''
+      : kind === 'code'
+        ? (repo.getProject(id)?.name ?? '')
+        : kind === 'agent'
+          ? (ref.agents?.list().find((a) => a.id === id)?.name ?? '')
           : (chatProjects.list().find((p) => p.id === id)?.name ?? '');
-      return { ...i, scopeLabel: label };
-    });
+    return { ...i, scopeLabel: label };
+  };
+  /** Faits de toutes les portées, avec le nom lisible du projet ou de l'agent concerné. */
+  const memoryItems = (includeArchived = false): MemoryItemInfo[] =>
+    memory.listAll({ includeArchived }).map(formatMemoryItem);
+  /** Résout la configuration mémoire effective d'une session (global, surcharge session, agent, workflow). */
+  const memoryAccessOf = (
+    session: SessionInfo,
+  ): { enabled: boolean; readOnly: boolean; agentId?: string } => {
+    if (ref.workflows?.isWorkflowSession(session.id)) return { enabled: false, readOnly: true };
+    const ag = ref.agents?.ofSession(session.id);
+    if (ag) {
+      if (ag.memoryMode === 'none') return { enabled: false, readOnly: true, agentId: ag.id };
+      return { enabled: true, readOnly: ag.memoryMode === 'read', agentId: ag.id };
+    }
+    const enabled = session.memoryEnabled ?? settings.get().memoryEnabled;
+    return { enabled, readOnly: false };
+  };
+  const extractTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  const extracting = new Set<string>();
+  const runAutoExtract = async (sessionId: string, force = false): Promise<number> => {
+    if (extracting.has(sessionId)) return 0;
+    const sess = repo.getSession(sessionId);
+    if (!sess) return 0;
+    const access = memoryAccessOf(sess);
+    if (!access.enabled || access.readOnly) return 0;
+    if (!force && (!settings.get().memoryAutoExtract || isFakeOnly)) return 0;
+    const adapter = adapters[sess.engine];
+    const events = repo.replay(sessionId);
+    const afterSeq = repo.getLastMemorySeq(sessionId);
+    extracting.add(sessionId);
+    try {
+      const res = await extractMemoriesFromSession({
+        adapter,
+        cwd: sess.cwd,
+        sessionId,
+        scopeId: projectScopeId(sess),
+        events,
+        afterSeq,
+        memory,
+        force,
+        onMemoryUpdated: (notice) => {
+          manager.emitSyntheticEvent(sessionId, {
+            type: 'memory.updated',
+            action: notice.action,
+            memoryId: notice.item.id,
+            content: notice.item.content,
+            category: notice.item.category,
+            source: 'auto_extract',
+            ...(notice.previousContent ? { previousContent: notice.previousContent } : {}),
+          });
+        },
+      });
+      if (res.lastSeq > afterSeq) repo.setLastMemorySeq(sessionId, res.lastSeq);
+      return res.extracted;
+    } catch (e) {
+      logger.warn('extraction mémoire automatique ignorée', {
+        error: e instanceof Error ? e.message : String(e),
+      });
+      return 0;
+    } finally {
+      extracting.delete(sessionId);
+    }
+  };
+  const scheduleAutoExtract = (sessionId: string) => {
+    if (!settings.get().memoryAutoExtract || isFakeOnly) return;
+    const prev = extractTimers.get(sessionId);
+    if (prev) clearTimeout(prev);
+    const t = setTimeout(() => {
+      extractTimers.delete(sessionId);
+      void runAutoExtract(sessionId, false);
+    }, 20_000);
+    t.unref?.();
+    extractTimers.set(sessionId, t);
+  };
   const ref: { mcp?: McpRegistry; agents?: AgentService; workflows?: WorkflowService } = {};
   const rawAdapters: Partial<Record<Engine, AgentAdapter>> = options.adapters ?? {
     claude: new ClaudeAdapter(),
@@ -258,13 +342,34 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     },
     agents: { contextOf: (sessionId) => ref.agents?.contextOf(sessionId) },
     memory: {
-      contextOf: (session) =>
-        settings.get().memoryEnabled ? memory.contextOf(session) : undefined,
+      contextOf: (session, prompt) => {
+        const access = memoryAccessOf(session);
+        if (!access.enabled) return undefined;
+        return memory.contextOf(session, prompt, {
+          budgetChars: settings.get().memoryContextBudgetChars,
+          agentId: access.agentId,
+          readOnly: access.readOnly,
+        });
+      },
+      prepareContext: async (session, prompt) => {
+        const access = memoryAccessOf(session);
+        if (!access.enabled) return undefined;
+        const built = await memory.contextOfAsync(session, prompt, {
+          budgetChars: settings.get().memoryContextBudgetChars,
+          agentId: access.agentId,
+          readOnly: access.readOnly,
+        });
+        return built.block;
+      },
+      onCompact: (session) => {
+        void runAutoExtract(session.id, false);
+      },
     },
     media,
     autoCompactRatio: () => settings.get().autoCompactRatio,
     voiceConcisePrompt: () => settings.get().voiceConcisePrompt,
     onTurnCompleted: (finished) => {
+      scheduleAutoExtract(finished.id);
       if (
         finished.kind !== 'code' ||
         !finished.projectId ||
@@ -329,6 +434,16 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         launch.statuses.push({ name: AGENTS_MCP_NAME, status: 'pending' });
         launch.secretValues.push(token);
       }
+      if (agent.memoryMode !== 'none' && bound.memoryUrl && !launch.servers[MEMORY_MCP_NAME]) {
+        const token = agentToken(agentsSecret, session.id);
+        launch.servers[MEMORY_MCP_NAME] = {
+          type: 'http',
+          url: bound.memoryUrl,
+          headers: { Authorization: `Bearer ${token}`, [AGENTS_SESSION_HEADER]: session.id },
+        };
+        launch.statuses.push({ name: MEMORY_MCP_NAME, status: 'pending' });
+        launch.secretValues.push(token);
+      }
       if (!agent.mcp) return finish(launch);
     } else {
       const s = settings.get();
@@ -372,10 +487,10 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         launch.statuses.push({ name: WORKFLOWS_MCP_NAME, status: 'pending' });
         launch.secretValues.push(token);
       }
-      // Mémoire persistante : remember / recall / forget (jamais pour un agent ni une étape de workflow).
+      // Mémoire persistante : découplée de `chatTools` — toujours disponible si la mémoire est active sur la session.
+      const sessionMemOn = session.memoryEnabled ?? s.memoryEnabled;
       if (
-        toolsOn &&
-        settings.get().memoryEnabled &&
+        sessionMemOn &&
         bound.memoryUrl &&
         !ref.workflows?.isWorkflowSession(session.id) &&
         !launch.servers[MEMORY_MCP_NAME]
@@ -514,11 +629,28 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     memory,
     secret: agentsSecret,
     logger,
-    scopeOf: (sid) => {
+    contextOf: (sid): MemoryMcpSessionContext | null => {
       const sess = repo.getSession(sid);
-      return sess && !agents.ofSession(sid) && !workflows.isWorkflowSession(sid)
-        ? projectScopeId(sess)
-        : null;
+      if (!sess) return null;
+      const access = memoryAccessOf(sess);
+      if (!access.enabled) return null;
+      return {
+        sessionId: sid,
+        scopeId: projectScopeId(sess),
+        ...(access.agentId ? { agentScopeId: agentScopeId(access.agentId) } : {}),
+        readOnly: access.readOnly,
+      };
+    },
+    onEvent: (ev) => {
+      manager.emitSyntheticEvent(ev.sessionId, {
+        type: 'memory.updated',
+        action: ev.action,
+        memoryId: ev.item.id,
+        content: ev.item.content,
+        category: ev.item.category,
+        source: 'mcp',
+        ...(ev.previousContent ? { previousContent: ev.previousContent } : {}),
+      });
     },
   });
 
@@ -768,6 +900,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           effort: m.effort,
           toolsEnabled: m.toolsEnabled,
           browserEnabled: m.browserEnabled,
+          memoryEnabled: m.memoryEnabled,
           worktree,
           permissionMode: m.permissionMode,
         });
@@ -945,6 +1078,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         };
       case 'session.send': {
         await manager.prepareMcp(m.sessionId);
+        await manager.prepareMemory(m.sessionId, m.text);
         const sess = repo.getSession(m.sessionId);
         if (sess && sess.kind === 'code' && existsSync(sess.cwd)) {
           const seqBefore = repo.getLastEventSeq(m.sessionId);
@@ -1012,6 +1146,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
             session: await manager.setTools(m.sessionId, {
               toolsEnabled: m.toolsEnabled,
               browserEnabled: m.browserEnabled,
+              memoryEnabled: m.memoryEnabled,
             }),
           },
         };
@@ -1472,14 +1607,32 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           data: { skills: skills.import(m.names) },
         };
       case 'memory.list':
-        return { type: 'reply', id: m.id, command: m.type, data: { items: memoryItems() } };
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { items: memoryItems(Boolean(m.includeArchived)) },
+        };
       case 'memory.add':
         try {
           memory.remember(m.content, {
             scope: m.scope,
             ...(m.scopeId ? { scopeId: m.scopeId } : {}),
+            ...(m.category ? { category: m.category } : {}),
+            ...(m.tags ? { tags: m.tags } : {}),
+            ...(m.entities ? { entities: m.entities } : {}),
+            ...(m.importance ? { importance: m.importance } : {}),
             ...(m.pinned ? { pinned: true } : {}),
+            ...(m.expiresAt !== undefined ? { expiresAt: m.expiresAt } : {}),
+            sourceType: 'manual',
           });
+        } catch (e) {
+          throw new ProtocolError('invalid_message', e instanceof Error ? e.message : String(e));
+        }
+        return { type: 'reply', id: m.id, command: m.type, data: { items: memoryItems() } };
+      case 'memory.update':
+        try {
+          memory.update(m.memoryId, m.patch);
         } catch (e) {
           throw new ProtocolError('invalid_message', e instanceof Error ? e.message : String(e));
         }
@@ -1490,6 +1643,16 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       case 'memory.remove':
         memory.forget(m.memoryId);
         return { type: 'reply', id: m.id, command: m.type, data: { items: memoryItems() } };
+      case 'memory.restore':
+        memory.restore(m.memoryId);
+        return { type: 'reply', id: m.id, command: m.type, data: { items: memoryItems(true) } };
+      case 'memory.purge':
+        memory.purge(m.memoryId);
+        return { type: 'reply', id: m.id, command: m.type, data: { items: memoryItems(true) } };
+      case 'memory.bulkRemove': {
+        const removed = memory.bulkRemove(m.memoryIds);
+        return { type: 'reply', id: m.id, command: m.type, data: { removed, items: memoryItems() } };
+      }
       case 'memory.clear':
         memory.clear();
         return { type: 'reply', id: m.id, command: m.type, data: { items: memoryItems() } };
@@ -1502,15 +1665,141 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           data: { imported, items: memoryItems() },
         };
       }
-      case 'settings.get':
-        return { type: 'reply', id: m.id, command: m.type, data: { settings: settings.get() } };
-      case 'settings.update':
+      case 'memory.preview': {
+        const built = await memory.contextOfAsync(
+          { projectId: m.projectId ?? null, chatProjectId: m.chatProjectId ?? null },
+          m.query,
+          { budgetChars: settings.get().memoryContextBudgetChars, bumpUsage: false },
+        );
         return {
           type: 'reply',
           id: m.id,
           command: m.type,
-          data: { settings: settings.update(m.patch) },
+          data: {
+            preview: {
+              block: built.block ?? '',
+              chars: built.chars,
+              tokens: built.tokens,
+              coreItems: built.coreItems.map(formatMemoryItem),
+              projectItems: built.projectItems.map(formatMemoryItem),
+              dynamicItems: built.dynamicItems.map((h) => ({
+                item: formatMemoryItem(h.item),
+                score: Math.round(h.score * 1000) / 1000,
+              })),
+              topics: built.topics,
+            },
+          },
         };
+      }
+      case 'memory.health':
+        return { type: 'reply', id: m.id, command: m.type, data: { health: memory.health() } };
+      case 'memory.cleanup': {
+        const cleaned = memory.cleanup({
+          removeYaml: m.removeYaml,
+          archiveExpired: m.archiveExpired,
+        });
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { cleaned, items: memoryItems() },
+        };
+      }
+      case 'memory.consolidate': {
+        const defEngine = settings.get().defaultChatProvider;
+        const adapter =
+          adapters[defEngine] ??
+          adapters['claude'] ??
+          adapters['agy'] ??
+          adapters['codex'] ??
+          Object.values(adapters)[0];
+        const result = await consolidateMemories({
+          adapter: isFakeOnly ? undefined : adapter,
+          cwd: chatsDir ?? tmpdir(),
+          memory,
+        });
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { result, items: memoryItems() },
+        };
+      }
+      case 'memory.extractSession': {
+        const extracted = await runAutoExtract(m.sessionId, true);
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { extracted, items: memoryItems() },
+        };
+      }
+      case 'memory.embeddingStatus': {
+        const h = memory.health();
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { status: embeddings.status(h.embedded, h.active) },
+        };
+      }
+      case 'memory.embeddingDownload': {
+        embeddings.setEnabled(true);
+        await embeddings.download();
+        await memory.indexMissingEmbeddings();
+        const h = memory.health();
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { status: embeddings.status(h.embedded, h.active) },
+        };
+      }
+      case 'memory.syncProject': {
+        const proj = repo.getProject(m.projectId);
+        if (!proj) throw new ProtocolError('unknown_project', `Projet inconnu : ${m.projectId}`);
+        const scopeId = `code:${proj.id}`;
+        const filePath = join(proj.path, '.lumio', 'memory.md');
+        let synced: number;
+        if (m.direction === 'export') {
+          mkdirSync(join(proj.path, '.lumio'), { recursive: true });
+          const md = memory.exportProjectMarkdown(scopeId, proj.name);
+          writeFileSync(filePath, md, 'utf8');
+          synced = memory
+            .listAll()
+            .filter((i) => i.scope === 'project' && i.scopeId === scopeId).length;
+        } else {
+          if (!existsSync(filePath)) {
+            throw new ProtocolError('invalid_message', `Fichier introuvable : ${filePath}`);
+          }
+          synced = memory.importProjectMarkdown(scopeId, readFileSync(filePath, 'utf8'));
+        }
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { synced, path: filePath, items: memoryItems() },
+        };
+      }
+      case 'memory.graph':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { graph: memory.graph(m.scopeId) },
+        };
+      case 'settings.get':
+        return { type: 'reply', id: m.id, command: m.type, data: { settings: settings.get() } };
+      case 'settings.update': {
+        const updated = settings.update(m.patch);
+        embeddings.setEnabled(updated.memoryLocalEmbeddings && !isFakeOnly);
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { settings: updated },
+        };
+      }
       case 'claude.check':
         return {
           type: 'reply',
@@ -1742,6 +2031,9 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       unsubscribeWorkflows();
       unsubscribeNotifications();
       unsubscribeRunNotifications();
+      for (const t of extractTimers.values()) clearTimeout(t);
+      extractTimers.clear();
+      await embeddings.unload();
       workflows.stopScheduler();
       agents.stopScheduler();
       for (const ws of wss.clients) ws.terminate();

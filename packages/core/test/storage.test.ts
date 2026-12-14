@@ -52,6 +52,8 @@ describe('SQLite + migrations', () => {
       'memory_fts_data',
       'memory_fts_docsize',
       'memory_fts_idx',
+      'memory_links',
+      'memory_meta',
       'notifications',
       'projects',
       'push_subscriptions',
@@ -61,6 +63,12 @@ describe('SQLite + migrations', () => {
       'search_fts_data',
       'search_fts_docsize',
       'search_fts_idx',
+      'session_summaries',
+      'session_summaries_fts',
+      'session_summaries_fts_config',
+      'session_summaries_fts_data',
+      'session_summaries_fts_docsize',
+      'session_summaries_fts_idx',
       'sessions',
       'settings',
       'workflow_runs',
@@ -76,7 +84,7 @@ describe('SQLite + migrations', () => {
       const n = again.raw.prepare('select count(*) c from __drizzle_migrations').get() as {
         c: number;
       };
-      expect(n.c).toBe(17);
+      expect(n.c).toBe(18);
       again.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

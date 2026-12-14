@@ -20,7 +20,14 @@ import { RemoteHostInput, RemoteHostPatch } from './remote';
 import { SkillDraft, SkillName } from './skills';
 import { AgentDraft, AgentPatch } from './agents';
 import { WorkflowDraft, WorkflowPatch } from './workflows';
-import { MEMORY_IMPORT_MAX, MemoryContent, MemoryImportItem, MemoryScope } from './memory';
+import {
+  MEMORY_IMPORT_MAX,
+  MemoryCategory,
+  MemoryContent,
+  MemoryImportItem,
+  MemoryPatch,
+  MemoryScope,
+} from './memory';
 import {
   ChatProjectDescription,
   ChatProjectDocContent,
@@ -141,6 +148,7 @@ export const clientCommands = [
     effort: Effort.optional(),
     toolsEnabled: z.boolean().nullable().optional(),
     browserEnabled: z.boolean().nullable().optional(),
+    memoryEnabled: z.boolean().nullable().optional(),
     /** Code seulement : crée un git worktree isolé et sa branche dédiée pour éviter les conflits entre agents. */
     useWorktree: z.boolean().optional(),
     permissionMode: PermissionMode.default('default'),
@@ -159,11 +167,12 @@ export const clientCommands = [
   cmd('session.setMode', { ...sessionId, mode: PermissionMode }),
   cmd('session.setModel', { ...sessionId, model: z.string().min(1) }),
   cmd('session.setEffort', { ...sessionId, effort: Effort.nullable() }),
-  /** Surcharge par session des outils MCP et/ou du navigateur intégré (`null` = hérite du réglage global). */
+  /** Surcharge par session des outils MCP, du navigateur intégré et/ou de la mémoire (`null` = hérite). */
   cmd('session.setTools', {
     ...sessionId,
     toolsEnabled: z.boolean().nullable().optional(),
     browserEnabled: z.boolean().nullable().optional(),
+    memoryEnabled: z.boolean().nullable().optional(),
   }),
   /** Crée une nouvelle session fraîche pré-remplie avec un résumé concis de la session courante. */
   cmd('session.continueFresh', sessionId),
@@ -315,19 +324,49 @@ export const clientCommands = [
   /** Lecture SEULE de `~/.claude/skills` (skills de l'utilisateur) avant import. */
   cmd('skills.importPreview', {}),
   cmd('skills.import', { names: z.array(SkillName).min(1).max(200) }),
-  /** Mémoire persistante (faits durables injectés au démarrage des sessions ; aussi gérée par l'IA via `lumio_memory`). */
-  cmd('memory.list', {}),
+  /** Mémoire persistante (faits durables injectés dynamiquement ; gérée par l'IA via `lumio_memory` et extraction auto). */
+  cmd('memory.list', {
+    includeArchived: z.boolean().optional(),
+  }),
   cmd('memory.add', {
     content: MemoryContent,
     scope: MemoryScope.default('global'),
     scopeId: z.string().max(200).optional(),
+    category: MemoryCategory.optional(),
+    tags: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+    entities: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+    importance: z.number().int().min(1).max(5).optional(),
     pinned: z.boolean().optional(),
+    expiresAt: z.number().int().positive().nullable().optional(),
   }),
+  cmd('memory.update', { memoryId: Id, patch: MemoryPatch }),
   cmd('memory.pin', { memoryId: Id, pinned: z.boolean() }),
   cmd('memory.remove', { memoryId: Id }),
+  cmd('memory.restore', { memoryId: Id }),
+  cmd('memory.purge', { memoryId: Id }),
+  cmd('memory.bulkRemove', { memoryIds: z.array(Id).min(1).max(500) }),
   /** Vide toute la mémoire (le client demande confirmation). */
   cmd('memory.clear', {}),
   cmd('memory.import', { items: z.array(MemoryImportItem).min(1).max(MEMORY_IMPORT_MAX) }),
+  cmd('memory.preview', {
+    query: z.string().max(1000).optional(),
+    projectId: Id.nullable().optional(),
+    chatProjectId: Id.nullable().optional(),
+  }),
+  cmd('memory.health', {}),
+  cmd('memory.cleanup', {
+    removeYaml: z.boolean().optional(),
+    archiveExpired: z.boolean().optional(),
+  }),
+  cmd('memory.consolidate', {}),
+  cmd('memory.extractSession', { sessionId: Id }),
+  cmd('memory.embeddingStatus', {}),
+  cmd('memory.embeddingDownload', {}),
+  cmd('memory.syncProject', {
+    projectId: Id,
+    direction: z.enum(['export', 'import']),
+  }),
+  cmd('memory.graph', { scopeId: z.string().max(200).optional() }),
   cmd('settings.get', {}),
   cmd('settings.update', { patch: AppSettingsPatch }),
   /** Vérifie que Claude Code est utilisable et connecté (booléen constaté, aucun identifiant lu). */

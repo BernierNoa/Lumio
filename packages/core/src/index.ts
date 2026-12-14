@@ -64,3 +64,7 @@ export {
 } from './quotas';
 export { UsageService, dayKey, totalTokens, type UsageServiceOptions } from './usage';
 export * from './voice';
+export * from './memory';
+export * from './memory-embeddings';
+export * from './memory-extract';
+export * from './memory-mcp';

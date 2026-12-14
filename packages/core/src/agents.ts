@@ -130,13 +130,16 @@ export class AgentService {
       throw new ProtocolError('invalid_message', `Un agent s'appelle déjà « ${other.name} »`);
   }
 
-  create(draft: AgentDraft): AgentInfo {
+  create(
+    draft: Omit<AgentDraft, 'memoryMode'> & { memoryMode?: AgentInfo['memoryMode'] },
+  ): AgentInfo {
     this.ensureUniqueName(draft.name);
     this.ensureProject(draft.projectId);
     const now = this.now();
     const row: AgentRow = {
       id: randomUUID(),
       ...draft,
+      memoryMode: draft.memoryMode ?? 'none',
       freshSessionOnCron: draft.freshSessionOnCron ?? false,
       name: draft.name.trim(),
       role: draft.role.trim(),
@@ -263,10 +266,10 @@ export class AgentService {
     return parts.join('\n');
   }
 
-  /** L'agent de cette session a-t-il accès aux MCP globaux ? (undefined : pas une session d'agent) */
-  mcpOf(sessionId: string): { mcp: boolean; talk: boolean } | undefined {
+  /** L'agent de cette session a-t-il accès aux MCP globaux et à la mémoire ? (undefined : pas une session d'agent) */
+  mcpOf(sessionId: string): { id: string; mcp: boolean; talk: boolean; memoryMode: AgentInfo['memoryMode'] } | undefined {
     const a = this.ofSession(sessionId);
-    return a ? { mcp: a.mcp, talk: a.talk } : undefined;
+    return a ? { id: a.id, mcp: a.mcp, talk: a.talk, memoryMode: a.memoryMode } : undefined;
   }
 
   /** Envoie un message dans la conversation de l'agent (démarrée au besoin). */

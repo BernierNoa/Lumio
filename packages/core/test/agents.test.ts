@@ -139,7 +139,12 @@ describe('Agents', () => {
     expect(ctx).toContain('<mission>\nÉcrire le bilan');
     expect(ctx).toContain('Client : ACME');
     expect(ctx).toContain('- Analyste : Chiffres et tableaux');
-    expect(agents.mcpOf(session.id)).toEqual({ mcp: true, talk: true });
+    expect(agents.mcpOf(session.id)).toEqual({
+      id: a.id,
+      mcp: true,
+      talk: true,
+      memoryMode: 'none',
+    });
     expect(agents.mcpOf('autre')).toBeUndefined();
 
     const done = idle(session.id);

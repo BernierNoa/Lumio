@@ -5,7 +5,14 @@ import { SkillDraft, SkillImportItem, SkillInfo } from './skills';
 import { ChatProjectDocInfo, ChatProjectInfo } from './chat-projects';
 import { AgentInfo } from './agents';
 import { WorkflowInfo, WorkflowRun } from './workflows';
-import { MemoryItemInfo } from './memory';
+import {
+  MemoryConsolidationResult,
+  MemoryEmbeddingStatus,
+  MemoryEntityGraph,
+  MemoryHealthReport,
+  MemoryItemInfo,
+  MemoryPreviewResult,
+} from './memory';
 import { MediaRef } from './media';
 import { VoiceDownloadProgress, VoiceStatus } from './voice';
 import { NotificationInfo } from './push';
@@ -109,10 +116,26 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('agent.run', z.object({ agent: AgentInfo, session: SessionInfo })),
   reply('memory.list', z.object({ items: z.array(MemoryItemInfo) })),
   reply('memory.add', z.object({ items: z.array(MemoryItemInfo) })),
+  reply('memory.update', z.object({ items: z.array(MemoryItemInfo) })),
   reply('memory.pin', z.object({ items: z.array(MemoryItemInfo) })),
   reply('memory.remove', z.object({ items: z.array(MemoryItemInfo) })),
+  reply('memory.restore', z.object({ items: z.array(MemoryItemInfo) })),
+  reply('memory.purge', z.object({ items: z.array(MemoryItemInfo) })),
+  reply('memory.bulkRemove', z.object({ removed: z.number().int(), items: z.array(MemoryItemInfo) })),
   reply('memory.clear', z.object({ items: z.array(MemoryItemInfo) })),
   reply('memory.import', z.object({ imported: z.number().int(), items: z.array(MemoryItemInfo) })),
+  reply('memory.preview', z.object({ preview: MemoryPreviewResult })),
+  reply('memory.health', z.object({ health: MemoryHealthReport })),
+  reply('memory.cleanup', z.object({ cleaned: z.number().int(), items: z.array(MemoryItemInfo) })),
+  reply(
+    'memory.consolidate',
+    z.object({ result: MemoryConsolidationResult, items: z.array(MemoryItemInfo) }),
+  ),
+  reply('memory.extractSession', z.object({ extracted: z.number().int(), items: z.array(MemoryItemInfo) })),
+  reply('memory.embeddingStatus', z.object({ status: MemoryEmbeddingStatus })),
+  reply('memory.embeddingDownload', z.object({ status: MemoryEmbeddingStatus })),
+  reply('memory.syncProject', z.object({ synced: z.number().int(), path: z.string(), items: z.array(MemoryItemInfo) })),
+  reply('memory.graph', z.object({ graph: MemoryEntityGraph })),
   reply('workflow.list', z.object({ workflows: z.array(WorkflowInfo) })),
   reply(
     'workflow.create',

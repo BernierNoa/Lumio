@@ -334,6 +334,7 @@ function AgentConfig({ agent }: { agent: AgentInfo }) {
       'model',
       'mcp',
       'talk',
+      'memoryMode',
       'projectId',
       'schedule',
       'scheduleEnabled',
@@ -479,6 +480,22 @@ function AgentConfig({ agent }: { agent: AgentInfo }) {
           label="Discussion avec les autres agents"
           hint="L’agent peut écrire aux autres (outil ask_agent) et recevoir leurs messages."
         />
+        <Field
+          label="Accès à la mémoire persistante"
+          hint="Contrôle si l’agent reçoit ta mémoire et peut y lire ou enregistrer ses propres faits."
+        >
+          <Select
+            ariaLabel="Accès mémoire de l’agent"
+            testId="agent-memory-mode"
+            value={form.memoryMode}
+            options={[
+              { value: 'none', label: 'Aucun (isolé)' },
+              { value: 'read', label: 'Lecture seule (recall)' },
+              { value: 'read_write', label: 'Lecture et écriture (mémoire propre incluse)' },
+            ]}
+            onChange={(v) => set('memoryMode', v as AgentInfo['memoryMode'])}
+          />
+        </Field>
       </section>
 
       <section className="space-y-3">

@@ -94,6 +94,7 @@ export class ChatController {
       ...(eff ? { effort: eff } : {}),
       ...(state.draftChatTools !== null ? { toolsEnabled: state.draftChatTools } : {}),
       ...(state.draftChatBrowser !== null ? { browserEnabled: state.draftChatBrowser } : {}),
+      ...(state.draftChatMemory !== null ? { memoryEnabled: state.draftChatMemory } : {}),
     });
     if (r.command !== 'session.create') throw new Error('Réponse inattendue');
     const session = r.data.session;
@@ -232,16 +233,22 @@ export class ChatController {
     }
   }
 
-  /** Active ou coupe les serveurs MCP et/ou le navigateur intégré pour cette session (ou le prochain chat). */
+  /** Active ou coupe les serveurs MCP, le navigateur intégré et/ou la mémoire pour cette session (ou le prochain chat). */
   async setSessionTools(
     sessionId: string | null,
-    patch: { toolsEnabled?: boolean | null; browserEnabled?: boolean | null },
+    patch: {
+      toolsEnabled?: boolean | null;
+      browserEnabled?: boolean | null;
+      memoryEnabled?: boolean | null;
+    },
   ): Promise<void> {
     if (!sessionId) {
       if (patch.toolsEnabled !== undefined)
         this.store.actions.setDraftChatTools(patch.toolsEnabled);
       if (patch.browserEnabled !== undefined)
         this.store.actions.setDraftChatBrowser(patch.browserEnabled);
+      if (patch.memoryEnabled !== undefined)
+        this.store.actions.setDraftChatMemory(patch.memoryEnabled);
       return;
     }
     try {

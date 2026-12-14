@@ -169,6 +169,8 @@ export const SessionInfo = z.object({
   toolsEnabled: z.boolean().nullable().optional(),
   /** Surcharge par session du navigateur intégré (null/absent = hérite du réglage global). */
   browserEnabled: z.boolean().nullable().optional(),
+  /** Surcharge par session de la mémoire persistante (null/absent = hérite ; false = mode privé sans mémoire). */
+  memoryEnabled: z.boolean().nullable().optional(),
   permissionMode: PermissionMode,
   cwd: z.string(),
   branch: z.string().nullable(),
@@ -551,9 +553,15 @@ export const AppSettings = z.object({
   autoCompactRatio: z.number().min(0).max(0.95).default(0),
   /**
    * Mémoire persistante : faits durables (préférences, décisions) retenus d'une conversation à l'autre et
-   * injectés (≈ 400 tokens max) au démarrage d'une session ; l'IA les gère via le MCP `lumio_memory`.
+   * injectés dynamiquement au démarrage d'une session ; l'IA les gère via le MCP `lumio_memory`.
    */
   memoryEnabled: z.boolean().default(true),
+  /** Extraction automatique transparente (façon ChatGPT) des faits durables en fin de session / compaction. */
+  memoryAutoExtract: z.boolean().default(true),
+  /** Embeddings locaux multilingues (Model2Vec int8, ~55 Mo RAM) pour la recherche sémantique FR/EN. */
+  memoryLocalEmbeddings: z.boolean().default(true),
+  /** Budget maximal du bloc mémoire injecté au démarrage d'une session (en caractères, ≈ 600 tokens par défaut). */
+  memoryContextBudgetChars: z.number().int().min(600).max(6000).default(2400),
   /** Thème visuel de l'interface (`system` suit la préférence clair/sombre du système). */
   theme: ThemeId,
   /** Voix sélectionnée pour Lumio (ex. `fr_FR-siwis-medium` ou `system:...`). */
@@ -618,6 +626,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   skillFilter: true,
   autoCompactRatio: 0,
   memoryEnabled: true,
+  memoryAutoExtract: true,
+  memoryLocalEmbeddings: true,
+  memoryContextBudgetChars: 2400,
   theme: 'neon',
   voiceId: 'fr_FR-siwis-medium',
   voiceEngine: 'piper',

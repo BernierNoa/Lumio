@@ -24,8 +24,9 @@ export type McpRow = typeof mcpServers.$inferSelect;
 export type McpBindingRow = typeof mcpBindings.$inferSelect;
 
 function toInfo(r: SessionRow): SessionInfo {
-  const { compactedSummary, ...info } = r;
+  const { compactedSummary, lastMemorySeq, ...info } = r;
   void compactedSummary;
+  void lastMemorySeq;
   return info;
 }
 
@@ -43,6 +44,7 @@ export class Repo {
         ...s,
         toolsEnabled: s.toolsEnabled ?? null,
         browserEnabled: s.browserEnabled ?? null,
+        memoryEnabled: s.memoryEnabled ?? null,
         worktreePath: s.worktreePath ?? null,
         worktreeBranch: s.worktreeBranch ?? null,
         worktreeBaseBranch: s.worktreeBaseBranch ?? null,
@@ -65,6 +67,23 @@ export class Repo {
     this.db
       .update(sessions)
       .set({ compactedSummary: summary, updatedAt: Date.now() })
+      .where(eq(sessions.id, id))
+      .run();
+  }
+
+  getLastMemorySeq(id: string): number {
+    const r = this.db
+      .select({ lastMemorySeq: sessions.lastMemorySeq })
+      .from(sessions)
+      .where(eq(sessions.id, id))
+      .get();
+    return r?.lastMemorySeq ?? 0;
+  }
+
+  setLastMemorySeq(id: string, seq: number): void {
+    this.db
+      .update(sessions)
+      .set({ lastMemorySeq: seq })
       .where(eq(sessions.id, id))
       .run();
   }

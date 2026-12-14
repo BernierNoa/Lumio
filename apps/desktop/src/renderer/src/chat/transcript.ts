@@ -1,4 +1,10 @@
-import type { AgentEvent, MediaRef, PermissionDecision, SessionStatus } from '@lumio/protocol';
+import type {
+  AgentEvent,
+  MediaRef,
+  MemoryCategory,
+  PermissionDecision,
+  SessionStatus,
+} from '@lumio/protocol';
 
 /** Éléments affichés dans la conversation, dérivés du journal d'événements (source de vérité). */
 export type TranscriptItem =
@@ -28,6 +34,15 @@ export type TranscriptItem =
       trigger: 'manual' | 'auto';
       preTokens: number;
       postTokens?: number;
+    }
+  | {
+      kind: 'memory';
+      seq: number;
+      action: 'added' | 'updated' | 'superseded' | 'forgotten';
+      memoryId: string;
+      content: string;
+      category?: MemoryCategory;
+      source: 'mcp' | 'auto_extract';
     };
 
 export function buildTranscript(events: readonly AgentEvent[]): TranscriptItem[] {
@@ -118,6 +133,18 @@ export function buildTranscript(events: readonly AgentEvent[]): TranscriptItem[]
           preTokens: e.preTokens,
           ...(e.postTokens === undefined ? {} : { postTokens: e.postTokens }),
         });
+        break;
+      case 'memory.updated':
+        items.push({
+          kind: 'memory',
+          seq: e.seq,
+          action: e.action,
+          memoryId: e.memoryId,
+          content: e.content,
+          ...(e.category ? { category: e.category } : {}),
+          source: e.source,
+        });
+        break;
         break;
       default:
         break; // session.status, plan.update : pas d'élément de conversation

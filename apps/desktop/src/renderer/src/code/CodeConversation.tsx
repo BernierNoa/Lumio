@@ -5,7 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ConfirmDialog } from '../shell/ConfirmDialog';
 import { useStore } from 'zustand';
 import { ErrorCard } from '../chat/ErrorCards';
-import { Message, Skeleton, Thinking } from '../chat/ConversationView';
+import { MemoryPill, Message, Skeleton, Thinking } from '../chat/ConversationView';
 import { useChat, useRuntime } from '../chat/runtime';
 import { buildTranscript, isThinking } from '../chat/transcript';
 import {
@@ -418,6 +418,8 @@ export function CodeConversation({
                   );
                 case 'compacted':
                   return <CompactedDivider key={`c-${item.seq}`} item={item} />;
+                case 'memory':
+                  return <MemoryPill key={`mem-${item.seq}`} item={item} />;
               }
             })}
             {thinking && !waitingPerm && <Thinking />}

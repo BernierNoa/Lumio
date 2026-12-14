@@ -10,7 +10,7 @@ import {
   modelsForProvider,
 } from '../app/providers-ui';
 import { ToolCard } from '../code/ToolCard';
-import { IconChat, IconGlobe, IconPlug, IconStop, IconVolume } from '../shell/icons';
+import { IconBrain, IconChat, IconGlobe, IconPlug, IconStop, IconVolume } from '../shell/icons';
 import { DismissibleNotice } from '../shell/Notice';
 import { Composer } from './Composer';
 import { choiceOf, effortControl, groupModels } from './effort';
@@ -21,6 +21,51 @@ import { MessageMedia } from './MediaTray';
 import { useChat, useRuntime, useVoice } from './runtime';
 import { VoiceChatOverlay } from '../voice/VoiceChatOverlay';
 import { buildTranscript, isThinking, type TranscriptItem } from './transcript';
+
+export function MemoryPill({
+  item,
+}: {
+  item: Extract<TranscriptItem, { kind: 'memory' }>;
+}) {
+  const { memory } = useRuntime();
+  const [undone, setUndone] = useState(false);
+  const label =
+    item.action === 'forgotten'
+      ? 'Souvenir oublié'
+      : item.action === 'updated' || item.action === 'superseded'
+        ? 'Mémoire mise à jour'
+        : 'Mémoire enregistrée';
+
+  return (
+    <div
+      data-testid="memory-pill"
+      className="mx-auto flex max-w-2xl items-center gap-2 rounded-full border border-line bg-panel px-3 py-1.5 text-xs text-fg-2"
+    >
+      <span className="shrink-0 text-accent [&_svg]:size-3.5" aria-hidden>
+        <IconBrain />
+      </span>
+      <span className="shrink-0 font-medium text-fg">{label} :</span>
+      <span className={`min-w-0 flex-1 truncate ${undone ? 'line-through opacity-60' : ''}`}>
+        {item.content}
+      </span>
+      {!undone ? (
+        <button
+          type="button"
+          onClick={() => {
+            setUndone(true);
+            if (item.action === 'forgotten') void memory.restore(item.memoryId);
+            else void memory.remove(item.memoryId);
+          }}
+          className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] text-accent hover:bg-panel-3"
+        >
+          Annuler
+        </button>
+      ) : (
+        <span className="shrink-0 text-[11px] text-fg-2">Annulé</span>
+      )}
+    </div>
+  );
+}
 
 export function Thinking() {
   return (
@@ -215,6 +260,7 @@ export function ConversationView() {
   const draftEffort = useChat((s) => s.draftChatEffort);
   const draftTools = useChat((s) => s.draftChatTools);
   const draftBrowser = useChat((s) => s.draftChatBrowser);
+  const draftMemory = useChat((s) => s.draftChatMemory);
   const effort = session ? session.effort : (draftEffort ?? settings.defaultChatEffort);
   const effortCtl = effortControl(choices, model, effort);
   const modelChoice = choiceOf(choices, model);
@@ -224,6 +270,7 @@ export function ConversationView() {
   const effectiveToolsOn = (session ? session.toolsEnabled : draftTools) ?? chatTools;
   const effectiveBrowserOn =
     (session ? session.browserEnabled : draftBrowser) ?? (chatTools && settings.browserForAgent);
+  const effectiveMemoryOn = (session ? session.memoryEnabled : draftMemory) ?? settings.memoryEnabled;
   const modelChangeDisabled = Boolean(session) && !caps.switchModelMidSession;
 
   const items = useMemo(() => buildTranscript(events ?? []), [events]);
@@ -259,9 +306,34 @@ export function ConversationView() {
         <h1 className="min-w-[8rem] flex-1 truncate text-sm font-medium" data-testid="conv-title">
           {session?.title ?? 'Nouveau chat'}
         </h1>
-        {(mcpCount > 0 || (browserPresent && settings.browserForAgent)) && (
-          <span data-testid="chat-tools-chip" className="hidden items-center gap-1 md:inline-flex">
-            {mcpCount > 0 && (
+        <span data-testid="chat-tools-chip" className="hidden items-center gap-1 md:inline-flex">
+          {settings.memoryEnabled && (
+            <button
+              type="button"
+              aria-pressed={effectiveMemoryOn}
+              data-testid="chat-toggle-memory"
+              disabled={Boolean(working)}
+              title={
+                effectiveMemoryOn
+                  ? 'Mémoire active sur cette conversation (cliquer pour passer en mode privé sans mémoire)'
+                  : 'Mode privé : mémoire désactivée sur cette conversation (cliquer pour réactiver)'
+              }
+              onClick={() =>
+                void controller.setSessionTools(session?.id ?? null, {
+                  memoryEnabled: !effectiveMemoryOn,
+                })
+              }
+              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition disabled:opacity-40 [&_svg]:size-3 ${
+                effectiveMemoryOn
+                  ? 'border-line bg-panel text-fg-2 hover:text-fg'
+                  : 'border-line/60 bg-transparent text-fg-2/50 line-through hover:text-fg-2'
+              }`}
+            >
+              <IconBrain />
+              {effectiveMemoryOn ? 'Mémoire' : 'Sans mémoire'}
+            </button>
+          )}
+          {mcpCount > 0 && (
               <button
                 type="button"
                 aria-pressed={effectiveToolsOn}
@@ -309,12 +381,11 @@ export function ConversationView() {
                     : 'border-line/60 bg-transparent text-fg-2/50 line-through hover:text-fg-2'
                 }`}
               >
-                <IconGlobe />
-                Navigateur
-              </button>
-            )}
-          </span>
-        )}
+              <IconGlobe />
+              Navigateur
+            </button>
+          )}
+        </span>
         {engine() === 'fake' && (
           <span
             className="rounded border border-warn/50 px-1.5 py-0.5 font-mono text-[10px] text-warn"
@@ -483,6 +554,8 @@ export function ConversationView() {
                   );
                 case 'compacted':
                   return <CompactedDivider key={`c-${item.seq}`} item={item} />;
+                case 'memory':
+                  return <MemoryPill key={`mem-${item.seq}`} item={item} />;
                 case 'tool':
                   return session ? <ToolCard key={item.id} item={item} cwd={session.cwd} /> : null;
               }

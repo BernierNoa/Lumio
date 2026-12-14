@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { Id, McpServerStatusName, PermissionDecision, SessionStatus, TurnReason } from './common';
 import { MEDIA_MAX_PER_MESSAGE, MediaRef } from './media';
+import { MemoryCategory } from './memory';
 import { RateLimitStatus, RateLimitWindow } from './usage';
 
 /**
@@ -87,6 +88,15 @@ export const eventPayloads = {
         error: z.string().optional(),
       }),
     ),
+  }),
+  /** Souvenir enregistré, modifié ou oublié pendant la session (pill discrète façon ChatGPT). */
+  'memory.updated': z.object({
+    action: z.enum(['added', 'updated', 'superseded', 'forgotten']),
+    memoryId: Id,
+    content: z.string(),
+    category: MemoryCategory.optional(),
+    source: z.enum(['mcp', 'auto_extract']),
+    previousContent: z.string().optional(),
   }),
   error: z.object({ code: z.string(), message: z.string() }),
 } as const;

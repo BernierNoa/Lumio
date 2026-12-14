@@ -161,6 +161,7 @@ export interface ChatState {
   /** Surcharges MCP / Navigateur choisies avant le 1er message d'un nouveau Chat (`null` = hérite). */
   draftChatTools: boolean | null;
   draftChatBrowser: boolean | null;
+  draftChatMemory: boolean | null;
   coreInfo: CoreInfo | null;
   overlay: Overlay;
   mcp: McpState;
@@ -219,6 +220,7 @@ const initial = (): ChatState => ({
   draftChatEffort: null,
   draftChatTools: null,
   draftChatBrowser: null,
+  draftChatMemory: null,
   coreInfo: null,
   overlay: null,
   mcp: { servers: [], loaded: false, selectedId: null, testing: {}, active: {} },
@@ -428,6 +430,9 @@ export function createChatStore() {
     },
     setDraftChatBrowser(draftChatBrowser: boolean | null) {
       set({ draftChatBrowser });
+    },
+    setDraftChatMemory(draftChatMemory: boolean | null) {
+      set({ draftChatMemory });
     },
     setDraftChatModel(draftChatModel: string | null) {
       set({ draftChatModel });

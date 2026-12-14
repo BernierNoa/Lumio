@@ -65,6 +65,8 @@ export const sessions = sqliteTable('sessions', {
   effort: text('effort', { enum: ['low', 'medium', 'high', 'xhigh', 'max'] }),
   toolsEnabled: integer('tools_enabled', { mode: 'boolean' }),
   browserEnabled: integer('browser_enabled', { mode: 'boolean' }),
+  memoryEnabled: integer('memory_enabled', { mode: 'boolean' }),
+  lastMemorySeq: integer('last_memory_seq').notNull().default(0),
   /** Résumé de contexte (compaction synthétique / continuation fraîche), interne au cœur. */
   compactedSummary: text('compacted_summary'),
   permissionMode: text('permission_mode', {
@@ -103,6 +105,9 @@ export const agents = sqliteTable(
     effort: text('effort', { enum: ['low', 'medium', 'high', 'xhigh', 'max'] }),
     mcp: integer('mcp', { mode: 'boolean' }).notNull().default(true),
     talk: integer('talk', { mode: 'boolean' }).notNull().default(true),
+    memoryMode: text('memory_mode', { enum: ['none', 'read', 'read_write'] })
+      .notNull()
+      .default('none'),
     /** Agent « code » : projet dans lequel il travaille (null = agent classique, conversation de chat). */
     projectId: text('project_id').references(() => projects.id, { onDelete: 'set null' }),
     schedule: text('schedule'),

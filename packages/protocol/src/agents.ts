@@ -100,6 +100,10 @@ export const CronExpr = z
 export const AgentRunTrigger = z.enum(['manual', 'schedule', 'agent']);
 export type AgentRunTrigger = z.infer<typeof AgentRunTrigger>;
 
+/** Accès d'un agent à la mémoire persistante : aucune, lecture seule (global+projet+agent), ou lecture/écriture. */
+export const AgentMemoryMode = z.enum(['none', 'read', 'read_write']);
+export type AgentMemoryMode = z.infer<typeof AgentMemoryMode>;
+
 export const AgentInfo = z.object({
   id: z.string(),
   name: z.string(),
@@ -115,6 +119,8 @@ export const AgentInfo = z.object({
   mcp: z.boolean(),
   /** Peut écrire aux autres agents (MCP `lumio_agents`). */
   talk: z.boolean(),
+  /** Accès mémoire de l'agent (`none` | `read` | `read_write`). */
+  memoryMode: AgentMemoryMode.default('none'),
   /** Agent « code » : travaille dans ce projet (conversation de code : lecture, édition, commandes). null = agent classique. */
   projectId: z.string().nullable().default(null),
   schedule: z.string().nullable(),
@@ -144,6 +150,7 @@ export const AgentDraft = z
     effort: Effort.nullable().default(null),
     mcp: z.boolean().default(true),
     talk: z.boolean().default(true),
+    memoryMode: AgentMemoryMode.default('none'),
     projectId: z.string().min(1).nullable().default(null),
     schedule: CronExpr.nullable().default(null),
     scheduleEnabled: z.boolean().default(false),
@@ -165,6 +172,7 @@ export const AgentPatch = z
     effort: Effort.nullable().optional(),
     mcp: z.boolean().optional(),
     talk: z.boolean().optional(),
+    memoryMode: AgentMemoryMode.optional(),
     projectId: z.string().min(1).nullable().optional(),
     schedule: CronExpr.nullable().optional(),
     scheduleEnabled: z.boolean().optional(),

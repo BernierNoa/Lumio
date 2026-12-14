@@ -32,7 +32,7 @@ const ExtractedOpSchema = z.object({
 });
 
 const ExtractionResponseSchema = z.object({
-  ops: z.array(ExtractedOpSchema).max(8).default([]),
+  ops: z.array(ExtractedOpSchema).max(3).default([]),
   sessionSummary: z.string().trim().max(1200).optional(),
   sessionKeywords: z.string().trim().max(300).optional(),
 });
@@ -204,29 +204,48 @@ export async function extractMemoriesFromSession(opts: {
     return { extracted: 0, lastSeq: delta.maxSeq, summarySaved: false, notices: [] };
   }
 
-  // Faits existants pertinents pour éviter les doublons et permettre `supersede`.
-  const existingHits = await opts.memory.searchHybrid(
-    delta.text.slice(0, 600),
-    opts.scopeId,
-    12,
-    { bumpUsage: false },
-  );
-  const existingBlock = existingHits.length
-    ? existingHits.map((h) => `- [${h.item.id}] (${h.item.category}) ${h.item.content}`).join('\n')
+  // Faits existants pertinents sur TOUT le transcript (début + milieu + fin) + profil/préférences
+  // pour éviter de ré-enregistrer ce qui existe déjà (ex. matériel, dépôts, études…).
+  const slices: string[] = [];
+  const len = delta.text.length;
+  slices.push(delta.text.slice(0, 500));
+  if (len > 1000) slices.push(delta.text.slice(Math.floor(len / 2) - 250, Math.floor(len / 2) + 250));
+  if (len > 600) slices.push(delta.text.slice(-500));
+
+  const existingById = new Map<string, MemoryItem>();
+  for (const s of slices) {
+    const hits = await opts.memory.searchHybrid(s, opts.scopeId, 10, { bumpUsage: false });
+    for (const h of hits) existingById.set(h.item.id, h.item);
+  }
+  for (const item of opts.memory.list(opts.scopeId)) {
+    if (existingById.size >= 28) break;
+    if (item.pinned || item.category === 'profile' || item.category === 'preference') {
+      existingById.set(item.id, item);
+    }
+  }
+  const existingList = [...existingById.values()].slice(0, 28);
+  const existingBlock = existingList.length
+    ? existingList.map((i) => `- [${i.id}] (${i.category}) ${i.content}`).join('\n')
     : '(aucun fait existant proche)';
 
   const hasProject = Boolean(opts.scopeId);
   const prompt =
     'Tu es le module de mémoire durable de Lumio. Analyse l’extrait de conversation ci-dessous et réponds UNIQUEMENT en JSON valide (sans texte autour).\n' +
-    'Règles strictes :\n' +
-    '1. N’extrais QUE des faits durables et utiles pour de futures conversations : préférences, profil, objectifs, décisions prises, conventions de projet, procédures.\n' +
-    '2. N’extrais JAMAIS de secrets (clés API, mots de passe, jetons), ni d’erreurs de debug ponctuelles, ni de questions passagères.\n' +
-    '3. Si rien de durable n’est apparu, renvoie `"ops": []`.\n' +
-    '4. Si un fait met à jour ou contredit un fait existant ci-dessous, utilise `"action": "supersede"` avec `"replacesId": "<id>"`.\n' +
-    `5. Utilise "scope": "${hasProject ? 'project" pour les conventions propres au projet courant, sinon "global"' : 'global"'} ; rédige chaque fait en français concis et autonome (≤ 300 car.).\n` +
-    '6. Ajoute aussi `"sessionSummary"` (2-3 phrases résumant le sujet et résultat de la conversation) et `"sessionKeywords"` (5-8 mots-clés séparés par des virgules).\n\n' +
+    'Règles STRICTES de sobriété et de qualité :\n' +
+    '1. Sois TRÈS SÉLECTIF : extrais 0 à 2 faits maximum (3 grand max si la conversation contient vraiment 3 sujets distincts). Sur une discussion ordinaire ou technique ponctuelle, renvoie `"ops": []`.\n' +
+    '2. SYNTHÉTISE : regroupe TOUS les critères/contraintes d’un même sujet en UN seul fait concis (≤ 260 car.). Ne crée JAMAIS plusieurs faits séparés pour un même objectif ou brainstorm.\n' +
+    '3. ZÉRO DOUBLON : si une information (matériel, études, compétences, projet…) figure déjà — même partiellement ou en anglais — dans « Faits déjà en mémoire », ne l’ajoute PAS. Utilise `"action": "supersede"` avec `"replacesId"` uniquement si une info existante a réellement changé.\n' +
+    '4. CATÉGORISATION STRICTE :\n' +
+    '   - `preference` : UNIQUEMENT comment l’utilisateur veut que l’IA réponde/travaille (langue, ton, style, conventions de code). Jamais des critères de projet !\n' +
+    '   - `profile` : identité durable (études, poste, matériel principal).\n' +
+    '   - `goal` : objectifs, projets envisagés, critères de monétisation/candidature.\n' +
+    '   - `project` : projet précis en cours de développement ou suivi.\n' +
+    '   - `decision` / `procedure` / `fact` : décisions durables, routines, faits stables.\n' +
+    '5. Jamais de secrets (clés API, mots de passe, jetons) ni de détails de debug temporaires.\n' +
+    `6. Utilise "scope": "${hasProject ? 'project" pour les conventions propres au projet courant, sinon "global"' : 'global"'} ; rédige en français concis.\n` +
+    '7. Ajoute `"sessionSummary"` (2-3 phrases) et `"sessionKeywords"` (5-8 mots-clés séparés par virgules).\n\n' +
     'Format JSON attendu :\n' +
-    '{"ops":[{"action":"add","fact":"...","category":"preference","scope":"global","importance":4,"entities":["..."],"expiresInDays":null,"replacesId":null}],"sessionSummary":"...","sessionKeywords":"..."}\n\n' +
+    '{"ops":[{"action":"add","fact":"...","category":"goal","scope":"global","importance":3,"entities":["..."],"expiresInDays":null,"replacesId":null}],"sessionSummary":"...","sessionKeywords":"..."}\n\n' +
     `Faits déjà en mémoire :\n${existingBlock}\n\n` +
     `Échanges à analyser :\n${delta.text}`;
 
@@ -266,9 +285,12 @@ export async function extractMemoriesFromSession(opts: {
     const scope: MemoryScope = op.scope === 'project' && hasProject ? 'project' : 'global';
     const scopeId = scope === 'project' ? opts.scopeId : '';
 
-    // Éviter les quasi-doublons lexicaux évidents si ce n'est pas un supersede explicite
+    // Éviter les doublons lexicaux ou sémantiques évidents si ce n'est pas un supersede explicite
     if (op.action !== 'supersede') {
-      const near = opts.memory.findSimilar(op.fact, scopeId, { threshold: 0.85, limit: 1 });
+      const near = await opts.memory.findSimilarAsync(op.fact, scopeId, {
+        threshold: 0.68,
+        limit: 1,
+      });
       if (near.length > 0) continue;
     }
 
@@ -326,6 +348,7 @@ export async function consolidateMemories(opts: {
     ? opts.memory.bulkRemove(before.yamlArtifacts)
     : 0;
   const expiredArchived = before.expired.length ? opts.memory.bulkRemove(before.expired) : 0;
+  opts.memory.backfillLegacyMetadata();
 
   let merged = 0;
   let superseded = 0;

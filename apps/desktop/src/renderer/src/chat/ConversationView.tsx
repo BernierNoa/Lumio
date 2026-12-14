@@ -29,40 +29,109 @@ export function MemoryPill({
   item: Extract<TranscriptItem, { kind: 'memory' }>;
 }) {
   const { memory } = useRuntime();
-  const [undone, setUndone] = useState(false);
-  const label =
-    item.action === 'forgotten'
-      ? 'Souvenir oublié'
-      : item.action === 'updated' || item.action === 'superseded'
-        ? 'Mémoire mise à jour'
-        : 'Mémoire enregistrée';
+  const [expanded, setExpanded] = useState(false);
+  const [undoneIds, setUndoneIds] = useState<Set<string>>(() => new Set());
 
+  const undoOne = (entry: (typeof item.entries)[number]) => {
+    setUndoneIds((prev) => new Set(prev).add(entry.memoryId));
+    if (entry.action === 'forgotten') void memory.restore(entry.memoryId);
+    else void memory.remove(entry.memoryId);
+  };
+
+  if (item.entries.length === 1) {
+    const e = item.entries[0]!;
+    const undone = undoneIds.has(e.memoryId);
+    const label =
+      e.action === 'forgotten'
+        ? 'Souvenir oublié'
+        : e.action === 'updated' || e.action === 'superseded'
+          ? 'Mémoire mise à jour'
+          : 'Mémoire enregistrée';
+    return (
+      <div
+        data-testid="memory-pill"
+        className="mx-auto flex max-w-2xl items-center gap-2 rounded-full border border-line bg-panel px-3 py-1.5 text-xs text-fg-2"
+      >
+        <span className="shrink-0 text-accent [&_svg]:size-3.5" aria-hidden>
+          <IconBrain />
+        </span>
+        <span className="shrink-0 font-medium text-fg">{label} :</span>
+        <span className={`min-w-0 flex-1 truncate ${undone ? 'line-through opacity-60' : ''}`}>
+          {e.content}
+        </span>
+        {!undone ? (
+          <button
+            type="button"
+            onClick={() => undoOne(e)}
+            className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] text-accent hover:bg-panel-3"
+          >
+            Annuler
+          </button>
+        ) : (
+          <span className="shrink-0 text-[11px] text-fg-2">Annulé</span>
+        )}
+      </div>
+    );
+  }
+
+  const remaining = item.entries.filter((e) => !undoneIds.has(e.memoryId));
   return (
     <div
       data-testid="memory-pill"
-      className="mx-auto flex max-w-2xl items-center gap-2 rounded-full border border-line bg-panel px-3 py-1.5 text-xs text-fg-2"
+      className="mx-auto w-full max-w-2xl rounded-2xl border border-line bg-panel px-3 py-1.5 text-xs text-fg-2"
     >
-      <span className="shrink-0 text-accent [&_svg]:size-3.5" aria-hidden>
-        <IconBrain />
-      </span>
-      <span className="shrink-0 font-medium text-fg">{label} :</span>
-      <span className={`min-w-0 flex-1 truncate ${undone ? 'line-through opacity-60' : ''}`}>
-        {item.content}
-      </span>
-      {!undone ? (
+      <div className="flex items-center gap-2">
+        <span className="shrink-0 text-accent [&_svg]:size-3.5" aria-hidden>
+          <IconBrain />
+        </span>
+        <span className="min-w-0 flex-1 font-medium text-fg">
+          Mémoire mise à jour · {item.entries.length} faits
+        </span>
         <button
           type="button"
-          onClick={() => {
-            setUndone(true);
-            if (item.action === 'forgotten') void memory.restore(item.memoryId);
-            else void memory.remove(item.memoryId);
-          }}
-          className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] text-accent hover:bg-panel-3"
+          onClick={() => setExpanded((v) => !v)}
+          className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] text-fg-2 hover:bg-panel-3 hover:text-fg"
         >
-          Annuler
+          {expanded ? 'Masquer' : 'Voir'}
         </button>
-      ) : (
-        <span className="shrink-0 text-[11px] text-fg-2">Annulé</span>
+        {remaining.length > 0 ? (
+          <button
+            type="button"
+            onClick={() => {
+              for (const e of remaining) undoOne(e);
+            }}
+            className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] text-accent hover:bg-panel-3"
+          >
+            Tout annuler
+          </button>
+        ) : (
+          <span className="shrink-0 text-[11px] text-fg-2">Annulés</span>
+        )}
+      </div>
+      {expanded && (
+        <ul className="mt-2 space-y-1.5 border-t border-line pt-2">
+          {item.entries.map((e) => {
+            const undone = undoneIds.has(e.memoryId);
+            return (
+              <li key={`${e.seq}-${e.memoryId}`} className="flex items-start gap-2">
+                <span className={`min-w-0 flex-1 ${undone ? 'line-through opacity-60' : ''}`}>
+                  {e.content}
+                </span>
+                {!undone ? (
+                  <button
+                    type="button"
+                    onClick={() => undoOne(e)}
+                    className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] text-accent hover:bg-panel-3"
+                  >
+                    Annuler
+                  </button>
+                ) : (
+                  <span className="shrink-0 text-[11px] text-fg-2">Annulé</span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
       )}
     </div>
   );

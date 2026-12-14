@@ -6,6 +6,15 @@ import type {
   SessionStatus,
 } from '@lumio/protocol';
 
+export interface MemoryTranscriptEntry {
+  seq: number;
+  action: 'added' | 'updated' | 'superseded' | 'forgotten';
+  memoryId: string;
+  content: string;
+  category?: MemoryCategory;
+  source: 'mcp' | 'auto_extract';
+}
+
 /** Éléments affichés dans la conversation, dérivés du journal d'événements (source de vérité). */
 export type TranscriptItem =
   | { kind: 'user'; seq: number; text: string; media?: MediaRef[] }
@@ -38,11 +47,7 @@ export type TranscriptItem =
   | {
       kind: 'memory';
       seq: number;
-      action: 'added' | 'updated' | 'superseded' | 'forgotten';
-      memoryId: string;
-      content: string;
-      category?: MemoryCategory;
-      source: 'mcp' | 'auto_extract';
+      entries: MemoryTranscriptEntry[];
     };
 
 export function buildTranscript(events: readonly AgentEvent[]): TranscriptItem[] {
@@ -134,17 +139,23 @@ export function buildTranscript(events: readonly AgentEvent[]): TranscriptItem[]
           ...(e.postTokens === undefined ? {} : { postTokens: e.postTokens }),
         });
         break;
-      case 'memory.updated':
-        items.push({
-          kind: 'memory',
+      case 'memory.updated': {
+        const entry: MemoryTranscriptEntry = {
           seq: e.seq,
           action: e.action,
           memoryId: e.memoryId,
           content: e.content,
           ...(e.category ? { category: e.category } : {}),
           source: e.source,
-        });
+        };
+        const prev = items.at(-1);
+        if (prev?.kind === 'memory') {
+          prev.entries.push(entry);
+        } else {
+          items.push({ kind: 'memory', seq: e.seq, entries: [entry] });
+        }
         break;
+      }
         break;
       default:
         break; // session.status, plan.update : pas d'élément de conversation

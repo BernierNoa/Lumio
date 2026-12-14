@@ -1,5 +1,6 @@
-import type { MemoryItemInfo } from '@lumio/protocol';
+import type { AgentEvent, MemoryItemInfo } from '@lumio/protocol';
 import { describe, expect, it } from 'vitest';
+import { buildTranscript } from '../src/renderer/src/chat/transcript';
 import {
   buildMemoryExport,
   parseMemoryFiles,
@@ -82,5 +83,38 @@ description: "Personal investing via PEA"
     expect(() => parseMemoryImport('{oups')).toThrow(/JSON invalide/);
     expect(() => parseMemoryImport('{"autre":1}')).toThrow(/Format non reconnu/);
     expect(() => parseMemoryImport('[{"content":"x","scope":"project"}]')).toThrow(/Aucun fait/);
+  });
+
+  it('regroupe les événements memory.updated consécutifs en une seule pill dans le transcript', () => {
+    const events: AgentEvent[] = [
+      { type: 'message.user', sessionId: 's1', seq: 1, ts: 1, text: 'bonjour' },
+      {
+        type: 'memory.updated',
+        sessionId: 's1',
+        seq: 2,
+        ts: 2,
+        action: 'added',
+        memoryId: 'm1',
+        content: 'Fait 1',
+        source: 'auto_extract',
+      },
+      {
+        type: 'memory.updated',
+        sessionId: 's1',
+        seq: 3,
+        ts: 3,
+        action: 'added',
+        memoryId: 'm2',
+        content: 'Fait 2',
+        source: 'auto_extract',
+      },
+    ];
+    const transcript = buildTranscript(events);
+    expect(transcript).toHaveLength(2);
+    expect(transcript[1]?.kind).toBe('memory');
+    if (transcript[1]?.kind === 'memory') {
+      expect(transcript[1].entries).toHaveLength(2);
+      expect(transcript[1].entries.map((e) => e.memoryId)).toEqual(['m1', 'm2']);
+    }
   });
 });

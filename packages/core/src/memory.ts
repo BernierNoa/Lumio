@@ -1119,6 +1119,23 @@ export class MemoryService {
     return hits.sort((a, b) => b.score - a.score).slice(0, limit);
   }
 
+  /** Variante asynchrone de `findSimilar` qui exploite aussi les embeddings locaux s'ils sont prêts. */
+  async findSimilarAsync(
+    text: string,
+    scopeId = '',
+    opts: { threshold?: number; limit?: number } = {},
+  ): Promise<MemorySearchHit[]> {
+    let queryVec: Float32Array | null = null;
+    if (this.embedder?.isReady() && text.trim()) {
+      try {
+        queryVec = await this.embedder.embedPassage(text);
+      } catch {
+        queryVec = null;
+      }
+    }
+    return this.findSimilar(text, scopeId, { ...opts, queryVec });
+  }
+
   /** Recherche FTS5 v2 : stop-words retirés, cascade AND puis OR, filtre sur faits actifs non expirés. */
   private ftsSearch(
     query: string,
@@ -1416,8 +1433,8 @@ export class MemoryService {
     const reserved = header.length + footer.length + topicsLine.length + 120;
     const avail = Math.max(200, budget - reserved);
 
-    // 1. Zone CORE (~40% du budget) : résumé Core synthétisé + épinglés + préférences/profil haute importance
-    const coreBudget = Math.floor(avail * 0.42);
+    // 1. Zone CORE (~35% du budget, max 4 faits) : résumé Core synthétisé + épinglés + préférences/profil haute importance
+    const coreBudget = Math.floor(avail * 0.35);
     const coreLines: string[] = [];
     let coreUsed = 0;
     if (coreSummary && coreSummary.length <= coreBudget) {
@@ -1428,7 +1445,9 @@ export class MemoryService {
       .filter(
         (i) =>
           i.pinned ||
-          (i.scope === 'global' && (i.category === 'preference' || i.category === 'profile')),
+          (i.scope === 'global' &&
+            (i.category === 'preference' || i.category === 'profile') &&
+            i.importance >= 4),
       )
       .sort((a, b) => {
         if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
@@ -1436,6 +1455,7 @@ export class MemoryService {
       });
     for (const item of coreCandidates) {
       if (includedIds.has(item.id)) continue;
+      if (!item.pinned && coreItems.length >= 4) break;
       const line = `- ${escapeMemoryTag(item.content)}`;
       if (coreUsed + line.length + 1 > coreBudget && coreLines.length > 0) break;
       if (coreUsed + line.length + 1 > avail) break;
@@ -1600,7 +1620,7 @@ export class MemoryService {
     };
   }
 
-  /** Nettoyage déterministe sans IA (archive les artefacts YAML et/ou les faits expirés). */
+  /** Nettoyage déterministe sans IA (archive les artefacts YAML/expirés et enrichit les anciens faits sans entités). */
   cleanup(opts: { removeYaml?: boolean; archiveExpired?: boolean } = {}): number {
     const report = this.health();
     const toArchive = new Set<string>();
@@ -1610,8 +1630,36 @@ export class MemoryService {
     if (opts.archiveExpired !== false) {
       for (const id of report.expired) toArchive.add(id);
     }
-    if (!toArchive.size) return 0;
-    return this.bulkRemove([...toArchive]);
+    const removed = toArchive.size ? this.bulkRemove([...toArchive]) : 0;
+    this.backfillLegacyMetadata();
+    return removed;
+  }
+
+  /** Enrichit les anciens faits migrés (sans entités ni catégorie déduite) pour améliorer le graphe et `<topics>`. */
+  backfillLegacyMetadata(): number {
+    const rows = this.raw
+      .prepare(
+        `SELECT * FROM memories WHERE status = 'active' AND entities_json = '[]'`,
+      )
+      .all() as Row[];
+    if (!rows.length) return 0;
+    let updated = 0;
+    const stmt = this.raw.prepare(
+      `UPDATE memories SET category = ?, entities_json = ? WHERE id = ?`,
+    );
+    this.raw.transaction(() => {
+      for (const r of rows) {
+        const { text, entities: wiki } = cleanWikilinks(r.content);
+        const entities = extractAutoEntities(text, wiki);
+        const category = r.category === 'fact' ? inferCategoryFromHint(text) : r.category;
+        if (entities.length || category !== r.category) {
+          stmt.run(category, JSON.stringify(entities), r.id);
+          this.linkSharedEntities(r.id, entities, r.scope, r.scope_id);
+          updated++;
+        }
+      }
+    })();
+    return updated;
   }
 
   // ───────────────────────── Mémoire épisodique (résumés de sessions + search_fts) ─────────────────────────

@@ -1,6 +1,6 @@
 import { EffortBar, LogoMark, Select } from '@lumio/ui';
 import type { Effort, PermissionMode, Provider } from '@lumio/protocol';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useStore } from 'zustand';
 import {
   PROVIDER_INFO,
@@ -21,6 +21,7 @@ import { MessageMedia } from './MediaTray';
 import { useChat, useRuntime, useVoice } from './runtime';
 import { VoiceChatOverlay } from '../voice/VoiceChatOverlay';
 import { buildTranscript, isThinking, type TranscriptItem } from './transcript';
+import { useStickToBottom } from './useStickToBottom';
 
 export function MemoryPill({
   item,
@@ -277,16 +278,12 @@ export function ConversationView() {
   const working = session?.status === 'working' || session?.status === 'waiting';
   const thinking = isThinking(items, session?.status);
 
-  // Défilement collant : suit le streaming sauf si l'utilisateur a remonté.
-  const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [items, thinking]);
-  useLayoutEffect(() => {
-    stick.current = true;
-  }, [selectedId]);
+  // Défilement collant : repart toujours en bas à l'ouverture/changement de conversation et suit le streaming.
+  const { scroller, content, onScroll } = useStickToBottom({
+    conversationKey: selectedId,
+    loaded,
+    contentDeps: [items, thinking],
+  });
 
   const unavailable = link !== 'open' || coreState === 'failed' || coreState === 'restarting';
 
@@ -488,14 +485,7 @@ export function ConversationView() {
         </DismissibleNotice>
       )}
 
-      <div
-        ref={scroller}
-        className="min-h-0 flex-1 overflow-y-auto"
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-        }}
-      >
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto" onScroll={onScroll}>
         {!loaded ? (
           <Skeleton />
         ) : items.length === 0 && !thinking ? (
@@ -506,6 +496,7 @@ export function ConversationView() {
           />
         ) : (
           <div
+            ref={content}
             className="cv-children mx-auto flex max-w-3xl flex-col gap-5 px-6 py-6 max-md:px-3 max-md:py-4"
             data-testid="transcript"
           >

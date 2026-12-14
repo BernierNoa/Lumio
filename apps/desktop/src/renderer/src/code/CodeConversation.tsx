@@ -1,13 +1,14 @@
 import { Button, EffortBar, Select } from '@lumio/ui';
 import type { CheckpointInfo, Effort, Provider } from '@lumio/protocol';
 import { choiceOf, effortControl, groupModels } from '../chat/effort';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ConfirmDialog } from '../shell/ConfirmDialog';
 import { useStore } from 'zustand';
 import { ErrorCard } from '../chat/ErrorCards';
 import { MemoryPill, Message, Skeleton, Thinking } from '../chat/ConversationView';
 import { useChat, useRuntime } from '../chat/runtime';
 import { buildTranscript, isThinking } from '../chat/transcript';
+import { useStickToBottom } from '../chat/useStickToBottom';
 import {
   PROVIDER_INFO,
   enabledProviderList,
@@ -85,15 +86,11 @@ export function CodeConversation({
     return () => window.removeEventListener('keydown', onKey);
   }, [controller, isActive, session, working]);
 
-  const scroller = useRef<HTMLDivElement>(null);
-  const stick = useRef(true);
-  useLayoutEffect(() => {
-    const el = scroller.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [entries, thinking]);
-  useLayoutEffect(() => {
-    stick.current = true;
-  }, [sessionId]);
+  const { scroller, content, onScroll } = useStickToBottom({
+    conversationKey: sessionId,
+    loaded,
+    contentDeps: [entries, thinking],
+  });
 
   if (!session) {
     const firstProject = Object.values(projects)
@@ -329,14 +326,7 @@ export function CodeConversation({
         </DismissibleNotice>
       )}
 
-      <div
-        ref={scroller}
-        className="min-h-0 flex-1 overflow-y-auto"
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
-        }}
-      >
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto" onScroll={onScroll}>
         {!loaded ? (
           <Skeleton />
         ) : entries.length === 0 && !thinking ? (
@@ -347,6 +337,7 @@ export function CodeConversation({
           />
         ) : (
           <div
+            ref={content}
             className={`cv-children mx-auto flex max-w-3xl flex-col gap-4 ${
               compact ? 'px-4 py-4' : 'px-6 py-6'
             }`}

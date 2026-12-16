@@ -126,7 +126,7 @@ export function ToolCard({ item, cwd }: { item: ToolItem; cwd: string }) {
               {item.result && <Block label="Résultat">{clip(item.result.output)}</Block>}
             </>
           )}
-          {(d.kind === 'other' || d.kind === 'todo') && (
+          {(d.kind === 'other' || d.kind === 'todo' || d.kind === 'mcp') && (
             <>
               <Block label="Paramètres">{JSON.stringify(input, null, 2)}</Block>
               {item.result && (

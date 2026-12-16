@@ -233,13 +233,14 @@ export class ChatController {
     }
   }
 
-  /** Active ou coupe les serveurs MCP, le navigateur intégré et/ou la mémoire pour cette session (ou le prochain chat). */
+  /** Active ou coupe les serveurs MCP, le navigateur intégré, la mémoire et/ou l'orchestrateur pour cette session. */
   async setSessionTools(
     sessionId: string | null,
     patch: {
       toolsEnabled?: boolean | null;
       browserEnabled?: boolean | null;
       memoryEnabled?: boolean | null;
+      orchestratorEnabled?: boolean | null;
     },
   ): Promise<void> {
     if (!sessionId) {
@@ -454,6 +455,39 @@ export class ChatController {
       }
     } catch {
       /* silencieux */
+    }
+  }
+
+  async loadOrchestratorState(sessionId: string): Promise<void> {
+    try {
+      const r = await this.client.request({ type: 'orchestrator.state', sessionId });
+      if (r.command === 'orchestrator.state') {
+        this.store.actions.setOrchestratorState(r.data.state);
+      }
+    } catch {
+      /* silencieux */
+    }
+  }
+
+  async stopOrchestratorRun(sessionId: string, runId: string): Promise<void> {
+    try {
+      const r = await this.client.request({ type: 'orchestrator.stopRun', sessionId, runId });
+      if (r.command === 'orchestrator.stopRun') {
+        this.store.actions.setOrchestratorState(r.data.state);
+      }
+    } catch (e) {
+      this.fail(e);
+    }
+  }
+
+  async clearOrchestrator(sessionId: string): Promise<void> {
+    try {
+      const r = await this.client.request({ type: 'orchestrator.clear', sessionId });
+      if (r.command === 'orchestrator.clear') {
+        this.store.actions.setOrchestratorState(r.data.state);
+      }
+    } catch (e) {
+      this.fail(e);
     }
   }
 

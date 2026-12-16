@@ -20,10 +20,11 @@ import {
 import { CompactedDivider, ContextMeter } from '../chat/ContextMeter';
 import { EmptyState } from '../shell/EmptyState';
 import { DismissibleNotice } from '../shell/Notice';
-import { IconBranch, IconCode, IconGlobe, IconPlug } from '../shell/icons';
+import { IconBranch, IconCode, IconFlow, IconGlobe, IconPlug } from '../shell/icons';
 import { McpIndicator } from '../mcp/McpIndicator';
 import { CodeComposer } from './CodeComposer';
 import { PermissionRequestCard } from './CodePermission';
+import { OrchestratorConfigModal } from './OrchestratorConfigModal';
 import { ToolCard } from './ToolCard';
 import { withSummaries } from './tools';
 
@@ -44,7 +45,7 @@ export function CodeConversation({
   isActive = true,
   compact = false,
 }: CodeConversationProps) {
-  const { store, controller, browser } = useRuntime();
+  const { store, controller, browser, app } = useRuntime();
   const browserPresent = useStore(browser.store, (b) => b.state.available);
   const session = useChat((s) => (sessionId ? s.sessions[sessionId] : undefined));
   const project = useChat((s) => (session?.projectId ? s.projects[session.projectId] : undefined));
@@ -56,13 +57,18 @@ export function CodeConversation({
   const coreState = useChat((s) => s.core?.state);
   const settings = useChat((s) => s.settings);
   const providers = useChat((s) => s.providers);
+  const orchestratorState = useChat((s) => (sessionId ? s.orchestrator[sessionId] : undefined));
   const checkpoints = useChat((s) =>
     sessionId ? (s.checkpoints[sessionId] ?? EMPTY_CHECKPOINTS) : EMPTY_CHECKPOINTS,
   );
   const [rewindTarget, setRewindTarget] = useState<CheckpointInfo | null>(null);
+  const [orchestratorModalOpen, setOrchestratorModalOpen] = useState(false);
 
   useEffect(() => {
-    if (sessionId && link === 'open') void controller.loadCheckpoints(sessionId);
+    if (sessionId && link === 'open') {
+      void controller.loadCheckpoints(sessionId);
+      void controller.loadOrchestratorState(sessionId);
+    }
   }, [controller, sessionId, link]);
 
   const cwd = session?.cwd ?? '';
@@ -244,6 +250,47 @@ export function CodeConversation({
             );
           })()}
           <ContextMeter sessionId={session.id} provider={session.provider} />
+          {(() => {
+            const orchOn = Boolean(session.orchestratorEnabled);
+            const enabledProvs = enabledProviderList(settings, providers);
+            const activeWorkerCount = settings.orchestrator.workers.filter(
+              (w) => w.enabled && enabledProvs.includes(w.provider),
+            ).length;
+            const runningSubs =
+              orchestratorState?.runs.filter(
+                (r) => r.status === 'running' || r.status === 'queued',
+              ).length ?? 0;
+            return (
+              <button
+                type="button"
+                aria-pressed={orchOn}
+                data-testid="code-toggle-orchestrator"
+                title={
+                  orchOn
+                    ? `Mode Orchestrateur actif (${activeWorkerCount} modèle(s) ouvrier(s)) — cliquer pour configurer ou désactiver`
+                    : 'Activer le mode Orchestrateur multi-modèles pour cette session'
+                }
+                onClick={() => setOrchestratorModalOpen(true)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium transition [&_svg]:size-3 ${
+                  orchOn
+                    ? 'border-accent/60 bg-accent/15 text-accent hover:bg-accent/20'
+                    : 'border-line text-fg-2 hover:border-line-strong hover:text-fg'
+                }`}
+              >
+                {runningSubs > 0 ? (
+                  <span aria-hidden className="thinking-dot size-1.5 rounded-full bg-accent" />
+                ) : (
+                  <IconFlow />
+                )}
+                <span>Orchestrateur</span>
+                {orchOn && (
+                  <span className="font-mono text-[10px]">
+                    {runningSubs > 0 ? `${runningSubs} actif${runningSubs > 1 ? 's' : ''}` : activeWorkerCount}
+                  </span>
+                )}
+              </button>
+            );
+          })()}
           <McpIndicator sessionId={session.id} projectId={session.projectId} />
           {(() => {
             const mcpOn = session.toolsEnabled ?? true;
@@ -449,6 +496,20 @@ export function CodeConversation({
             setRewindTarget(null);
             void controller.rewindToCheckpoint(session.id, target.id);
           }}
+        />
+      )}
+      {orchestratorModalOpen && (
+        <OrchestratorConfigModal
+          sessionEnabled={Boolean(session.orchestratorEnabled)}
+          working={Boolean(working)}
+          config={settings.orchestrator}
+          settings={settings}
+          providers={providers}
+          onToggleSession={(next) =>
+            void controller.setSessionTools(session.id, { orchestratorEnabled: next })
+          }
+          onUpdateConfig={(next) => void app.updateSettings({ orchestrator: next })}
+          onClose={() => setOrchestratorModalOpen(false)}
         />
       )}
     </section>

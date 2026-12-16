@@ -70,6 +70,62 @@ export function describeTool(item: Pick<ToolItem, 'name' | 'input'>, cwd = ''): 
   const { name, input } = item;
   const mcp = parseMcpTool(name);
   if (mcp) {
+    if (mcp.server === 'lumio_orchestrator') {
+      const tasks = Array.isArray(input['tasks'])
+        ? (input['tasks'] as Array<Record<string, unknown>>)
+        : null;
+      if (mcp.tool === 'plan_tasks') {
+        return {
+          kind: 'mcp',
+          server: 'Orchestrateur',
+          title: 'Planifier les tâches',
+          summary: tasks ? `${tasks.length} sous-tâche${tasks.length > 1 ? 's' : ''}` : 'Plan mis à jour',
+        };
+      }
+      if (mcp.tool === 'run_subagents') {
+        const preview = tasks
+          ?.map((t) => `${str(t['workerId'])}: ${str(t['title'])}`)
+          .filter(Boolean)
+          .slice(0, 3)
+          .join(' · ');
+        return {
+          kind: 'mcp',
+          server: 'Orchestrateur',
+          title:
+            tasks && tasks.length > 1
+              ? `Lancer ${tasks.length} sous-agents`
+              : 'Lancer un sous-agent',
+          summary: (preview || 'Exécution en cours').slice(0, 120),
+        };
+      }
+      if (mcp.tool === 'update_task') {
+        const tid = str(input['taskId']);
+        const st = str(input['status']);
+        const note = str(input['note']);
+        return {
+          kind: 'mcp',
+          server: 'Orchestrateur',
+          title: 'Mettre à jour tâche',
+          summary: [tid ? `[${tid}]` : '', st, note].filter(Boolean).join(' · ').slice(0, 120),
+        };
+      }
+      if (mcp.tool === 'list_workers') {
+        return {
+          kind: 'mcp',
+          server: 'Orchestrateur',
+          title: 'Modèles ouvriers',
+          summary: 'Liste des modèles disponibles',
+        };
+      }
+      if (mcp.tool === 'get_run_detail') {
+        return {
+          kind: 'mcp',
+          server: 'Orchestrateur',
+          title: 'Inspecter un rapport',
+          summary: str(input['runId']),
+        };
+      }
+    }
     const first = Object.values(input).find((v) => typeof v === 'string') as string | undefined;
     return {
       kind: 'mcp',

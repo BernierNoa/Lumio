@@ -74,6 +74,7 @@ export const sessions = sqliteTable('sessions', {
   toolsEnabled: integer('tools_enabled', { mode: 'boolean' }),
   browserEnabled: integer('browser_enabled', { mode: 'boolean' }),
   memoryEnabled: integer('memory_enabled', { mode: 'boolean' }),
+  orchestratorEnabled: integer('orchestrator_enabled', { mode: 'boolean' }),
   lastMemorySeq: integer('last_memory_seq').notNull().default(0),
   /** Résumé de contexte (compaction synthétique / continuation fraîche), interne au cœur. */
   compactedSummary: text('compacted_summary'),
@@ -354,3 +355,13 @@ export const kanbanTasks = sqliteTable(
     index('kanban_tasks_session_idx').on(t.sessionId),
   ],
 );
+
+/** État persisté du mode Orchestrateur (liste de tâches + comptes rendus de sous-agents) par session Code. */
+export const orchestratorStates = sqliteTable('orchestrator_states', {
+  sessionId: text('session_id')
+    .primaryKey()
+    .references(() => sessions.id, { onDelete: 'cascade' }),
+  tasksJson: text('tasks_json').notNull().default('[]'),
+  runsJson: text('runs_json').notNull().default('[]'),
+  updatedAt: integer('updated_at').notNull(),
+});

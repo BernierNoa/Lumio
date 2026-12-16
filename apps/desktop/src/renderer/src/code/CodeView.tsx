@@ -3,15 +3,19 @@ import {
   useEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
   type KeyboardEvent,
   type PointerEvent,
 } from 'react';
+import { enabledProviderList } from '../app/providers-ui';
 import { StatusBanners } from '../chat/ChatView';
 import { useChat, useRuntime } from '../chat/runtime';
 import { BottomPanel } from './panel/BottomPanel';
 import { CodePane } from './CodePane';
 import { KanbanBoard } from './kanban/KanbanBoard';
+import { OrchestratorConfigModal } from './OrchestratorConfigModal';
+import { OrchestratorPanel } from './OrchestratorPanel';
 import { ProjectList } from './ProjectList';
 import { TodoPanel } from './TodoPanel';
 import { IconCode, IconKanban } from '../shell/icons';
@@ -58,14 +62,21 @@ function useProjectsCollapsed(): boolean {
 
 /** Onglet Code : projets à gauche (repliable), 1 à 3 volets de sessions côte à côte ou vue Kanban, Diff/Terminal en bas. */
 export function CodeView() {
-  const { store, panel, controller } = useRuntime();
+  const { store, panel, controller, app } = useRuntime();
   const panelOpen = useChat((s) => s.panel.open);
   const workspace = useChat((s) => s.codeWorkspace);
   const sessions = useChat((s) => s.sessions);
   const projects = useChat((s) => s.projects);
+  const settings = useChat((s) => s.settings);
+  const providers = useChat((s) => s.providers);
   const codeViewMode = useChat((s) => s.codeViewMode);
   const kanbanProjectId = useChat((s) => s.kanbanProjectId);
   const events = useChat((s) => (s.selectedCodeId ? s.events[s.selectedCodeId] : undefined));
+  const orchestratorState = useChat((s) =>
+    s.selectedCodeId ? s.orchestrator[s.selectedCodeId] : undefined,
+  );
+  const [sideTab, setSideTab] = useState<'orchestrator' | 'todos'>('orchestrator');
+  const [orchConfigOpen, setOrchConfigOpen] = useState(false);
   const projectId = useChat((s) =>
     s.selectedCodeId ? (s.sessions[s.selectedCodeId]?.projectId ?? null) : null,
   );
@@ -101,8 +112,20 @@ export function CodeView() {
 
   const activeProjectName = multiProjectPanes && projectId ? projects[projectId]?.name : undefined;
 
-  // Le panneau des tâches n'occupe de la place que si l'agent du volet actif a établi un plan.
+  // Le panneau latéral s'affiche si la session a un plan TodoWrite OU si le mode Orchestrateur est actif / utilisé.
+  const activeSession = selectedCodeId ? sessions[selectedCodeId] : undefined;
   const hasTodos = latestTodos(events ?? []).length > 0;
+  const hasOrchestrator =
+    Boolean(activeSession?.orchestratorEnabled) ||
+    Boolean(orchestratorState && (orchestratorState.tasks.length > 0 || orchestratorState.runs.length > 0));
+  const activeWorkerCount = useMemo(() => {
+    const enabledProvs = enabledProviderList(settings, providers);
+    return settings.orchestrator.workers.filter(
+      (w) => w.enabled && enabledProvs.includes(w.provider),
+    ).length;
+  }, [settings, providers]);
+  const effectiveSideTab =
+    hasOrchestrator && hasTodos ? sideTab : hasOrchestrator ? 'orchestrator' : 'todos';
   const paneCount = workspace.panes.length;
   const ratios = normalizeRatios(workspace.ratios, paneCount);
   const canSplit = paneCount < MAX_CODE_PANES;
@@ -291,17 +314,72 @@ export function CodeView() {
                   </Fragment>
                 ))}
               </div>
-              {hasTodos && (
+              {(hasTodos || hasOrchestrator) && (
                 <aside
                   aria-label="Panneau latéral"
-                  className="flex w-[280px] shrink-0 flex-col overflow-y-auto border-l border-line bg-panel max-md:hidden"
+                  className="flex w-[310px] shrink-0 flex-col overflow-hidden border-l border-line bg-panel max-md:hidden"
                 >
-                  <TodoPanel events={events} />
+                  {hasOrchestrator && hasTodos && (
+                    <div className="flex shrink-0 border-b border-line px-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setSideTab('orchestrator')}
+                        className={`flex-1 border-b-2 px-2 py-1.5 text-xs font-medium transition ${
+                          effectiveSideTab === 'orchestrator'
+                            ? 'border-accent text-accent'
+                            : 'border-transparent text-fg-2 hover:text-fg'
+                        }`}
+                      >
+                        Orchestrateur
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSideTab('todos')}
+                        className={`flex-1 border-b-2 px-2 py-1.5 text-xs font-medium transition ${
+                          effectiveSideTab === 'todos'
+                            ? 'border-accent text-accent'
+                            : 'border-transparent text-fg-2 hover:text-fg'
+                        }`}
+                      >
+                        Tâches
+                      </button>
+                    </div>
+                  )}
+                  {effectiveSideTab === 'orchestrator' && activeSession ? (
+                    <OrchestratorPanel
+                      state={orchestratorState}
+                      enabled={Boolean(activeSession.orchestratorEnabled)}
+                      activeWorkerCount={activeWorkerCount}
+                      onConfigure={() => setOrchConfigOpen(true)}
+                      onStopRun={(runId) =>
+                        void controller.stopOrchestratorRun(activeSession.id, runId)
+                      }
+                      onClear={() => void controller.clearOrchestrator(activeSession.id)}
+                    />
+                  ) : (
+                    <div className="min-h-0 flex-1 overflow-y-auto">
+                      <TodoPanel events={events} />
+                    </div>
+                  )}
                 </aside>
               )}
             </div>
             {/* Le panneau occupe toute la largeur de la zone : le diff côte à côte et le terminal ont besoin de place. */}
             <BottomPanel projectId={projectId} projectName={activeProjectName} />
+            {orchConfigOpen && activeSession && (
+              <OrchestratorConfigModal
+                sessionEnabled={Boolean(activeSession.orchestratorEnabled)}
+                working={activeSession.status === 'working' || activeSession.status === 'waiting'}
+                config={settings.orchestrator}
+                settings={settings}
+                providers={providers}
+                onToggleSession={(next) =>
+                  void controller.setSessionTools(activeSession.id, { orchestratorEnabled: next })
+                }
+                onUpdateConfig={(next) => void app.updateSettings({ orchestrator: next })}
+                onClose={() => setOrchConfigOpen(false)}
+              />
+            )}
           </>
         )}
       </main>

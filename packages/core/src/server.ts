@@ -76,6 +76,12 @@ import {
   type VerifyCommandResult,
 } from './kanban';
 import { createKanbanWebhookHandler } from './kanban-webhook';
+import { OrchestratorService } from './orchestrator';
+import {
+  ORCHESTRATOR_MCP_NAME,
+  ORCHESTRATOR_MCP_PATH,
+  createOrchestratorMcpHandler,
+} from './orchestrator-mcp';
 import { PushService, loadVapidKeys } from './push';
 import { createPushHttpHandler } from './push-http';
 import { createWidgetHandler } from './widget';
@@ -323,6 +329,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     agents?: AgentService;
     workflows?: WorkflowService;
     kanban?: KanbanService;
+    orchestrator?: OrchestratorService;
   } = {};
   const rawAdapters: Partial<Record<Engine, AgentAdapter>> = options.adapters ?? {
     claude: new ClaudeAdapter(),
@@ -360,6 +367,11 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       contextOf: (id) => chatProjects.contextOf(id),
     },
     agents: { contextOf: (sessionId) => ref.agents?.contextOf(sessionId) },
+    orchestrator: {
+      contextOf: (session) => ref.orchestrator?.contextOf(session),
+      onInterrupt: (sessionId) =>
+        ref.orchestrator?.stopAllForSession(sessionId) ?? Promise.resolve(),
+    },
     memory: {
       contextOf: (session, prompt) => {
         const access = memoryAccessOf(session);
@@ -424,7 +436,13 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     Promise.all(chatProjects.sessionIdsOf(id).map((sid) => manager.refreshContext(sid)));
 
   // Adresse du MCP navigateur, connue une fois le port ouvert.
-  const bound: { url?: string; agentsUrl?: string; workflowsUrl?: string; memoryUrl?: string } = {};
+  const bound: {
+    url?: string;
+    agentsUrl?: string;
+    workflowsUrl?: string;
+    memoryUrl?: string;
+    orchestratorUrl?: string;
+  } = {};
   /**
    * Ajoute le navigateur intégré (MCP `lumio_browser`, HTTP local + jeton) aux serveurs d'une session de code, si
    * le navigateur existe (Electron) et que le réglage « Navigateur pour l'agent » est actif. Un serveur du registre
@@ -524,6 +542,23 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           headers: { Authorization: `Bearer ${token}`, [AGENTS_SESSION_HEADER]: session.id },
         };
         launch.statuses.push({ name: MEMORY_MCP_NAME, status: 'pending' });
+        launch.secretValues.push(token);
+      }
+      // Mode Orchestrateur (sessions Code) : découplé de `toolsEnabled`, toujours injecté quand activé sur la session.
+      if (
+        session.kind === 'code' &&
+        session.orchestratorEnabled &&
+        bound.orchestratorUrl &&
+        !ref.workflows?.isWorkflowSession(session.id) &&
+        !launch.servers[ORCHESTRATOR_MCP_NAME]
+      ) {
+        const token = agentToken(agentsSecret, session.id);
+        launch.servers[ORCHESTRATOR_MCP_NAME] = {
+          type: 'http',
+          url: bound.orchestratorUrl,
+          headers: { Authorization: `Bearer ${token}`, [AGENTS_SESSION_HEADER]: session.id },
+        };
+        launch.statuses.push({ name: ORCHESTRATOR_MCP_NAME, status: 'pending' });
         launch.secretValues.push(token);
       }
       const browserOn =
@@ -689,6 +724,24 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   });
   ref.kanban = kanban;
 
+  const orchestrator = new OrchestratorService(repo, {
+    engineFor: (provider) => (adapters[provider] ? provider : 'fake'),
+    adapterFor: (engine) => adapters[engine] ?? adapters.fake,
+    settings,
+    ...(options.serverMode ? { serverMode: true } : {}),
+    logger,
+  });
+  ref.orchestrator = orchestrator;
+  const orchestratorMcp = createOrchestratorMcpHandler({
+    orchestrator,
+    secret: agentsSecret,
+    logger,
+    isEligibleSession: (sid) => {
+      const s = repo.getSession(sid);
+      return Boolean(s && s.kind === 'code' && s.orchestratorEnabled);
+    },
+  });
+
   const workflowWebhook = createWorkflowWebhookHandler({ workflows, logger });
   const kanbanWebhook = createKanbanWebhookHandler({ kanban, logger });
   const browserMcp = createBrowserMcpHandler({ backend: browser, token: browserToken, logger });
@@ -710,6 +763,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       workflowWebhook(req, res) ||
       kanbanWebhook(req, res) ||
       memoryMcp(req, res) ||
+      orchestratorMcp(req, res) ||
       artifactPage(req, res) ||
       mediaPage(req, res) ||
       pushHttp(req, res) ||
@@ -795,6 +849,11 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         tasks: change.tasks,
         queue: change.queue,
       });
+    }
+  });
+  const unsubscribeOrchestrator = orchestrator.subscribe((state) => {
+    for (const ws of wss.clients) {
+      send(ws, { type: 'orchestrator.updated', state });
     }
   });
   const unsubscribeChatProjects = chatProjects.subscribe((change) => {
@@ -949,6 +1008,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           toolsEnabled: m.toolsEnabled,
           browserEnabled: m.browserEnabled,
           memoryEnabled: m.memoryEnabled,
+          orchestratorEnabled: m.orchestratorEnabled,
           worktree,
           permissionMode: m.permissionMode,
         });
@@ -1195,6 +1255,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
               toolsEnabled: m.toolsEnabled,
               browserEnabled: m.browserEnabled,
               memoryEnabled: m.memoryEnabled,
+              orchestratorEnabled: m.orchestratorEnabled,
             }),
           },
         };
@@ -1841,6 +1902,13 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       case 'settings.update': {
         const updated = settings.update(m.patch);
         embeddings.setEnabled(updated.memoryLocalEmbeddings && !isFakeOnly);
+        if (m.patch.orchestrator !== undefined || m.patch.enabledProviders !== undefined) {
+          for (const s of manager.list()) {
+            if (s.kind === 'code' && s.orchestratorEnabled) {
+              void manager.refreshContext(s.id).catch(() => undefined);
+            }
+          }
+        }
         return {
           type: 'reply',
           id: m.id,
@@ -2140,6 +2208,27 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           command: m.type,
           data: await kanban.fixCi(m.taskId),
         };
+      case 'orchestrator.state':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { state: orchestrator.getState(m.sessionId) },
+        };
+      case 'orchestrator.stopRun':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { state: await orchestrator.stopRun(m.sessionId, m.runId) },
+        };
+      case 'orchestrator.clear':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { state: orchestrator.clear(m.sessionId) },
+        };
     }
   }
 
@@ -2153,6 +2242,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   bound.agentsUrl = `http://${shownHost}:${port}${AGENTS_MCP_PATH}`;
   bound.workflowsUrl = `http://${shownHost}:${port}${WORKFLOWS_MCP_PATH}`;
   bound.memoryUrl = `http://${shownHost}:${port}${MEMORY_MCP_PATH}`;
+  bound.orchestratorUrl = `http://${shownHost}:${port}${ORCHESTRATOR_MCP_PATH}`;
   // Exécutions planifiées des agents (cron, heure locale) ; désactivable pour les tests.
   if (!options.disableAgentScheduler) {
     agents.startScheduler();
@@ -2181,6 +2271,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       unsubscribeWorkflows();
       unsubscribeKanban();
       kanban.dispose();
+      unsubscribeOrchestrator();
+      await orchestrator.dispose();
       unsubscribeNotifications();
       unsubscribeRunNotifications();
       for (const t of extractTimers.values()) clearTimeout(t);

@@ -50,6 +50,7 @@ export interface CreateSessionParams {
   toolsEnabled?: boolean | null | undefined;
   browserEnabled?: boolean | null | undefined;
   memoryEnabled?: boolean | null | undefined;
+  orchestratorEnabled?: boolean | null | undefined;
   /** Résumé initial (continuation fraîche), persisté hors WS. */
   compactedSummary?: string | null | undefined;
   /** Worktree Git isolé créé pour cette session de code. */
@@ -116,6 +117,11 @@ export class SessionManager {
       };
       /** Agents : contexte (rôle, instructions, mission, connaissances, équipe) de la conversation d'un agent. */
       agents?: { contextOf: (sessionId: string) => string | undefined };
+      /** Orchestrateur multi-modèles (sessions Code) : contexte système et arrêt des sous-agents. */
+      orchestrator?: {
+        contextOf: (session: SessionInfo) => string | undefined;
+        onInterrupt?: (sessionId: string) => Promise<void>;
+      };
       /** Mémoire persistante : bloc dynamique (Core + projet + pertinent à la requête) injecté au démarrage. */
       memory?: {
         contextOf: (session: SessionInfo, prompt?: string) => string | undefined;
@@ -249,6 +255,7 @@ export class SessionManager {
       toolsEnabled: params.toolsEnabled ?? null,
       browserEnabled: params.browserEnabled ?? null,
       memoryEnabled: params.memoryEnabled ?? null,
+      orchestratorEnabled: params.orchestratorEnabled ?? null,
       permissionMode: params.permissionMode,
       cwd,
       branch,
@@ -306,8 +313,10 @@ export class SessionManager {
     const memoryContext = hasPreparedMemory
       ? preparedMemory
       : this.options.memory?.contextOf(session, initialPrompt);
+    const orchestratorContext = this.options.orchestrator?.contextOf(session);
     const contextParts = [
       baseContext,
+      orchestratorContext,
       memoryContext,
       chatAgentsHint,
       resumeSummary ? formatCompactedContext(resumeSummary) : undefined,
@@ -574,6 +583,7 @@ export class SessionManager {
       toolsEnabled: src.toolsEnabled ?? null,
       browserEnabled: src.browserEnabled ?? null,
       memoryEnabled: src.memoryEnabled ?? null,
+      orchestratorEnabled: src.orchestratorEnabled ?? null,
       compactedSummary: summary || null,
       permissionMode: src.permissionMode,
     });
@@ -604,13 +614,14 @@ export class SessionManager {
     return { session: this.require(created.id), summary };
   }
 
-  /** Surcharge par session des outils MCP, du navigateur intégré et/ou de la mémoire (`null` = hérite). */
+  /** Surcharge par session des outils MCP, du navigateur intégré, de la mémoire et du mode Orchestrateur (`null` = hérite). */
   async setTools(
     sessionId: string,
     patch: {
       toolsEnabled?: boolean | null | undefined;
       browserEnabled?: boolean | null | undefined;
       memoryEnabled?: boolean | null | undefined;
+      orchestratorEnabled?: boolean | null | undefined;
     },
   ): Promise<SessionInfo> {
     this.require(sessionId);
@@ -618,6 +629,8 @@ export class SessionManager {
     if (patch.toolsEnabled !== undefined) changes.toolsEnabled = patch.toolsEnabled;
     if (patch.browserEnabled !== undefined) changes.browserEnabled = patch.browserEnabled;
     if (patch.memoryEnabled !== undefined) changes.memoryEnabled = patch.memoryEnabled;
+    if (patch.orchestratorEnabled !== undefined)
+      changes.orchestratorEnabled = patch.orchestratorEnabled;
     if (Object.keys(changes).length) {
       this.patch(sessionId, changes);
       await this.refreshContext(sessionId);
@@ -627,6 +640,7 @@ export class SessionManager {
 
   async interrupt(sessionId: string): Promise<void> {
     this.require(sessionId);
+    await this.options.orchestrator?.onInterrupt?.(sessionId);
     const live = this.requireLive(sessionId);
     await this.guard(sessionId, live, () => live.adapterSession.interrupt());
   }
@@ -771,6 +785,7 @@ export class SessionManager {
   /** Ferme l'adaptateur (la session et son historique restent en base, reprenables). */
   async close(sessionId: string): Promise<void> {
     this.require(sessionId);
+    await this.options.orchestrator?.onInterrupt?.(sessionId);
     const live = this.live.get(sessionId);
     if (!live) return;
     this.live.delete(sessionId);
@@ -782,6 +797,7 @@ export class SessionManager {
 
   async delete(sessionId: string): Promise<void> {
     this.require(sessionId);
+    await this.options.orchestrator?.onInterrupt?.(sessionId);
     const live = this.live.get(sessionId);
     this.live.delete(sessionId);
     if (live) await live.adapterSession.close().catch(() => undefined);

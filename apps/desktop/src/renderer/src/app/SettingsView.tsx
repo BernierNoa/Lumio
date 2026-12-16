@@ -20,6 +20,7 @@ import { AppearanceSection } from './AppearanceSection';
 import { NotificationsSection } from './NotificationsSection';
 import { Row, Toggle } from './settings-ui';
 import { VoiceSettingsSection } from '../voice/VoiceSettingsSection';
+import { OrchestratorPoolEditor } from '../code/OrchestratorConfigModal';
 import { buildDiagnostic } from './diagnostic';
 
 const SECTIONS = [
@@ -29,6 +30,7 @@ const SECTIONS = [
   { id: 'voice', label: 'Voix' },
   { id: 'providers', label: 'Fournisseurs' },
   { id: 'model', label: 'Modèle et permissions' },
+  { id: 'orchestrator', label: 'Orchestrateur' },
   { id: 'claude', label: 'Claude Code' },
   { id: 'browser', label: 'Navigateur' },
   { id: 'shortcuts', label: 'Raccourcis' },
@@ -668,6 +670,24 @@ export function SettingsView() {
                     <option value="0.8">À 80 % du contexte</option>
                   </select>
                 </Row>
+              </div>
+            </>
+          )}
+
+          {section === 'orchestrator' && (
+            <>
+              <h1 className="text-lg font-semibold">Orchestrateur multi-modèles</h1>
+              <p className="mt-1 text-sm text-fg-2">
+                Configure les modèles ouvriers que l’agent principal peut lancer en parallèle dans
+                une session Code lorsque le mode Orchestrateur est activé.
+              </p>
+              <div className="mt-4 rounded-xl border border-line bg-panel p-5">
+                <OrchestratorPoolEditor
+                  config={settings.orchestrator}
+                  settings={settings}
+                  providers={providers}
+                  onChange={(next) => void app.updateSettings({ orchestrator: next })}
+                />
               </div>
             </>
           )}

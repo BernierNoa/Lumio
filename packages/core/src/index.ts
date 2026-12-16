@@ -83,3 +83,15 @@ export {
   createKanbanWebhookHandler,
   type KanbanWebhookOptions,
 } from './kanban-webhook';
+export {
+  OrchestratorService,
+  type OrchestratorServiceOptions,
+  type PlanTaskInput,
+  type SubagentRequest,
+} from './orchestrator';
+export {
+  ORCHESTRATOR_MCP_NAME,
+  ORCHESTRATOR_MCP_PATH,
+  createOrchestratorMcpHandler,
+  createOrchestratorMcpServer,
+} from './orchestrator-mcp';

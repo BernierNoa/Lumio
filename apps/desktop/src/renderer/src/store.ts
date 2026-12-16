@@ -14,6 +14,7 @@ import {
   type GitStash,
   type GitStatus,
   type McpServerInfo,
+  type OrchestratorSessionState,
   type ProjectInfo,
   type Provider,
   type ProviderSetupProgress,
@@ -202,6 +203,7 @@ export interface ChatState {
   search: string;
   notices: Notice[];
   checkpoints: Record<string, CheckpointInfo[]>;
+  orchestrator: Record<string, OrchestratorSessionState>;
   worktreeMergePrompt: WorktreeMergePrompt | null;
 }
 
@@ -252,6 +254,7 @@ const initial = (): ChatState => ({
   search: '',
   notices: [],
   checkpoints: {},
+  orchestrator: {},
   worktreeMergePrompt: null,
 });
 
@@ -593,6 +596,7 @@ export function createChatStore() {
           stale: omit(s.stale, sessionId),
           attention: omit(s.attention, sessionId),
           codeDrafts: omit(s.codeDrafts, sessionId),
+          orchestrator: omit(s.orchestrator, sessionId),
           selectedId: s.selectedId === sessionId ? null : s.selectedId,
           codeWorkspace: nextWs,
           selectedCodeId: activeCodeSessionId(nextWs),
@@ -663,6 +667,9 @@ export function createChatStore() {
     setCheckpoints(sessionId: string, checkpoints: CheckpointInfo[]) {
       set((s) => ({ checkpoints: { ...s.checkpoints, [sessionId]: checkpoints } }));
     },
+    setOrchestratorState(state: OrchestratorSessionState) {
+      set((s) => ({ orchestrator: { ...s.orchestrator, [state.sessionId]: state } }));
+    },
     setWorktreeMergePrompt(worktreeMergePrompt: WorktreeMergePrompt | null) {
       set({ worktreeMergePrompt });
     },
@@ -680,6 +687,7 @@ export function createChatStore() {
       else if (m.type === 'mcp.removed') actions.removeMcp(m.serverId);
       else if (m.type === 'worktree.mergePrompt') actions.setWorktreeMergePrompt(m.prompt);
       else if (m.type === 'checkpoint.updated') actions.setCheckpoints(m.sessionId, m.checkpoints);
+      else if (m.type === 'orchestrator.updated') actions.setOrchestratorState(m.state);
     },
   };
 

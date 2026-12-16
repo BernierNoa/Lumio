@@ -17,6 +17,7 @@ import { MediaRef } from './media';
 import { VoiceDownloadProgress, VoiceStatus } from './voice';
 import { NotificationInfo } from './push';
 import { KanbanCiResult, KanbanQueueConfig, KanbanTaskInfo } from './kanban';
+import { OrchestratorSessionState } from './orchestrator';
 import { SearchHit, UsageSummary } from './usage';
 import { DirListing, RemoteConnectResult, RemoteHostInfo, RemoteStatus } from './remote';
 import {
@@ -337,6 +338,9 @@ export const ReplySchema = z.discriminatedUnion('command', [
   ),
   reply('kanban.checkCi', z.object({ ci: KanbanCiResult })),
   reply('kanban.fixCi', z.object({ task: KanbanTaskInfo, ci: KanbanCiResult })),
+  reply('orchestrator.state', z.object({ state: OrchestratorSessionState })),
+  reply('orchestrator.stopRun', z.object({ state: OrchestratorSessionState })),
+  reply('orchestrator.clear', z.object({ state: OrchestratorSessionState })),
 ]);
 
 export const ServerMessageSchema = z.union([
@@ -379,6 +383,10 @@ export const ServerMessageSchema = z.union([
     tasks: z.array(KanbanTaskInfo),
     queue: KanbanQueueConfig,
   }),
+  z.object({
+    type: z.literal('orchestrator.updated'),
+    state: OrchestratorSessionState,
+  }),
 ]);
 export type ServerMessage =
   | { type: 'event'; event: AgentEvent }
@@ -413,4 +421,5 @@ export type ServerMessage =
       projectId: string;
       tasks: KanbanTaskInfo[];
       queue: KanbanQueueConfig;
-    };
+    }
+  | { type: 'orchestrator.updated'; state: OrchestratorSessionState };

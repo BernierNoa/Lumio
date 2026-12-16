@@ -25,11 +25,13 @@ export function Toggle({
   onChange,
   label,
   testId,
+  disabled,
 }: {
   checked: boolean;
   onChange: (v: boolean) => void;
   label: string;
   testId: string;
+  disabled?: boolean;
 }) {
   return (
     <button
@@ -38,8 +40,9 @@ export function Toggle({
       aria-checked={checked}
       aria-label={label}
       data-testid={testId}
+      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative h-6 w-11 rounded-full border transition ${checked ? 'border-accent bg-accent-btn' : 'border-line bg-panel-3'}`}
+      className={`relative h-6 w-11 rounded-full border transition disabled:opacity-50 ${checked ? 'border-accent bg-accent-btn' : 'border-line bg-panel-3'}`}
     >
       <span
         className={`absolute top-0.5 size-4.5 rounded-full transition-all ${checked ? 'left-[22px] bg-ink' : 'left-0.5 bg-fg-2'}`}

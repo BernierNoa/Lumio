@@ -155,6 +155,7 @@ export const clientCommands = [
     toolsEnabled: z.boolean().nullable().optional(),
     browserEnabled: z.boolean().nullable().optional(),
     memoryEnabled: z.boolean().nullable().optional(),
+    orchestratorEnabled: z.boolean().nullable().optional(),
     /** Code seulement : crée un git worktree isolé et sa branche dédiée pour éviter les conflits entre agents. */
     useWorktree: z.boolean().optional(),
     permissionMode: PermissionMode.default('default'),
@@ -173,12 +174,13 @@ export const clientCommands = [
   cmd('session.setMode', { ...sessionId, mode: PermissionMode }),
   cmd('session.setModel', { ...sessionId, model: z.string().min(1) }),
   cmd('session.setEffort', { ...sessionId, effort: Effort.nullable() }),
-  /** Surcharge par session des outils MCP, du navigateur intégré et/ou de la mémoire (`null` = hérite). */
+  /** Surcharge par session des outils MCP, du navigateur intégré, de la mémoire et du mode Orchestrateur (`null` = hérite). */
   cmd('session.setTools', {
     ...sessionId,
     toolsEnabled: z.boolean().nullable().optional(),
     browserEnabled: z.boolean().nullable().optional(),
     memoryEnabled: z.boolean().nullable().optional(),
+    orchestratorEnabled: z.boolean().nullable().optional(),
   }),
   /** Crée une nouvelle session fraîche pré-remplie avec un résumé concis de la session courante. */
   cmd('session.continueFresh', sessionId),
@@ -563,6 +565,10 @@ export const clientCommands = [
   }),
   cmd('kanban.checkCi', { taskId: Id }),
   cmd('kanban.fixCi', { taskId: Id }),
+  /** Orchestrateur multi-modèles (sessions Code) : état, arrêt d'un sous-agent, réinitialisation du tableau. */
+  cmd('orchestrator.state', sessionId),
+  cmd('orchestrator.stopRun', { ...sessionId, runId: Id }),
+  cmd('orchestrator.clear', sessionId),
 ] as const;
 
 export const ClientMessageSchema = z

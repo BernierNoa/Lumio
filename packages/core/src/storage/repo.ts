@@ -3,10 +3,13 @@ import type {
   AgentEventDraft,
   CheckpointInfo,
   KanbanTaskInfo,
+  OrchestratorRunInfo,
+  OrchestratorSessionState,
+  OrchestratorTaskInfo,
   SessionInfo,
   SessionStatus,
 } from '@lumio/protocol';
-import { AgentEventSchema } from '@lumio/protocol';
+import { AgentEventSchema, OrchestratorRunInfo as OrchestratorRunSchema, OrchestratorTaskInfo as OrchestratorTaskSchema } from '@lumio/protocol';
 import { and, asc, desc, eq, gt, isNotNull, isNull, max, or } from 'drizzle-orm';
 import type { LumioDb } from './db';
 import {
@@ -15,6 +18,7 @@ import {
   kanbanTasks,
   mcpBindings,
   mcpServers,
+  orchestratorStates,
   projects,
   sessions,
   settings,
@@ -49,6 +53,7 @@ export class Repo {
         toolsEnabled: s.toolsEnabled ?? null,
         browserEnabled: s.browserEnabled ?? null,
         memoryEnabled: s.memoryEnabled ?? null,
+        orchestratorEnabled: s.orchestratorEnabled ?? null,
         worktreePath: s.worktreePath ?? null,
         worktreeBranch: s.worktreeBranch ?? null,
         worktreeBaseBranch: s.worktreeBaseBranch ?? null,
@@ -375,5 +380,64 @@ export class Repo {
 
   deleteKanbanTask(id: string): void {
     this.db.delete(kanbanTasks).where(eq(kanbanTasks.id, id)).run();
+  }
+
+  // ---------- Orchestrateur ----------
+
+  getOrchestratorState(sessionId: string): OrchestratorSessionState {
+    const row = this.db
+      .select()
+      .from(orchestratorStates)
+      .where(eq(orchestratorStates.sessionId, sessionId))
+      .get();
+    if (!row) return { sessionId, tasks: [], runs: [] };
+    let tasks: OrchestratorTaskInfo[] = [];
+    let runs: OrchestratorRunInfo[] = [];
+    try {
+      const parsed = JSON.parse(row.tasksJson) as unknown;
+      if (Array.isArray(parsed)) {
+        tasks = parsed
+          .map((t) => OrchestratorTaskSchema.safeParse(t))
+          .filter((r): r is { success: true; data: OrchestratorTaskInfo } => r.success)
+          .map((r) => r.data);
+      }
+    } catch {
+      tasks = [];
+    }
+    try {
+      const parsed = JSON.parse(row.runsJson) as unknown;
+      if (Array.isArray(parsed)) {
+        runs = parsed
+          .map((item) => OrchestratorRunSchema.safeParse(item))
+          .filter((r): r is { success: true; data: OrchestratorRunInfo } => r.success)
+          .map((r) => r.data);
+      }
+    } catch {
+      runs = [];
+    }
+    return { sessionId, tasks, runs };
+  }
+
+  saveOrchestratorState(state: OrchestratorSessionState): void {
+    const now = Date.now();
+    const tasksJson = JSON.stringify(state.tasks);
+    const runsJson = JSON.stringify(state.runs);
+    this.db
+      .insert(orchestratorStates)
+      .values({
+        sessionId: state.sessionId,
+        tasksJson,
+        runsJson,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: orchestratorStates.sessionId,
+        set: { tasksJson, runsJson, updatedAt: now },
+      })
+      .run();
+  }
+
+  clearOrchestratorState(sessionId: string): void {
+    this.db.delete(orchestratorStates).where(eq(orchestratorStates.sessionId, sessionId)).run();
   }
 }

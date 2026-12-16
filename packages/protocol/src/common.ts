@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_ORCHESTRATOR_CONFIG, OrchestratorConfig } from './orchestrator';
 import { DEFAULT_PUSH_PREFERENCES, PushPreferences } from './push';
 import { VoiceEngine, VoiceId, VoiceInputMode, VoiceLanguage, WhisperModelId } from './voice';
 
@@ -171,6 +172,8 @@ export const SessionInfo = z.object({
   browserEnabled: z.boolean().nullable().optional(),
   /** Surcharge par session de la mémoire persistante (null/absent = hérite ; false = mode privé sans mémoire). */
   memoryEnabled: z.boolean().nullable().optional(),
+  /** Mode Orchestrateur (sessions Code) : l'agent principal planifie et délègue aux modèles ouvriers configurés. */
+  orchestratorEnabled: z.boolean().nullable().optional(),
   permissionMode: PermissionMode,
   cwd: z.string(),
   branch: z.string().nullable(),
@@ -592,6 +595,8 @@ export const AppSettings = z.object({
   voiceConcisePrompt: z.boolean().default(true),
   /** Notifications (push et in-app) : interrupteur par type d'événement. */
   notifications: PushPreferences.default(DEFAULT_PUSH_PREFERENCES),
+  /** Mode Orchestrateur : pool de modèles ouvriers, parallélisme et permissions des sous-agents. */
+  orchestrator: OrchestratorConfig.default(DEFAULT_ORCHESTRATOR_CONFIG),
 });
 export type AppSettings = z.infer<typeof AppSettings>;
 
@@ -648,6 +653,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   voiceMicDeviceId: '',
   voiceConcisePrompt: true,
   notifications: DEFAULT_PUSH_PREFERENCES,
+  orchestrator: DEFAULT_ORCHESTRATOR_CONFIG,
 };
 
 /** Constaté en lançant le binaire officiel de Claude Code ; Lumio ne lit ni ne garde aucun identifiant. */

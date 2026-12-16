@@ -144,14 +144,14 @@ function SessionRow({
         </button>
       )}
       {!editing && (
-        <div className="absolute top-1 right-1 hidden gap-0.5 rounded-md bg-panel-3 group-focus-within/row:flex group-hover/row:flex pointer-coarse:static pointer-coarse:flex pointer-coarse:shrink-0 pointer-coarse:bg-transparent">
+        <div className="absolute top-1.5 right-1 hidden gap-0 rounded-md border border-line/70 bg-panel-3/95 p-0.5 shadow-xs group-focus-within/row:flex group-hover/row:flex pointer-coarse:static pointer-coarse:flex pointer-coarse:shrink-0 pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:shadow-none [&_svg]:size-3.5">
           <button
             type="button"
             aria-label={`Ouvrir « ${session.title} » côte à côte`}
             title="Ouvrir côte à côte (Ctrl+Clic)"
             data-testid="open-split"
             onClick={() => void controller.selectCode(session.id, { mode: 'split' })}
-            className="rounded-md p-1.5 text-fg-2 hover:text-accent max-md:hidden"
+            className="rounded p-1 text-fg-2 hover:bg-panel hover:text-accent max-md:hidden"
           >
             <IconSplit />
           </button>
@@ -162,7 +162,7 @@ function SessionRow({
               setDraft(session.title);
               setEditing(true);
             }}
-            className="rounded-md p-1.5 text-fg-2 hover:text-fg"
+            className="rounded p-1 text-fg-2 hover:bg-panel hover:text-fg"
           >
             <IconPencil />
           </button>
@@ -173,7 +173,7 @@ function SessionRow({
             }
             disabled={busy}
             onClick={() => void controller.archive(session.id, !archived)}
-            className="rounded-md p-1.5 text-fg-2 hover:text-fg disabled:opacity-40"
+            className="rounded p-1 text-fg-2 hover:bg-panel hover:text-fg disabled:opacity-40"
           >
             <IconArchive />
           </button>
@@ -181,7 +181,7 @@ function SessionRow({
             type="button"
             aria-label={`Supprimer « ${session.title} »`}
             onClick={() => setConfirming(true)}
-            className="rounded-md p-1.5 text-fg-2 hover:text-danger"
+            className="rounded p-1 text-fg-2 hover:bg-panel hover:text-danger"
           >
             <IconTrash />
           </button>
@@ -466,7 +466,7 @@ function ProjectBlock({
         </button>
       </div>
       {open && (
-        <div className="pl-3">
+        <div className="pl-2">
           {live.length === 0 && archived.length === 0 ? (
             <p className="px-4 py-2 text-xs text-fg-2">
               Aucune session. Clique sur + pour en créer une.
@@ -575,7 +575,7 @@ export function ProjectList({
   return (
     <section
       aria-label="Projets et sessions"
-      className={`flex w-[264px] shrink-0 flex-col border-r border-line/70 bg-panel ${className}`}
+      className={`flex w-[276px] shrink-0 flex-col border-r border-line/70 bg-panel ${className}`}
     >
       <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line/70 px-3">
         <h2 className="text-[13px] font-semibold tracking-tight text-fg">Projets</h2>

@@ -24,8 +24,8 @@ import {
 
 export const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> = [
   { id: 'chat', label: 'Chat', icon: <IconChat /> },
-  { id: 'code', label: 'Code', icon: <IconCode /> },
   { id: 'projects', label: 'Projets', icon: <IconFolder /> },
+  { id: 'code', label: 'Code', icon: <IconCode /> },
   { id: 'agents', label: 'Agents', icon: <IconBot /> },
   { id: 'workflows', label: 'Workflows', icon: <IconFlow /> },
   { id: 'memory', label: 'Mémoire', icon: <IconBrain /> },

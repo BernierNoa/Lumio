@@ -68,3 +68,18 @@ export * from './memory';
 export * from './memory-embeddings';
 export * from './memory-extract';
 export * from './memory-mcp';
+export {
+  KanbanService,
+  boundOutput,
+  type ExecToolResult,
+  type KanbanBoardChange,
+  type KanbanCreateInput,
+  type KanbanServiceOptions,
+  type VerifyCommandResult,
+} from './kanban';
+export {
+  KANBAN_WEBHOOK_MAX_BODY,
+  KANBAN_WEBHOOK_ROUTE,
+  createKanbanWebhookHandler,
+  type KanbanWebhookOptions,
+} from './kanban-webhook';

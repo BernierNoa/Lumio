@@ -210,6 +210,14 @@ export const ProjectInfo = z.object({
   branch: z.string().nullable(),
   /** Faux si le dossier a disparu depuis son ajout. */
   available: z.boolean(),
+  /** Commande de vérification automatique (Kanban / file autonome), ex. `pnpm typecheck && pnpm test`. */
+  verifyCommand: z.string().nullable().optional(),
+  /** Parallélisme max d'agents dans la file autonome du projet (1..4). */
+  maxConcurrentTasks: z.number().int().min(1).max(4).optional(),
+  /** File autonome (« Overnight Queue ») active ou en pause. */
+  queueActive: z.boolean().optional(),
+  /** Webhook GitHub Issue configuré sur ce projet (le secret n'est jamais renvoyé). */
+  kanbanWebhookConfigured: z.boolean().optional(),
 });
 export type ProjectInfo = z.infer<typeof ProjectInfo>;
 

@@ -19,6 +19,12 @@ import { BrowserUrl } from './browser';
 import { RemoteHostInput, RemoteHostPatch } from './remote';
 import { SkillDraft, SkillName } from './skills';
 import { AgentDraft, AgentPatch } from './agents';
+import {
+  KanbanColumn,
+  KanbanPriority,
+  KanbanTaskPatch,
+  KanbanTaskSource,
+} from './kanban';
 import { WorkflowDraft, WorkflowPatch } from './workflows';
 import {
   MEMORY_IMPORT_MAX,
@@ -515,6 +521,48 @@ export const clientCommands = [
   /** Checkpoints / Rewind : liste et restauration avant un tour d'agent. */
   cmd('checkpoint.list', sessionId),
   cmd('checkpoint.rewind', { ...sessionId, checkpointId: Id }),
+  /** Tableau Kanban & File autonome (« Overnight Queue ») par projet. */
+  cmd('kanban.list', projectRef),
+  cmd('kanban.create', {
+    ...projectRef,
+    title: z.string().trim().min(1).max(300),
+    description: z.string().max(40_000).default(''),
+    column: KanbanColumn.default('todo'),
+    priority: KanbanPriority.default('medium'),
+    provider: Provider.nullable().optional(),
+    model: z.string().min(1).max(200).nullable().optional(),
+    effort: Effort.nullable().optional(),
+    maxRetries: z.number().int().min(0).max(10).default(2),
+    source: KanbanTaskSource.default('manual'),
+    externalRef: z.string().max(120).nullable().optional(),
+  }),
+  cmd('kanban.update', { taskId: Id, patch: KanbanTaskPatch }),
+  cmd('kanban.move', {
+    taskId: Id,
+    column: KanbanColumn,
+    position: z.number().int().min(0).optional(),
+  }),
+  cmd('kanban.remove', { taskId: Id }),
+  cmd('kanban.startTask', { taskId: Id }),
+  cmd('kanban.stopTask', { taskId: Id }),
+  cmd('kanban.setQueue', {
+    ...projectRef,
+    queueActive: z.boolean().optional(),
+    verifyCommand: z.string().max(1000).nullable().optional(),
+    maxConcurrentTasks: z.number().int().min(1).max(4).optional(),
+    rotateWebhookSecret: z.boolean().optional(),
+  }),
+  cmd('kanban.mergeTask', {
+    taskId: Id,
+    targetBranch: GitRefName.optional(),
+  }),
+  cmd('kanban.createPr', {
+    taskId: Id,
+    draft: z.boolean().optional(),
+    baseBranch: GitRefName.optional(),
+  }),
+  cmd('kanban.checkCi', { taskId: Id }),
+  cmd('kanban.fixCi', { taskId: Id }),
 ] as const;
 
 export const ClientMessageSchema = z

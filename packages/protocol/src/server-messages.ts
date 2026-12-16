@@ -16,6 +16,7 @@ import {
 import { MediaRef } from './media';
 import { VoiceDownloadProgress, VoiceStatus } from './voice';
 import { NotificationInfo } from './push';
+import { KanbanCiResult, KanbanQueueConfig, KanbanTaskInfo } from './kanban';
 import { SearchHit, UsageSummary } from './usage';
 import { DirListing, RemoteConnectResult, RemoteHostInfo, RemoteStatus } from './remote';
 import {
@@ -65,6 +66,7 @@ export const ErrorCode = z.enum([
   'unknown_chat_project',
   'unknown_agent',
   'unknown_workflow',
+  'unknown_kanban_task',
   'capacity_exceeded',
   'unsupported_capability',
   'adapter_error',
@@ -302,6 +304,39 @@ export const ReplySchema = z.discriminatedUnion('command', [
       checkpoints: z.array(CheckpointInfo),
     }),
   ),
+  reply('kanban.list', z.object({ tasks: z.array(KanbanTaskInfo), queue: KanbanQueueConfig })),
+  reply('kanban.create', z.object({ task: KanbanTaskInfo })),
+  reply('kanban.update', z.object({ task: KanbanTaskInfo })),
+  reply('kanban.move', z.object({ task: KanbanTaskInfo })),
+  reply('kanban.remove', Ok),
+  reply('kanban.startTask', z.object({ task: KanbanTaskInfo, session: SessionInfo })),
+  reply('kanban.stopTask', z.object({ task: KanbanTaskInfo })),
+  reply(
+    'kanban.setQueue',
+    z.object({
+      queue: KanbanQueueConfig,
+      project: ProjectInfo,
+      webhookSecret: z.string().optional(),
+    }),
+  ),
+  reply(
+    'kanban.mergeTask',
+    z.object({
+      task: KanbanTaskInfo,
+      targetBranch: z.string(),
+      commits: z.number().int().nonnegative(),
+    }),
+  ),
+  reply(
+    'kanban.createPr',
+    z.object({
+      task: KanbanTaskInfo,
+      prUrl: z.string(),
+      title: z.string(),
+    }),
+  ),
+  reply('kanban.checkCi', z.object({ ci: KanbanCiResult })),
+  reply('kanban.fixCi', z.object({ task: KanbanTaskInfo, ci: KanbanCiResult })),
 ]);
 
 export const ServerMessageSchema = z.union([
@@ -338,6 +373,12 @@ export const ServerMessageSchema = z.union([
     sessionId: Id,
     checkpoints: z.array(CheckpointInfo),
   }),
+  z.object({
+    type: z.literal('kanban.updated'),
+    projectId: Id,
+    tasks: z.array(KanbanTaskInfo),
+    queue: KanbanQueueConfig,
+  }),
 ]);
 export type ServerMessage =
   | { type: 'event'; event: AgentEvent }
@@ -366,4 +407,10 @@ export type ServerMessage =
   | { type: 'providers.setup'; progress: ProviderSetupProgress }
   | { type: 'notification'; notification: NotificationInfo }
   | { type: 'worktree.mergePrompt'; prompt: WorktreeMergePrompt }
-  | { type: 'checkpoint.updated'; sessionId: string; checkpoints: CheckpointInfo[] };
+  | { type: 'checkpoint.updated'; sessionId: string; checkpoints: CheckpointInfo[] }
+  | {
+      type: 'kanban.updated';
+      projectId: string;
+      tasks: KanbanTaskInfo[];
+      queue: KanbanQueueConfig;
+    };

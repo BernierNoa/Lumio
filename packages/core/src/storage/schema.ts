@@ -12,6 +12,14 @@ export const projects = sqliteTable('projects', {
   useClaudeSettingsOverride: integer('use_claude_settings_override', { mode: 'boolean' }),
   /** Surcharge tri-état (null = hérite) : connecteurs du compte Claude (sinon `strictMcpConfig`). */
   includeConnectorsOverride: integer('include_connectors_override', { mode: 'boolean' }),
+  /** Commande de vérification automatique après un tour d'agent Kanban (ex. `pnpm typecheck && pnpm test`). */
+  verifyCommand: text('verify_command'),
+  /** Parallélisme max de tâches Kanban actives simultanément (1..4). */
+  maxConcurrentTasks: integer('max_concurrent_tasks').notNull().default(2),
+  /** Mode file autonome (« Overnight Queue ») actif ou en pause. */
+  queueActive: integer('queue_active', { mode: 'boolean' }).notNull().default(false),
+  /** Webhook GitHub Issue : empreinte SHA-256 (hex) du secret ; le secret en clair n'est jamais stocké. */
+  kanbanWebhookDigest: text('kanban_webhook_digest'),
 });
 
 /** Réglages globaux de l'app : clé → valeur JSON. Jamais de secret ici. */
@@ -305,4 +313,44 @@ export const checkpoints = sqliteTable(
     createdAt: integer('created_at').notNull(),
   },
   (t) => [index('checkpoints_session_idx').on(t.sessionId, t.eventSeq)],
+);
+
+/** Tableau Kanban & File autonome (« Overnight Queue ») par projet. */
+export const kanbanTasks = sqliteTable(
+  'kanban_tasks',
+  {
+    id: text('id').primaryKey(),
+    projectId: text('project_id')
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    column: text('column', { enum: ['todo', 'in_progress', 'review', 'done'] })
+      .notNull()
+      .default('todo'),
+    priority: text('priority', { enum: ['low', 'medium', 'high'] }).notNull().default('medium'),
+    position: integer('position').notNull().default(0),
+    provider: text('provider', {
+      enum: ['claude', 'codex', 'agy', 'ollama', 'opencode', 'deepseek'],
+    }),
+    model: text('model'),
+    effort: text('effort', { enum: ['low', 'medium', 'high', 'xhigh', 'max'] }),
+    sessionId: text('session_id').references(() => sessions.id, { onDelete: 'set null' }),
+    worktreeBranch: text('worktree_branch'),
+    prUrl: text('pr_url'),
+    verifyStatus: text('verify_status', { enum: ['none', 'running', 'passed', 'failed'] })
+      .notNull()
+      .default('none'),
+    verifyOutput: text('verify_output'),
+    retryCount: integer('retry_count').notNull().default(0),
+    maxRetries: integer('max_retries').notNull().default(2),
+    source: text('source', { enum: ['manual', 'github_issue'] }).notNull().default('manual'),
+    externalRef: text('external_ref'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [
+    index('kanban_tasks_project_col_idx').on(t.projectId, t.column, t.position),
+    index('kanban_tasks_session_idx').on(t.sessionId),
+  ],
 );

@@ -19,6 +19,7 @@ import {
 } from '../code/workspace-logic';
 import { ChatController } from './controller';
 import { PanelController } from '../code/panel-controller';
+import { KanbanController } from '../code/kanban/kanban-controller';
 import { AppController } from '../app/app-controller';
 import { McpController } from '../mcp/mcp-controller';
 import { xtermHost } from '../code/terminal-registry';
@@ -40,6 +41,8 @@ export interface Runtime {
   controller: ChatController;
   /** Diff, commit et terminaux de l'onglet Code. */
   panel: PanelController;
+  /** Tableau Kanban & File autonome par projet. */
+  kanban: KanbanController;
   /** Registre MCP. */
   mcp: McpController;
   /** Réglages, connexion à Claude, informations du cœur. */
@@ -141,6 +144,7 @@ export function createRuntime(): Runtime {
     localStore,
     controller,
     panel: new PanelController(client, store, xtermHost),
+    kanban: new KanbanController(client, store),
     mcp: new McpController(client, store),
     app: new AppController(client, store),
     browser: new BrowserController(client, store),
@@ -173,6 +177,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
       if (state.link === 'open' && prev.link !== 'open') void runtime.remote.refresh();
     });
     const stopPanel = runtime.panel.start();
+    const stopKanban = runtime.kanban.start();
     const stopBrowser = runtime.browser.start();
     const stopProjects = runtime.projects.start();
     const stopAgents = runtime.agents.start();
@@ -252,6 +257,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
       stopWatch();
       stopUsage();
       stopPanel();
+      stopKanban();
       stopBrowser();
       stopProjects();
       stopAgents();

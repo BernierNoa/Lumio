@@ -17,4 +17,5 @@ export * from './usage';
 export * from './media';
 export * from './voice';
 export * from './push';
+export * from './kanban';
 export { z } from 'zod';

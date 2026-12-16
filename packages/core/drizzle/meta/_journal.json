@@ -127,6 +127,13 @@
       "when": 1797000000000,
       "tag": "0017_memory_v2",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1797100000000,
+      "tag": "0018_kanban",
+      "breakpoints": true
     }
   ]
 }

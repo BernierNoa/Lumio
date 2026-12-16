@@ -128,3 +128,115 @@ export async function suggestCommitMessage(
     session.send(prompt);
   });
 }
+
+export interface PrSummary {
+  title: string;
+  body: string;
+}
+
+/**
+ * Parse la sortie texte d'un modèle pour une PR (`TITLE: ...` puis corps Markdown),
+ * avec repli propre sur la première ligne non vide.
+ */
+export function parsePrSummary(raw: string, fallbackTitle: string, fallbackBody: string): PrSummary {
+  const cleaned = cleanCommitMessage(raw);
+  if (!cleaned) return { title: fallbackTitle.slice(0, 120), body: fallbackBody };
+  const lines = cleaned.split(/\r?\n/);
+  let title = '';
+  let bodyStart = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!.trim();
+    if (!line) continue;
+    const m = /^(?:TITLE|TITRE)\s*:\s*(.+)$/i.exec(line);
+    if (m?.[1]) {
+      title = m[1].trim();
+      bodyStart = i + 1;
+    } else {
+      title = line.replace(/^#+\s*/, '').trim();
+      bodyStart = i + 1;
+    }
+    break;
+  }
+  const rest = lines
+    .slice(bodyStart)
+    .join('\n')
+    .replace(/^(?:BODY|DESCRIPTION)\s*:\s*/i, '')
+    .trim();
+  return {
+    title: (title || fallbackTitle).slice(0, 120),
+    body: (rest || fallbackBody).slice(0, 12_000),
+  };
+}
+
+/**
+ * Génère un titre et une description de Pull Request à partir du diff de la branche
+ * via le modèle rapide (`fastCommitModel`), en session éphémère sans outil.
+ */
+export async function suggestPrSummary(
+  adapter: AgentAdapter,
+  cwd: string,
+  diffText: string,
+  taskTitle: string,
+  taskDescription: string,
+  timeoutMs = 90_000,
+): Promise<PrSummary> {
+  const diff = compactStagedDiff(diffText);
+  const model = fastCommitModel(adapter.engine);
+  const fallbackBody = taskDescription.trim() || `Modifications réalisées pour : ${taskTitle}`;
+  const prompt = `[commitmsg] Rédige un titre et une description de Pull Request (en français, concis et clair) à partir du diff ci-dessous et du contexte de la tâche.
+Format EXACT attendu :
+TITLE: <titre court à l'impératif, 72 caractères max>
+
+<courte description Markdown : résumé des changements et points de vérification>
+
+Tâche : ${taskTitle}
+${taskDescription.trim() ? `Contexte : ${taskDescription.trim().slice(0, 1500)}\n` : ''}
+Diff :
+${diff}`;
+  return new Promise<PrSummary>((resolve, reject) => {
+    const parts: string[] = [];
+    let settled = false;
+    const done = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      void session.close().catch(() => undefined);
+      fn();
+    };
+    const timer = setTimeout(
+      () =>
+        done(() =>
+          reject(new ProtocolError('adapter_error', 'Délai dépassé pour la génération de PR')),
+        ),
+      timeoutMs,
+    );
+    const session = adapter.start(
+      {
+        cwd,
+        permissionMode: 'plan',
+        restrictTools: true,
+        useClaudeSettings: false,
+        effort: 'low',
+        ...(model ? { model } : {}),
+      },
+      {
+        emit(d) {
+          if (d.type === 'message.completed') parts.push(d.text);
+          else if (d.type === 'error')
+            done(() => reject(new ProtocolError('adapter_error', d.message)));
+          else if (d.type === 'turn.completed') {
+            const parsed = parsePrSummary(parts.join('\n'), taskTitle, fallbackBody);
+            done(() => resolve(parsed));
+          }
+        },
+        setEngineSessionId() {},
+        crash(e) {
+          done(() =>
+            reject(new ProtocolError('adapter_error', e instanceof Error ? e.message : String(e))),
+          );
+        },
+      },
+    );
+    session.send(prompt);
+  });
+}

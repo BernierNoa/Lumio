@@ -264,3 +264,34 @@ export const IconMore = () => (
     <circle cx="19" cy="12" r="1.2" />
   </Svg>
 );
+
+export const IconKanban = () => (
+  <Svg>
+    <rect x="3" y="4" width="5" height="16" rx="1.2" />
+    <rect x="10" y="4" width="5" height="11" rx="1.2" />
+    <rect x="17" y="4" width="4" height="14" rx="1.2" />
+  </Svg>
+);
+
+export const IconPlay = () => (
+  <Svg>
+    <polygon points="7 5 19 12 7 19 7 5" />
+  </Svg>
+);
+
+export const IconPause = () => (
+  <Svg>
+    <rect x="6" y="5" width="4" height="14" rx="1" />
+    <rect x="14" y="5" width="4" height="14" rx="1" />
+  </Svg>
+);
+
+export const IconPullRequest = () => (
+  <Svg>
+    <circle cx="6" cy="6" r="2.2" />
+    <circle cx="6" cy="18" r="2.2" />
+    <circle cx="18" cy="18" r="2.2" />
+    <path d="M6 8.2v7.6M18 15.8V9a3 3 0 0 0-3-3h-3" />
+    <path d="m14 4-2 2 2 2" />
+  </Svg>
+);

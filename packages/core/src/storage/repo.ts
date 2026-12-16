@@ -2,6 +2,7 @@ import type {
   AgentEvent,
   AgentEventDraft,
   CheckpointInfo,
+  KanbanTaskInfo,
   SessionInfo,
   SessionStatus,
 } from '@lumio/protocol';
@@ -11,6 +12,7 @@ import type { LumioDb } from './db';
 import {
   checkpoints,
   events,
+  kanbanTasks,
   mcpBindings,
   mcpServers,
   projects,
@@ -20,6 +22,8 @@ import {
 
 type SessionRow = typeof sessions.$inferSelect;
 export type ProjectRow = typeof projects.$inferSelect;
+export type ProjectInsert = typeof projects.$inferInsert;
+export type KanbanTaskRow = typeof kanbanTasks.$inferSelect;
 export type McpRow = typeof mcpServers.$inferSelect;
 export type McpBindingRow = typeof mcpBindings.$inferSelect;
 
@@ -202,7 +206,7 @@ export class Repo {
 
   // ---------- projets ----------
 
-  insertProject(p: ProjectRow): void {
+  insertProject(p: ProjectInsert): void {
     this.db.insert(projects).values(p).run();
   }
 
@@ -326,5 +330,50 @@ export class Repo {
 
   getCheckpoint(id: string): CheckpointInfo | undefined {
     return this.db.select().from(checkpoints).where(eq(checkpoints.id, id)).get();
+  }
+
+  // ---------- Kanban ----------
+
+  listKanbanTasks(projectId: string): KanbanTaskInfo[] {
+    return this.db
+      .select()
+      .from(kanbanTasks)
+      .where(eq(kanbanTasks.projectId, projectId))
+      .orderBy(asc(kanbanTasks.position), asc(kanbanTasks.createdAt))
+      .all();
+  }
+
+  getKanbanTask(id: string): KanbanTaskInfo | undefined {
+    return this.db.select().from(kanbanTasks).where(eq(kanbanTasks.id, id)).get();
+  }
+
+  getKanbanTaskBySession(sessionId: string): KanbanTaskInfo | undefined {
+    return this.db.select().from(kanbanTasks).where(eq(kanbanTasks.sessionId, sessionId)).get();
+  }
+
+  getKanbanTaskByExternalRef(projectId: string, externalRef: string): KanbanTaskInfo | undefined {
+    return this.db
+      .select()
+      .from(kanbanTasks)
+      .where(
+        and(eq(kanbanTasks.projectId, projectId), eq(kanbanTasks.externalRef, externalRef)),
+      )
+      .get();
+  }
+
+  insertKanbanTask(task: KanbanTaskInfo): void {
+    this.db.insert(kanbanTasks).values(task).run();
+  }
+
+  updateKanbanTask(id: string, patch: Partial<Omit<KanbanTaskInfo, 'id' | 'projectId'>>): void {
+    this.db
+      .update(kanbanTasks)
+      .set({ ...patch, updatedAt: patch.updatedAt ?? Date.now() })
+      .where(eq(kanbanTasks.id, id))
+      .run();
+  }
+
+  deleteKanbanTask(id: string): void {
+    this.db.delete(kanbanTasks).where(eq(kanbanTasks.id, id)).run();
   }
 }

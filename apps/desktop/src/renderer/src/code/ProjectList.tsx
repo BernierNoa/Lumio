@@ -16,6 +16,7 @@ import {
   IconBranch,
   IconChevron,
   IconFolder,
+  IconKanban,
   IconPanelLeft,
   IconPencil,
   IconPlus,
@@ -319,8 +320,10 @@ function ProjectBlock({
   newProvider: Provider;
   newModel: string;
 }) {
-  const { controller } = useRuntime();
+  const { controller, store } = useRuntime();
   const selectedCodeId = useChat((s) => s.selectedCodeId);
+  const codeViewMode = useChat((s) => s.codeViewMode);
+  const kanbanProjectId = useChat((s) => s.kanbanProjectId);
   const workspace = useChat((s) => s.codeWorkspace);
   const attention = useChat((s) => s.attention);
   const paneBadgeOf = (sid: string): number | null => {
@@ -359,7 +362,36 @@ function ProjectBlock({
               ) : (
                 <>
                   <span className="sr-only">Local</span>
-                  {project.isGit && (
+                  <button
+          type="button"
+          aria-label={`Ouvrir le Kanban de ${project.name}`}
+          title={
+            project.queueActive
+              ? 'Tableau Kanban (file autonome active)'
+              : 'Tableau Kanban du projet'
+          }
+          data-testid="open-project-kanban"
+          onClick={() => {
+            store.actions.setCodeViewMode('kanban', project.id);
+            openMobileDetail('code');
+          }}
+          className={`relative rounded-md p-1.5 transition hover:bg-panel-3 hover:text-accent focus-visible:opacity-100 ${
+            codeViewMode === 'kanban' && kanbanProjectId === project.id
+              ? 'bg-panel-3 text-accent opacity-100'
+              : project.queueActive
+                ? 'text-accent opacity-100'
+                : 'text-fg-2 opacity-0 pointer-coarse:opacity-100 group-focus-within/proj:opacity-100 group-hover/proj:opacity-100'
+          }`}
+        >
+          <IconKanban />
+          {project.queueActive && (
+            <span
+              aria-hidden
+              className="thinking-dot absolute top-0.5 right-0.5 size-1.5 rounded-full bg-ok"
+            />
+          )}
+        </button>
+        {project.isGit && (
                     <span className="flex items-center gap-1 truncate" data-testid="project-branch">
                       <IconBranch />
                       {project.branch ?? 'détaché'}
@@ -395,6 +427,35 @@ function ProjectBlock({
             )
           );
         })()}
+        <button
+          type="button"
+          aria-label={`Ouvrir le Kanban de ${project.name}`}
+          title={
+            project.queueActive
+              ? 'Tableau Kanban (file autonome active)'
+              : 'Tableau Kanban du projet'
+          }
+          data-testid="open-project-kanban"
+          onClick={() => {
+            store.actions.setCodeViewMode('kanban', project.id);
+            openMobileDetail('code');
+          }}
+          className={`relative rounded-md p-1.5 transition hover:bg-panel-3 hover:text-accent focus-visible:opacity-100 ${
+            codeViewMode === 'kanban' && kanbanProjectId === project.id
+              ? 'bg-panel-3 text-accent opacity-100'
+              : project.queueActive
+                ? 'text-accent opacity-100'
+                : 'text-fg-2 opacity-0 pointer-coarse:opacity-100 group-focus-within/proj:opacity-100 group-hover/proj:opacity-100'
+          }`}
+        >
+          <IconKanban />
+          {project.queueActive && (
+            <span
+              aria-hidden
+              className="thinking-dot absolute top-0.5 right-0.5 size-1.5 rounded-full bg-ok"
+            />
+          )}
+        </button>
         {project.isGit && (
           <button
             type="button"

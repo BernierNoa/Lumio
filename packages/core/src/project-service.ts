@@ -46,6 +46,10 @@ export class ProjectService {
       isGit: git.isGit,
       branch: git.branch,
       available,
+      verifyCommand: row.verifyCommand ?? null,
+      maxConcurrentTasks: row.maxConcurrentTasks ?? 2,
+      queueActive: Boolean(row.queueActive),
+      kanbanWebhookConfigured: Boolean(row.kanbanWebhookDigest),
     };
   }
 
@@ -71,6 +75,10 @@ export class ProjectService {
       useClaudeSettings: false,
       useClaudeSettingsOverride: null,
       includeConnectorsOverride: null,
+      verifyCommand: null,
+      maxConcurrentTasks: 2,
+      queueActive: false,
+      kanbanWebhookDigest: null,
     };
     this.repo.insertProject(row);
     const info = this.toInfo(row);

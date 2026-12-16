@@ -182,6 +182,10 @@ export interface ChatState {
   tab: string;
   /** Sélection propre à l'onglet Code : toujours synchronisée sur la session active du volet actif. */
   selectedCodeId: string | null;
+  /** Mode d'affichage de l'onglet Code : volets de sessions ou tableau Kanban par projet. */
+  codeViewMode: 'sessions' | 'kanban';
+  /** Projet actuellement affiché dans la vue Kanban (null = projet de la session active ou premier projet). */
+  kanbanProjectId: string | null;
   /** Onglets et volets côte à côte de l'onglet Code (1 à 3 colonnes). */
   codeWorkspace: CodeWorkspace;
   /** Brouillons de saisie du composer Code, conservés par sessionId lors des changements d'onglet. */
@@ -236,6 +240,8 @@ const initial = (): ChatState => ({
   projects: {},
   tab: 'chat',
   selectedCodeId: null,
+  codeViewMode: 'sessions',
+  kanbanProjectId: null,
   codeWorkspace: createEmptyWorkspace(),
   codeDrafts: {},
   attention: {},
@@ -355,6 +361,7 @@ export function createChatStore() {
         git: omit(s.git, projectId),
         terminals: omit(s.terminals, projectId),
         activeTerminal: omit(s.activeTerminal, projectId),
+        kanbanProjectId: s.kanbanProjectId === projectId ? null : s.kanbanProjectId,
       }));
     },
     setMcpServers(servers: readonly McpServerInfo[]) {
@@ -499,15 +506,22 @@ export function createChatStore() {
       set({ codeWorkspace: ws, selectedCodeId: activeCodeSessionId(ws) });
     },
     openCodeSession(sessionId: string, mode: 'tab' | 'split' = 'tab', targetPaneId?: string) {
-      set((s) =>
-        applyWorkspace(
+      set((s) => ({
+        ...applyWorkspace(
           s,
           openInWorkspace(s.codeWorkspace, sessionId, {
             mode,
             ...(targetPaneId ? { targetPaneId } : {}),
           }),
         ),
-      );
+        codeViewMode: 'sessions',
+      }));
+    },
+    setCodeViewMode(codeViewMode: 'sessions' | 'kanban', projectId?: string | null) {
+      set({
+        codeViewMode,
+        ...(projectId !== undefined ? { kanbanProjectId: projectId } : {}),
+      });
     },
     focusCodePane(paneId: string) {
       set((s) => applyWorkspace(s, focusPaneInWorkspace(s.codeWorkspace, paneId)));

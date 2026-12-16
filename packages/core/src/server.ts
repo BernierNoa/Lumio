@@ -70,6 +70,12 @@ import {
 } from './memory-mcp';
 import { WorkflowService } from './workflows';
 import { createWorkflowWebhookHandler } from './workflows-webhook';
+import {
+  KanbanService,
+  type ExecToolResult,
+  type VerifyCommandResult,
+} from './kanban';
+import { createKanbanWebhookHandler } from './kanban-webhook';
 import { PushService, loadVapidKeys } from './push';
 import { createPushHttpHandler } from './push-http';
 import { createWidgetHandler } from './widget';
@@ -125,6 +131,14 @@ export interface CoreOptions {
   web?: WebOptions;
   /** Service voix injectable (tests) ; défaut : LocalVoiceService (ou FakeVoiceService en mode fake). */
   voice?: VoiceServiceLike;
+  /** Exécuteur de commande de vérification Kanban injectable (tests). */
+  kanbanRunVerify?: (
+    command: string,
+    cwd: string,
+    signal: AbortSignal,
+  ) => Promise<VerifyCommandResult>;
+  /** Exécuteur CLI (`git`, `gh`) Kanban injectable (tests). */
+  kanbanExecTool?: (file: string, args: string[], cwd: string) => Promise<ExecToolResult>;
 }
 
 export interface CoreHandle {
@@ -304,7 +318,12 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     t.unref?.();
     extractTimers.set(sessionId, t);
   };
-  const ref: { mcp?: McpRegistry; agents?: AgentService; workflows?: WorkflowService } = {};
+  const ref: {
+    mcp?: McpRegistry;
+    agents?: AgentService;
+    workflows?: WorkflowService;
+    kanban?: KanbanService;
+  } = {};
   const rawAdapters: Partial<Record<Engine, AgentAdapter>> = options.adapters ?? {
     claude: new ClaudeAdapter(),
     codex: new CodexAdapter(),
@@ -368,8 +387,11 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     media,
     autoCompactRatio: () => settings.get().autoCompactRatio,
     voiceConcisePrompt: () => settings.get().voiceConcisePrompt,
-    onTurnCompleted: (finished) => {
+    onTurnCompleted: (finished, reason) => {
       scheduleAutoExtract(finished.id);
+      if (ref.kanban?.handleTurnCompleted(finished, reason)) {
+        return;
+      }
       if (
         finished.kind !== 'code' ||
         !finished.projectId ||
@@ -654,7 +676,21 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     },
   });
 
+  const kanban = new KanbanService(repo, manager, {
+    worktreesDir,
+    engineFor: (provider) => (adapters[provider] ? provider : 'fake'),
+    adapterFor: (engine) => adapters[engine] ?? adapters.claude ?? adapters.fake,
+    settings,
+    projects,
+    notify: (event) => push.notify(event),
+    logger,
+    ...(options.kanbanRunVerify ? { runVerify: options.kanbanRunVerify } : {}),
+    ...(options.kanbanExecTool ? { execTool: options.kanbanExecTool } : {}),
+  });
+  ref.kanban = kanban;
+
   const workflowWebhook = createWorkflowWebhookHandler({ workflows, logger });
+  const kanbanWebhook = createKanbanWebhookHandler({ kanban, logger });
   const browserMcp = createBrowserMcpHandler({ backend: browser, token: browserToken, logger });
   const artifacts = new ArtifactStore();
   const artifactPage = createArtifactHandler(artifacts);
@@ -672,6 +708,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       agentsMcp(req, res) ||
       workflowsMcp(req, res) ||
       workflowWebhook(req, res) ||
+      kanbanWebhook(req, res) ||
       memoryMcp(req, res) ||
       artifactPage(req, res) ||
       mediaPage(req, res) ||
@@ -749,6 +786,16 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
             ? { type: 'workflow.removed', workflowId: change.workflowId }
             : { type: 'workflow.run.updated', run: change.run },
       );
+  });
+  const unsubscribeKanban = kanban.subscribe((change) => {
+    for (const ws of wss.clients) {
+      send(ws, {
+        type: 'kanban.updated',
+        projectId: change.projectId,
+        tasks: change.tasks,
+        queue: change.queue,
+      });
+    }
   });
   const unsubscribeChatProjects = chatProjects.subscribe((change) => {
     for (const ws of wss.clients)
@@ -1991,6 +2038,108 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           command: m.type,
           data: { status: voice.removeModel(m.target, m.itemId) },
         };
+      case 'kanban.list':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: kanban.list(m.projectId),
+        };
+      case 'kanban.create':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: {
+            task: kanban.create({
+              projectId: m.projectId,
+              title: m.title,
+              description: m.description,
+              column: m.column,
+              priority: m.priority,
+              provider: m.provider,
+              model: m.model,
+              effort: m.effort,
+              maxRetries: m.maxRetries,
+              source: m.source,
+              externalRef: m.externalRef,
+            }),
+          },
+        };
+      case 'kanban.update':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { task: kanban.update(m.taskId, m.patch) },
+        };
+      case 'kanban.move':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { task: kanban.move(m.taskId, m.column, m.position) },
+        };
+      case 'kanban.remove':
+        await kanban.remove(m.taskId);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'kanban.startTask':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: await kanban.startTask(m.taskId),
+        };
+      case 'kanban.stopTask':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { task: await kanban.stopTask(m.taskId) },
+        };
+      case 'kanban.setQueue':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: kanban.setQueue(m.projectId, {
+            queueActive: m.queueActive,
+            verifyCommand: m.verifyCommand,
+            maxConcurrentTasks: m.maxConcurrentTasks,
+            rotateWebhookSecret: m.rotateWebhookSecret,
+          }),
+        };
+      case 'kanban.mergeTask':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: await kanban.mergeTask(m.taskId, m.targetBranch),
+        };
+      case 'kanban.createPr':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: await kanban.createPr(m.taskId, {
+            draft: m.draft,
+            baseBranch: m.baseBranch,
+          }),
+        };
+      case 'kanban.checkCi':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { ci: await kanban.checkCi(m.taskId) },
+        };
+      case 'kanban.fixCi':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: await kanban.fixCi(m.taskId),
+        };
     }
   }
 
@@ -2030,6 +2179,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       unsubscribeVoiceProgress();
       unsubscribeAgents();
       unsubscribeWorkflows();
+      unsubscribeKanban();
+      kanban.dispose();
       unsubscribeNotifications();
       unsubscribeRunNotifications();
       for (const t of extractTimers.values()) clearTimeout(t);

@@ -11,8 +11,10 @@ import { StatusBanners } from '../chat/ChatView';
 import { useChat, useRuntime } from '../chat/runtime';
 import { BottomPanel } from './panel/BottomPanel';
 import { CodePane } from './CodePane';
+import { KanbanBoard } from './kanban/KanbanBoard';
 import { ProjectList } from './ProjectList';
 import { TodoPanel } from './TodoPanel';
+import { IconCode, IconKanban } from '../shell/icons';
 import { paneClasses, useIsMobile, useMobilePane, useOpenDetailOn } from '../shell/mobile';
 import { latestTodos } from './tools';
 import {
@@ -54,17 +56,28 @@ function useProjectsCollapsed(): boolean {
   );
 }
 
-/** Onglet Code : projets à gauche (repliable), 1 à 3 volets de sessions côte à côte, tâches et Diff/Terminal en bas. */
+/** Onglet Code : projets à gauche (repliable), 1 à 3 volets de sessions côte à côte ou vue Kanban, Diff/Terminal en bas. */
 export function CodeView() {
-  const { store, panel } = useRuntime();
+  const { store, panel, controller } = useRuntime();
   const panelOpen = useChat((s) => s.panel.open);
   const workspace = useChat((s) => s.codeWorkspace);
   const sessions = useChat((s) => s.sessions);
   const projects = useChat((s) => s.projects);
+  const codeViewMode = useChat((s) => s.codeViewMode);
+  const kanbanProjectId = useChat((s) => s.kanbanProjectId);
   const events = useChat((s) => (s.selectedCodeId ? s.events[s.selectedCodeId] : undefined));
   const projectId = useChat((s) =>
     s.selectedCodeId ? (s.sessions[s.selectedCodeId]?.projectId ?? null) : null,
   );
+  const firstProjectId = useMemo(
+    () => Object.values(projects).sort((a, b) => a.createdAt - b.createdAt)[0]?.id ?? null,
+    [projects],
+  );
+  const activeKanbanProjectId =
+    (kanbanProjectId && projects[kanbanProjectId] ? kanbanProjectId : null) ??
+    projectId ??
+    firstProjectId;
+  const activeKanbanProject = activeKanbanProjectId ? projects[activeKanbanProjectId] : undefined;
   const projectsCollapsed = useProjectsCollapsed();
   // Mobile : un seul volet (l'actif) et la liste des projets comme écran à part (jamais « repliée »).
   const mobile = useIsMobile();
@@ -175,52 +188,122 @@ export function CodeView() {
       )}
       <main className={`flex min-w-0 flex-1 flex-col bg-bg ${cls.detail}`} aria-label="Espace Code">
         <StatusBanners />
-        <div className={`flex min-h-0 flex-1 ${mobile && panelOpen ? 'hidden' : ''}`}>
-          <div ref={panesRef} className="flex min-h-0 min-w-0 flex-1 overflow-x-auto">
-            {workspace.panes.map((pane, i) => (
-              <Fragment key={pane.id}>
-                {i > 0 && !mobile && (
-                  <div
-                    role="separator"
-                    aria-orientation="vertical"
-                    aria-label={`Redimensionner les volets ${i} et ${i + 1}`}
-                    tabIndex={0}
-                    data-testid="pane-resize"
-                    onPointerDown={(e) => startResize(i - 1, e)}
-                    onPointerMove={moveResize}
-                    onPointerUp={endResize}
-                    onKeyDown={(e) => keyResize(i - 1, e)}
-                    className="group relative w-1 shrink-0 cursor-col-resize bg-line transition hover:bg-accent/60 focus-visible:bg-accent"
+        {firstProjectId && (
+          <div
+            className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-panel px-3 py-1.5"
+            data-testid="code-mode-bar"
+          >
+            <div
+              role="tablist"
+              aria-label="Vue de l’onglet Code"
+              className="inline-flex rounded-lg border border-line bg-panel-2 p-0.5"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={codeViewMode === 'sessions'}
+                data-testid="code-mode-sessions"
+                onClick={() => store.actions.setCodeViewMode('sessions')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  codeViewMode === 'sessions'
+                    ? 'bg-panel-3 text-accent'
+                    : 'text-fg-2 hover:text-fg'
+                }`}
+              >
+                <IconCode />
+                Sessions
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={codeViewMode === 'kanban'}
+                data-testid="code-mode-kanban"
+                onClick={() =>
+                  store.actions.setCodeViewMode('kanban', activeKanbanProjectId)
+                }
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                  codeViewMode === 'kanban'
+                    ? 'bg-panel-3 text-accent'
+                    : 'text-fg-2 hover:text-fg'
+                }`}
+              >
+                <IconKanban />
+                Kanban
+                {activeKanbanProject?.queueActive && (
+                  <span
+                    className="thinking-dot size-1.5 rounded-full bg-ok"
+                    title="File autonome active"
                   />
                 )}
-                <CodePane
-                  pane={pane}
-                  paneIndex={i}
-                  paneCount={paneCount}
-                  isActive={pane.id === workspace.activePaneId}
-                  canSplit={canSplit}
-                  projectsCollapsed={projectsCollapsed}
-                  onToggleProjects={toggleCodeProjects}
-                  className={mobile && pane.id !== workspace.activePaneId ? 'hidden' : undefined}
-                  style={{
-                    flex: `${ratios[i] ?? 1 / paneCount} 1 0%`,
-                    minWidth: paneCount > 1 && !mobile ? MIN_PANE_WIDTH_PX : 0,
-                  }}
-                />
-              </Fragment>
-            ))}
+              </button>
+            </div>
+            {activeKanbanProject && (
+              <span className="truncate text-xs text-fg-2">{activeKanbanProject.name}</span>
+            )}
           </div>
-          {hasTodos && (
-            <aside
-              aria-label="Panneau latéral"
-              className="flex w-[280px] shrink-0 flex-col overflow-y-auto border-l border-line bg-panel max-md:hidden"
-            >
-              <TodoPanel events={events} />
-            </aside>
-          )}
-        </div>
-        {/* Le panneau occupe toute la largeur de la zone : le diff côte à côte et le terminal ont besoin de place. */}
-        <BottomPanel projectId={projectId} projectName={activeProjectName} />
+        )}
+        {codeViewMode === 'kanban' ? (
+          <KanbanBoard
+            projectId={activeKanbanProjectId}
+            onSelectProject={(pid) => store.actions.setCodeViewMode('kanban', pid)}
+            onOpenSession={(sid, openDiff) => {
+              store.actions.setCodeViewMode('sessions');
+              void controller.selectCode(sid);
+              if (openDiff) panel.show('diff');
+            }}
+          />
+        ) : (
+          <>
+            <div className={`flex min-h-0 flex-1 ${mobile && panelOpen ? 'hidden' : ''}`}>
+              <div ref={panesRef} className="flex min-h-0 min-w-0 flex-1 overflow-x-auto">
+                {workspace.panes.map((pane, i) => (
+                  <Fragment key={pane.id}>
+                    {i > 0 && !mobile && (
+                      <div
+                        role="separator"
+                        aria-orientation="vertical"
+                        aria-label={`Redimensionner les volets ${i} et ${i + 1}`}
+                        tabIndex={0}
+                        data-testid="pane-resize"
+                        onPointerDown={(e) => startResize(i - 1, e)}
+                        onPointerMove={moveResize}
+                        onPointerUp={endResize}
+                        onKeyDown={(e) => keyResize(i - 1, e)}
+                        className="group relative w-1 shrink-0 cursor-col-resize bg-line transition hover:bg-accent/60 focus-visible:bg-accent"
+                      />
+                    )}
+                    <CodePane
+                      pane={pane}
+                      paneIndex={i}
+                      paneCount={paneCount}
+                      isActive={pane.id === workspace.activePaneId}
+                      canSplit={canSplit}
+                      projectsCollapsed={projectsCollapsed}
+                      onToggleProjects={toggleCodeProjects}
+                      className={
+                        mobile && pane.id !== workspace.activePaneId ? 'hidden' : undefined
+                      }
+                      style={{
+                        flex: `${ratios[i] ?? 1 / paneCount} 1 0%`,
+                        minWidth: paneCount > 1 && !mobile ? MIN_PANE_WIDTH_PX : 0,
+                      }}
+                    />
+                  </Fragment>
+                ))}
+              </div>
+              {hasTodos && (
+                <aside
+                  aria-label="Panneau latéral"
+                  className="flex w-[280px] shrink-0 flex-col overflow-y-auto border-l border-line bg-panel max-md:hidden"
+                >
+                  <TodoPanel events={events} />
+                </aside>
+              )}
+            </div>
+            {/* Le panneau occupe toute la largeur de la zone : le diff côte à côte et le terminal ont besoin de place. */}
+            <BottomPanel projectId={projectId} projectName={activeProjectName} />
+          </>
+        )}
       </main>
     </>
   );

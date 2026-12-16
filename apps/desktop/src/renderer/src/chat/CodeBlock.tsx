@@ -35,16 +35,16 @@ export function CodeBlock({ code, language }: { code: string; language?: string 
 
   return (
     <div
-      className="group/code my-3 overflow-hidden rounded-xl border border-line bg-panel-2"
+      className="group/code my-3 overflow-hidden rounded-xl border border-line/80 bg-panel-2"
       data-testid="code-block"
     >
-      <div className="flex items-center justify-between border-b border-line px-3 py-1.5">
-        <span className="font-mono text-[11px] text-fg-2">{language || 'texte'}</span>
+      <div className="flex items-center justify-between border-b border-line/70 bg-panel/70 px-3 py-1.5">
+        <span className="font-mono text-[11px] font-medium text-fg-2">{language || 'texte'}</span>
         <button
           type="button"
           onClick={() => void copy()}
           aria-label={copied ? 'Copié' : 'Copier le code'}
-          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-fg-2 transition hover:bg-panel-3 hover:text-fg"
+          className="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px] font-medium text-fg-2 transition hover:bg-panel-3 hover:text-fg [&_svg]:size-3.5"
         >
           {copied ? <IconCheck /> : <IconCopy />}
           {copied ? 'Copié' : 'Copier'}

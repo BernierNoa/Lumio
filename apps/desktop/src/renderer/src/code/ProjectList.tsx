@@ -97,12 +97,12 @@ function SessionRow({
           data-testid="code-session"
           data-indicator={indicator}
           data-attention={attention || undefined}
-          className={`flex w-full min-w-0 items-center gap-2.5 rounded-lg px-3 py-1.5 text-left transition ${
+          className={`flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-colors ${
             selected
-              ? 'bg-panel-3 shadow-[inset_2px_0_0_var(--accent)]'
+              ? 'bg-panel-3 text-fg shadow-[inset_2px_0_0_var(--accent)]'
               : paneBadge !== null
-                ? 'bg-panel-2/70 shadow-[inset_2px_0_0_var(--color-line-strong)] hover:bg-panel-3'
-                : 'hover:bg-panel-3'
+                ? 'bg-panel-2/70 shadow-[inset_2px_0_0_var(--color-line-strong)] hover:bg-panel-3/75'
+                : 'hover:bg-panel-3/65'
           } ${archived ? 'opacity-60' : ''}`}
         >
           <span
@@ -362,36 +362,7 @@ function ProjectBlock({
               ) : (
                 <>
                   <span className="sr-only">Local</span>
-                  <button
-          type="button"
-          aria-label={`Ouvrir le Kanban de ${project.name}`}
-          title={
-            project.queueActive
-              ? 'Tableau Kanban (file autonome active)'
-              : 'Tableau Kanban du projet'
-          }
-          data-testid="open-project-kanban"
-          onClick={() => {
-            store.actions.setCodeViewMode('kanban', project.id);
-            openMobileDetail('code');
-          }}
-          className={`relative rounded-md p-1.5 transition hover:bg-panel-3 hover:text-accent focus-visible:opacity-100 ${
-            codeViewMode === 'kanban' && kanbanProjectId === project.id
-              ? 'bg-panel-3 text-accent opacity-100'
-              : project.queueActive
-                ? 'text-accent opacity-100'
-                : 'text-fg-2 opacity-0 pointer-coarse:opacity-100 group-focus-within/proj:opacity-100 group-hover/proj:opacity-100'
-          }`}
-        >
-          <IconKanban />
-          {project.queueActive && (
-            <span
-              aria-hidden
-              className="thinking-dot absolute top-0.5 right-0.5 size-1.5 rounded-full bg-ok"
-            />
-          )}
-        </button>
-        {project.isGit && (
+                  {project.isGit && (
                     <span className="flex items-center gap-1 truncate" data-testid="project-branch">
                       <IconBranch />
                       {project.branch ?? 'détaché'}
@@ -604,10 +575,10 @@ export function ProjectList({
   return (
     <section
       aria-label="Projets et sessions"
-      className={`flex w-[288px] shrink-0 flex-col border-r border-line bg-panel ${className}`}
+      className={`flex w-[264px] shrink-0 flex-col border-r border-line/70 bg-panel ${className}`}
     >
-      <div className="flex items-center justify-between gap-2 p-3">
-        <h2 className="text-sm font-semibold">Projets</h2>
+      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line/70 px-3">
+        <h2 className="text-[13px] font-semibold tracking-tight text-fg">Projets</h2>
         <div className="flex items-center gap-1">
           <Button
             variant="ghost"
@@ -615,6 +586,7 @@ export function ProjectList({
             onClick={() => void controller.addProject()}
             data-testid="add-project"
             disabled={link !== 'open'}
+            className="h-7 gap-1 px-2 text-xs"
           >
             <IconPlus />
             Ajouter
@@ -633,7 +605,7 @@ export function ProjectList({
           )}
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto pb-3">
+      <div className="min-h-0 flex-1 overflow-y-auto py-1.5">
         {!listLoaded ? (
           <div className="space-y-2 px-3 py-2" aria-busy="true" aria-label="Chargement des projets">
             {[0, 1, 2].map((i) => (
@@ -657,8 +629,10 @@ export function ProjectList({
           ))
         )}
       </div>
-      <div className="border-t border-line px-3 pt-2.5 pb-3">
-        <p className="mb-1.5 text-[11px] text-fg-2">Nouvelle session avec</p>
+      <div className="border-t border-line/70 bg-panel-2/60 px-2.5 py-2">
+        <p className="mb-1 text-[10px] font-medium tracking-wider text-fg-muted uppercase">
+          Nouvelle session
+        </p>
         <div className="grid grid-cols-2 gap-1.5">
           <Select
             value={newProvider}
@@ -666,7 +640,7 @@ export function ProjectList({
             title="Fournisseur de la prochaine session"
             testId="code-provider-select"
             placement="top"
-            className="h-8 w-full min-w-0 text-xs"
+            className="h-7.5 w-full min-w-0 text-xs"
             options={enabledProviders.map((p) => ({ value: p, label: PROVIDER_INFO[p].name }))}
             onChange={(v) => {
               const p = v as Provider;
@@ -681,7 +655,7 @@ export function ProjectList({
             title="Modèle de la prochaine session"
             testId="code-model-select"
             placement="top"
-            className="h-8 w-full min-w-0 text-xs"
+            className="h-7.5 w-full min-w-0 text-xs"
             options={modelSelectOptions(availableModels)}
             searchPlaceholder="Rechercher un modèle…"
             onChange={setPickedModel}

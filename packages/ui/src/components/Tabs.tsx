@@ -40,7 +40,7 @@ export function Tabs({ items, value, onChange, label = 'Onglets' }: TabsProps) {
     <div
       role="tablist"
       aria-label={label}
-      className="inline-flex gap-1 rounded-lg border border-line bg-panel-2 p-1"
+      className="inline-flex gap-0.5 rounded-lg border border-line/70 bg-panel-2/90 p-0.5"
     >
       {items.map((item, i) => {
         const selected = item.id === value;
@@ -57,8 +57,10 @@ export function Tabs({ items, value, onChange, label = 'Onglets' }: TabsProps) {
             onClick={() => onChange(item.id)}
             onKeyDown={(e) => onKey(e, i)}
             className={cn(
-              'h-7 rounded-md px-3 text-sm transition',
-              selected ? 'bg-panel-3 text-accent' : 'text-fg-2 hover:text-fg',
+              'h-7 rounded-md px-3 text-xs font-medium transition-colors',
+              selected
+                ? 'bg-panel-3 text-fg shadow-xs'
+                : 'text-fg-2 hover:text-fg',
             )}
           >
             {item.label}

@@ -43,7 +43,7 @@ export function ToolCard({ item, cwd }: { item: ToolItem; cwd: string }) {
 
   return (
     <div
-      className="rounded-xl border border-line bg-panel"
+      className="rounded-xl border border-line/70 bg-panel/70 transition-colors hover:border-line-strong/80 hover:bg-panel"
       data-testid="tool-card"
       data-tool={item.name}
       data-open={open}
@@ -52,39 +52,39 @@ export function ToolCard({ item, cwd }: { item: ToolItem; cwd: string }) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-2.5 px-3 py-2 text-left"
+        className="flex w-full items-center gap-2 px-3 py-1.5 text-left"
       >
-        <span className={`text-fg-2 transition ${open ? 'rotate-90' : ''}`}>
+        <span className={`text-fg-2 transition-transform [&_svg]:size-3.5 ${open ? 'rotate-90' : ''}`}>
           <IconChevron />
         </span>
-        <span className="text-accent">
+        <span className="text-accent/90 [&_svg]:size-3.5">
           <IconTool />
         </span>
         {d.server && (
           <span
-            className="rounded border border-accent/40 px-1.5 py-0.5 font-mono text-[11px] text-accent"
+            className="rounded-md border border-accent/35 bg-accent/10 px-1.5 py-px font-mono text-[10px] font-medium text-accent"
             data-testid="tool-server"
             title="Serveur MCP"
           >
             {d.server}
           </span>
         )}
-        <span className="text-sm font-medium text-fg">{d.title}</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg-2">{d.summary}</span>
+        <span className="text-xs font-medium text-fg">{d.title}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg-2">{d.summary}</span>
         {d.stats && (
-          <span className="font-mono text-xs" data-testid="tool-stats">
-            <span className="text-code">+{d.stats.added}</span>{' '}
+          <span className="font-mono text-[11px] tabular-nums" data-testid="tool-stats">
+            <span className="text-ok">+{d.stats.added}</span>{' '}
             <span className="text-danger">−{d.stats.removed}</span>
           </span>
         )}
         <span
           role="status"
           aria-label={running ? 'En cours' : failed ? 'Échec' : 'Terminé'}
-          className={`size-2 shrink-0 rounded-full ${running ? 'thinking-dot bg-accent' : failed ? 'bg-danger' : 'bg-fg-2'}`}
+          className={`size-1.5 shrink-0 rounded-full ${running ? 'thinking-dot bg-accent' : failed ? 'bg-danger' : 'bg-ok/80'}`}
         />
       </button>
       {open && (
-        <div className="border-t border-line px-3 pb-3">
+        <div className="border-t border-line/70 px-3 pb-3">
           {d.kind === 'bash' && (
             <>
               <Block label="Commande">{str(input['command'])}</Block>

@@ -54,8 +54,10 @@ export function McpIndicator({
       data-problems={problems.length}
       data-connectors={includeConnectors ? 'on' : 'off'}
       title={title}
-      className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] ${
-        problems.length ? 'border-warn/60 text-warn' : 'border-line text-fg-2'
+      className={`inline-flex h-6.5 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium [&_svg]:size-3 ${
+        problems.length
+          ? 'border-warn/50 bg-warn/10 text-warn'
+          : 'border-line/70 bg-panel/80 text-fg-2'
       }`}
     >
       <IconPlug />

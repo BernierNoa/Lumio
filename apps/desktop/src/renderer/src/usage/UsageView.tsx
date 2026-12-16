@@ -251,9 +251,9 @@ function CliQuotaCard({
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
-    <div className="rounded-xl border border-line bg-panel p-3.5">
-      <div className="text-[11px] tracking-wider text-fg-2 uppercase">{label}</div>
-      <div className="mt-1 font-mono text-lg font-medium">{value}</div>
+    <div className="rounded-xl border border-line/80 bg-panel/80 p-3.5 shadow-[var(--shadow-card)]">
+      <div className="text-[10px] font-medium tracking-wider text-fg-2 uppercase">{label}</div>
+      <div className="mt-1 font-mono text-xl font-semibold tracking-tight tabular-nums">{value}</div>
       {hint && <div className="mt-0.5 text-xs text-fg-2">{hint}</div>}
     </div>
   );
@@ -625,8 +625,12 @@ export function UsageView() {
         </section>
 
         {/* Barre de filtres : Période + CLI */}
-        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-5">
-          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Période">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line/70 pt-5">
+          <div
+            className="inline-flex flex-wrap gap-0.5 rounded-lg border border-line/70 bg-panel-2/90 p-0.5"
+            role="tablist"
+            aria-label="Période"
+          >
             {PERIODS.map((p) => (
               <button
                 key={p.days}
@@ -635,8 +639,8 @@ export function UsageView() {
                 aria-selected={days === p.days}
                 data-testid={`usage-period-${p.days}`}
                 onClick={() => void usage.refresh(p.days, provider)}
-                className={`rounded-lg px-3 py-1.5 text-sm transition ${
-                  days === p.days ? 'bg-panel-3 text-fg' : 'text-fg-2 hover:text-fg'
+                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                  days === p.days ? 'bg-panel-3 text-fg shadow-xs' : 'text-fg-2 hover:text-fg'
                 }`}
               >
                 {p.label}
@@ -644,15 +648,19 @@ export function UsageView() {
             ))}
           </div>
 
-          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Filtrer par CLI">
+          <div
+            className="inline-flex flex-wrap gap-0.5 rounded-lg border border-line/70 bg-panel-2/90 p-0.5"
+            role="tablist"
+            aria-label="Filtrer par CLI"
+          >
             <button
               type="button"
               role="tab"
               aria-selected={provider === null}
               data-testid="usage-filter-all"
               onClick={() => void usage.refresh(days, null)}
-              className={`rounded-lg px-2.5 py-1.5 text-xs transition ${
-                provider === null ? 'bg-panel-3 text-fg' : 'text-fg-2 hover:text-fg'
+              className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                provider === null ? 'bg-panel-3 text-fg shadow-xs' : 'text-fg-2 hover:text-fg'
               }`}
             >
               Tous les CLI
@@ -665,8 +673,8 @@ export function UsageView() {
                 aria-selected={provider === p}
                 data-testid={`usage-filter-${p}`}
                 onClick={() => void usage.refresh(days, p)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs transition ${
-                  provider === p ? 'bg-panel-3 text-fg' : 'text-fg-2 hover:text-fg'
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                  provider === p ? 'bg-panel-3 text-fg shadow-xs' : 'text-fg-2 hover:text-fg'
                 }`}
               >
                 <span
@@ -715,7 +723,7 @@ export function UsageView() {
                 <div
                   key={d.day}
                   title={`${d.day} : ${compact(allTokens(d))} tokens (entrée ${compact(d.inputTokens + d.cacheCreationTokens)}, sortie ${compact(d.outputTokens)}, cache ${compact(d.cacheReadTokens)}), ${d.turns} tours`}
-                  className="min-w-0 flex-1 rounded-t bg-accent/70"
+                  className="min-w-0 flex-1 rounded-t bg-accent/70 transition-colors hover:bg-accent"
                   style={{
                     height: `${Math.max(allTokens(d) > 0 ? 3 : 1, (allTokens(d) / maxDay) * 100)}%`,
                   }}

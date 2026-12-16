@@ -44,6 +44,8 @@ export interface SelectProps {
   searchable?: boolean;
   /** Texte indicatif du champ de recherche. */
   searchPlaceholder?: string;
+  /** Style visuel : `default` (bordure discrète) ou `ghost` (sans bordure, idéal dans les barres compactes). */
+  variant?: 'default' | 'ghost';
   className?: string;
 }
 
@@ -93,6 +95,7 @@ export function Select({
   align = 'left',
   searchable,
   searchPlaceholder = 'Rechercher…',
+  variant = 'default',
   className,
 }: SelectProps) {
   const id = useId();
@@ -302,9 +305,14 @@ export function Select({
           }
         }}
         className={cn(
-          'inline-flex h-8 max-w-full items-center gap-2 rounded-lg border border-line bg-panel-2 px-2.5 text-sm text-fg transition',
-          'hover:border-line-strong hover:bg-panel-3 focus-visible:border-accent disabled:cursor-not-allowed disabled:opacity-60',
-          open && 'border-accent bg-panel-3 shadow-accent',
+          'inline-flex h-8 max-w-full items-center gap-1.5 rounded-lg border px-2.5 text-sm text-fg transition',
+          variant === 'ghost'
+            ? 'h-7 border-transparent bg-transparent px-2 text-xs text-fg-2 hover:bg-panel-3/80 hover:text-fg focus-visible:border-accent disabled:cursor-not-allowed disabled:opacity-55'
+            : 'border-line/80 bg-panel-2/90 hover:border-line-strong hover:bg-panel-3 focus-visible:border-accent disabled:cursor-not-allowed disabled:opacity-60',
+          open &&
+            (variant === 'ghost'
+              ? 'bg-panel-3 text-fg'
+              : 'border-accent bg-panel-3 shadow-accent'),
           className,
         )}
       >
@@ -337,7 +345,7 @@ export function Select({
             aria-activedescendant={filtered.length > 0 ? `${id}-${activeIndex}` : undefined}
             onKeyDown={showSearch ? undefined : (e) => onListKey(e, false)}
             style={{ position: 'fixed', zIndex: 80, ...pos }}
-            className="flex w-max max-w-[min(90vw,26rem)] flex-col overflow-hidden rounded-xl border border-line-strong bg-panel-3 shadow-[var(--shadow-pop)] outline-none"
+            className="flex w-max max-w-[min(90vw,26rem)] flex-col overflow-hidden rounded-xl border border-line-strong/90 bg-panel shadow-[var(--shadow-pop)] outline-none"
           >
             {showSearch && (
               <div className="flex items-center gap-2 border-b border-line/80 bg-panel-2/60 px-2.5 py-2">

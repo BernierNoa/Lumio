@@ -157,7 +157,7 @@ function Row({
 
   return (
     <li
-      className="group flex items-start gap-2.5 border-b border-line px-1 py-3 last:border-0"
+      className="group flex items-start gap-2.5 border-b border-line/60 px-2.5 py-2.5 transition-colors last:border-0 hover:bg-panel/60"
       data-testid="memory-row"
     >
       <input
@@ -446,10 +446,10 @@ export function MemoryView() {
         </div>
 
         {/* Cartes de réglages rapides */}
-        <div className="mt-6 grid grid-cols-3 gap-3 max-md:grid-cols-1">
-          <section className="flex items-start justify-between gap-3 rounded-2xl border border-line bg-panel p-4">
+        <div className="mt-5 grid grid-cols-3 gap-2.5 max-md:grid-cols-1">
+          <section className="flex items-start justify-between gap-3 rounded-xl border border-line/80 bg-panel/80 p-3.5">
             <div className="min-w-0">
-              <div className="text-sm font-medium">Mémoire active</div>
+              <div className="text-xs font-semibold text-fg">Mémoire active</div>
               <p className="mt-1 text-xs leading-relaxed text-fg-2">
                 {settings.memoryEnabled
                   ? 'Injection dynamique + outils lumio_memory actifs.'
@@ -464,9 +464,9 @@ export function MemoryView() {
             />
           </section>
 
-          <section className="flex items-start justify-between gap-3 rounded-2xl border border-line bg-panel p-4">
+          <section className="flex items-start justify-between gap-3 rounded-xl border border-line/80 bg-panel/80 p-3.5">
             <div className="min-w-0">
-              <div className="text-sm font-medium">Extraction auto</div>
+              <div className="text-xs font-semibold text-fg">Extraction auto</div>
               <p className="mt-1 text-xs leading-relaxed text-fg-2">
                 Retient automatiquement les faits durables en fin de discussion (annulable en 1 clic).
               </p>
@@ -481,10 +481,10 @@ export function MemoryView() {
             />
           </section>
 
-          <section className="flex flex-col justify-between gap-2 rounded-2xl border border-line bg-panel p-4">
+          <section className="flex flex-col justify-between gap-2 rounded-xl border border-line/80 bg-panel/80 p-3.5">
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-sm font-medium">Embeddings locaux FR/EN</div>
+                <div className="text-xs font-semibold text-fg">Embeddings locaux FR/EN</div>
                 <p className="mt-1 text-xs leading-relaxed text-fg-2">
                   {embedding?.state === 'ready'
                     ? `Actif (${embedding.embeddedCount}/${embedding.totalCount} indexés · ~55 Mo RAM)`
@@ -618,7 +618,7 @@ export function MemoryView() {
         )}
 
         {/* Onglets */}
-        <div className="mt-6 flex flex-wrap gap-1 border-b border-line pb-2 text-xs">
+        <div className="mt-6 inline-flex flex-wrap gap-0.5 rounded-lg border border-line/70 bg-panel-2/90 p-0.5 text-xs">
           {(
             [
               ['active', `Souvenirs (${items.length})`],
@@ -631,10 +631,10 @@ export function MemoryView() {
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`rounded-lg px-3 py-1.5 font-medium transition ${
+              className={`rounded-md px-3 py-1.5 font-medium transition-colors ${
                 tab === id
-                  ? 'bg-panel-3 text-fg'
-                  : 'text-fg-2 hover:bg-panel hover:text-fg'
+                  ? 'bg-panel-3 text-fg shadow-xs'
+                  : 'text-fg-2 hover:text-fg'
               }`}
             >
               {label}

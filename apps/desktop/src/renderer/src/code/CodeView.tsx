@@ -204,6 +204,48 @@ export function CodeView() {
     );
   }
 
+  const modeSwitcher = firstProjectId ? (
+    <div
+      role="tablist"
+      aria-label="Vue de l’onglet Code"
+      data-testid="code-mode-bar"
+      className="inline-flex shrink-0 rounded-lg border border-line/70 bg-panel-2/90 p-0.5"
+    >
+      <button
+        type="button"
+        role="tab"
+        aria-selected={codeViewMode === 'sessions'}
+        data-testid="code-mode-sessions"
+        onClick={() => store.actions.setCodeViewMode('sessions')}
+        className={`inline-flex h-6.5 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition [&_svg]:size-3.5 ${
+          codeViewMode === 'sessions' ? 'bg-panel-3 text-fg shadow-xs' : 'text-fg-2 hover:text-fg'
+        }`}
+      >
+        <IconCode />
+        Sessions
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={codeViewMode === 'kanban'}
+        data-testid="code-mode-kanban"
+        onClick={() => store.actions.setCodeViewMode('kanban', activeKanbanProjectId)}
+        className={`inline-flex h-6.5 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition [&_svg]:size-3.5 ${
+          codeViewMode === 'kanban' ? 'bg-panel-3 text-fg shadow-xs' : 'text-fg-2 hover:text-fg'
+        }`}
+      >
+        <IconKanban />
+        Kanban
+        {activeKanbanProject?.queueActive && (
+          <span
+            className="thinking-dot size-1.5 rounded-full bg-ok"
+            title="File autonome active"
+          />
+        )}
+      </button>
+    </div>
+  ) : null;
+
   return (
     <>
       {(!projectsCollapsed || mobile) && (
@@ -211,70 +253,28 @@ export function CodeView() {
       )}
       <main className={`flex min-w-0 flex-1 flex-col bg-bg ${cls.detail}`} aria-label="Espace Code">
         <StatusBanners />
-        {firstProjectId && (
-          <div
-            className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-panel px-3 py-1.5"
-            data-testid="code-mode-bar"
-          >
-            <div
-              role="tablist"
-              aria-label="Vue de l’onglet Code"
-              className="inline-flex rounded-lg border border-line bg-panel-2 p-0.5"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={codeViewMode === 'sessions'}
-                data-testid="code-mode-sessions"
-                onClick={() => store.actions.setCodeViewMode('sessions')}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  codeViewMode === 'sessions'
-                    ? 'bg-panel-3 text-accent'
-                    : 'text-fg-2 hover:text-fg'
-                }`}
-              >
-                <IconCode />
-                Sessions
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={codeViewMode === 'kanban'}
-                data-testid="code-mode-kanban"
-                onClick={() =>
-                  store.actions.setCodeViewMode('kanban', activeKanbanProjectId)
-                }
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                  codeViewMode === 'kanban'
-                    ? 'bg-panel-3 text-accent'
-                    : 'text-fg-2 hover:text-fg'
-                }`}
-              >
-                <IconKanban />
-                Kanban
-                {activeKanbanProject?.queueActive && (
-                  <span
-                    className="thinking-dot size-1.5 rounded-full bg-ok"
-                    title="File autonome active"
-                  />
-                )}
-              </button>
-            </div>
-            {activeKanbanProject && (
-              <span className="truncate text-xs text-fg-2">{activeKanbanProject.name}</span>
-            )}
-          </div>
-        )}
         {codeViewMode === 'kanban' ? (
-          <KanbanBoard
-            projectId={activeKanbanProjectId}
-            onSelectProject={(pid) => store.actions.setCodeViewMode('kanban', pid)}
-            onOpenSession={(sid, openDiff) => {
-              store.actions.setCodeViewMode('sessions');
-              void controller.selectCode(sid);
-              if (openDiff) panel.show('diff');
-            }}
-          />
+          <>
+            {firstProjectId && (
+              <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line/70 bg-panel px-3">
+                {modeSwitcher}
+                {activeKanbanProject && (
+                  <span className="truncate text-xs font-medium text-fg-2">
+                    {activeKanbanProject.name}
+                  </span>
+                )}
+              </div>
+            )}
+            <KanbanBoard
+              projectId={activeKanbanProjectId}
+              onSelectProject={(pid) => store.actions.setCodeViewMode('kanban', pid)}
+              onOpenSession={(sid, openDiff) => {
+                store.actions.setCodeViewMode('sessions');
+                void controller.selectCode(sid);
+                if (openDiff) panel.show('diff');
+              }}
+            />
+          </>
         ) : (
           <>
             <div className={`flex min-h-0 flex-1 ${mobile && panelOpen ? 'hidden' : ''}`}>
@@ -303,6 +303,7 @@ export function CodeView() {
                       canSplit={canSplit}
                       projectsCollapsed={projectsCollapsed}
                       onToggleProjects={toggleCodeProjects}
+                      leading={i === 0 ? modeSwitcher : undefined}
                       className={
                         mobile && pane.id !== workspace.activePaneId ? 'hidden' : undefined
                       }

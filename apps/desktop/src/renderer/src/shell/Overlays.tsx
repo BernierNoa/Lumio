@@ -6,6 +6,7 @@ import { useChat, useRuntime } from '../chat/runtime';
 import { navigate, type Route } from '../router';
 import { toggleCodeProjects } from '../code/CodeView';
 import { activeCodePane } from '../code/workspace-logic';
+import { IconSearch } from './icons';
 import { toggleRail } from './rail-state';
 import {
   SHORTCUTS,
@@ -288,37 +289,43 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
         className="w-full max-w-lg overflow-hidden rounded-2xl border border-line-strong bg-panel lumio-pop shadow-[var(--shadow-pop)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <input
-          ref={input}
-          role="combobox"
-          aria-expanded="true"
-          aria-controls="palette-list"
-          aria-activedescendant={results[active] ? itemId(results[active], active) : undefined}
-          aria-label="Rechercher une commande ou une conversation"
-          data-testid="palette-input"
-          value={query}
-          placeholder="Commande ou recherche dans les conversations…"
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setActive(0);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') {
-              e.preventDefault();
-              setActive((a) => Math.min(a + 1, results.length - 1));
-            } else if (e.key === 'ArrowUp') {
-              e.preventDefault();
-              setActive((a) => Math.max(a - 1, 0));
-            } else if (e.key === 'Enter') {
-              e.preventDefault();
-              run(results[active]);
-            } else if (e.key === 'Escape') {
-              e.preventDefault();
-              onClose();
-            }
-          }}
-          className="h-12 w-full border-b border-line bg-transparent px-4 text-sm text-fg outline-none placeholder:text-fg-2"
-        />
+        <div className="flex items-center gap-2.5 border-b border-line/80 px-4">
+          <span aria-hidden className="shrink-0 text-fg-2 [&_svg]:size-4">
+            <IconSearch />
+          </span>
+          <input
+            ref={input}
+            role="combobox"
+            aria-expanded="true"
+            aria-controls="palette-list"
+            aria-activedescendant={results[active] ? itemId(results[active], active) : undefined}
+            aria-label="Rechercher une commande ou une conversation"
+            data-testid="palette-input"
+            value={query}
+            placeholder="Commande ou recherche dans les conversations…"
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActive(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                setActive((a) => Math.min(a + 1, results.length - 1));
+              } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                setActive((a) => Math.max(a - 1, 0));
+              } else if (e.key === 'Enter') {
+                e.preventDefault();
+                run(results[active]);
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                onClose();
+              }
+            }}
+            className="h-12 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-fg-2/80"
+          />
+          <Kbd>Échap</Kbd>
+        </div>
         <ul
           id="palette-list"
           role="listbox"
@@ -388,6 +395,17 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
             );
           })}
         </ul>
+        <div className="flex items-center justify-between border-t border-line/70 bg-panel-2/60 px-3.5 py-2 text-[11px] text-fg-2">
+          <span className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1">
+              <Kbd>↑↓</Kbd> naviguer
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <Kbd>↵</Kbd> ouvrir
+            </span>
+          </span>
+          <span>{results.length} résultat{results.length > 1 ? 's' : ''}</span>
+        </div>
       </div>
     </div>
   );

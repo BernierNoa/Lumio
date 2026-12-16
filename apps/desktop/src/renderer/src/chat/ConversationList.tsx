@@ -98,8 +98,10 @@ function Row({ session, selected }: { session: SessionInfo; selected: boolean })
           }}
           aria-current={selected ? 'true' : undefined}
           data-testid="conversation-item"
-          className={`flex w-full min-w-0 flex-col gap-0.5 rounded-lg px-3 py-2 text-left transition ${
-            selected ? 'bg-panel-3 shadow-[inset_2px_0_0_var(--accent)]' : 'hover:bg-panel-3'
+          className={`flex w-full min-w-0 flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
+            selected
+              ? 'bg-panel-3 text-fg shadow-[inset_2px_0_0_var(--accent)]'
+              : 'hover:bg-panel-3/65'
           }`}
         >
           <span className="flex items-center gap-2">
@@ -212,10 +214,10 @@ export function ConversationList({ className = '' }: { className?: string } = {}
   return (
     <section
       aria-label="Conversations"
-      className={`flex w-[288px] shrink-0 flex-col border-r border-line bg-panel ${className}`}
+      className={`flex w-[264px] shrink-0 flex-col border-r border-line/70 bg-panel ${className}`}
     >
-      <div className="flex items-center justify-between gap-2 p-3">
-        <h2 className="text-sm font-semibold">Conversations</h2>
+      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line/70 px-3">
+        <h2 className="text-[13px] font-semibold tracking-tight text-fg">Conversations</h2>
         <Button
           variant="ghost"
           size="sm"
@@ -225,22 +227,33 @@ export function ConversationList({ className = '' }: { className?: string } = {}
           }}
           data-testid="new-chat"
           aria-label="Nouveau chat"
+          className="h-7 gap-1 px-2 text-xs"
         >
           <IconPlus />
-          Nouveau chat
+          Nouveau
         </Button>
       </div>
-      <div className="relative px-3 pb-2">
-        <span className="pointer-events-none absolute top-2.5 left-5 text-fg-2">
+      <div className="relative px-2.5 pt-2.5 pb-1.5">
+        <span className="pointer-events-none absolute top-4.5 left-5 text-fg-2 [&_svg]:size-3.5">
           <IconSearch />
         </span>
         <Input
-          className="pl-8"
+          className="h-8 pl-7.5 pr-7 text-xs"
           placeholder="Rechercher…"
           aria-label="Rechercher dans les conversations"
           value={search}
           onChange={(e) => store.actions.setSearch(e.target.value)}
         />
+        {search && (
+          <button
+            type="button"
+            aria-label="Effacer la recherche"
+            onClick={() => store.actions.setSearch('')}
+            className="absolute top-3.5 right-4 rounded px-1 text-xs text-fg-2 hover:text-fg"
+          >
+            ×
+          </button>
+        )}
       </div>
       {!listLoaded ? (
         <div className="min-h-0 flex-1 overflow-y-auto pb-3">

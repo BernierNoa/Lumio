@@ -138,228 +138,209 @@ export function CodeConversation({
   const unavailable = link !== 'open' || coreState === 'failed' || coreState === 'restarting';
   const archived = session.archivedAt !== null;
 
+  const caps = capabilitiesOf(session.provider, providers);
+  const models = modelsForProvider(session.provider, providers, settings);
+  const curModel = session.model ?? models[0]?.id ?? settings.defaultCodeModel;
+  const choices = groupModels(models);
+  const effortCtl = effortControl(choices, curModel, session.effort);
+  const fresh = (events ?? []).length === 0 && !working;
+  const modelDisabled = !caps.switchModelMidSession && !fresh;
+  const changeModel = (model: string) =>
+    caps.switchModelMidSession
+      ? void controller.setModel(session.id, model)
+      : void controller.switchCodeProvider(session.id, session.provider, model);
+
+  const orchOn = Boolean(session.orchestratorEnabled);
+  const enabledProvs = enabledProviderList(settings, providers);
+  const activeWorkerCount = settings.orchestrator.workers.filter(
+    (w) => w.enabled && enabledProvs.includes(w.provider),
+  ).length;
+  const runningSubs =
+    orchestratorState?.runs.filter((r) => r.status === 'running' || r.status === 'queued').length ??
+    0;
+  const mcpOn = session.toolsEnabled ?? true;
+  const browserOn = session.browserEnabled ?? settings.browserForAgent;
+
+  const composerToolbar = (
+    <>
+      <span aria-hidden className="mx-0.5 hidden h-3.5 w-px bg-line/80 sm:inline-block" />
+      {/* Le CLI se choisit tant que la session n'a encore rien échangé. */}
+      {fresh && enabledProvs.length > 1 ? (
+        <Select
+          variant="ghost"
+          placement="top"
+          value={session.provider}
+          ariaLabel="CLI de la session"
+          testId="session-provider-select"
+          title="Choisir le CLI de cette session (avant le premier message)"
+          leading={
+            <span
+              aria-hidden
+              className={`size-2 rounded-full ${PROVIDER_INFO[session.provider].dotClass}`}
+            />
+          }
+          options={enabledProvs.map((p) => ({
+            value: p,
+            label: PROVIDER_INFO[p].name,
+            hint: PROVIDER_INFO[p].vendor,
+          }))}
+          onChange={(v) => void controller.switchCodeProvider(session.id, v as Provider)}
+        />
+      ) : (
+        <span className="inline-flex h-7 items-center px-1.5">
+          <ProviderBadge provider={session.provider} />
+        </span>
+      )}
+      <Select
+        variant="ghost"
+        placement="top"
+        value={choiceOf(choices, curModel)?.id ?? curModel}
+        ariaLabel="Modèle de la session"
+        testId="session-model-select"
+        disabled={modelDisabled}
+        title={
+          modelDisabled
+            ? `${PROVIDER_INFO[session.provider].name} ne permet pas de changer de modèle en cours de session.`
+            : 'Changer de modèle pour le tour suivant'
+        }
+        options={modelSelectOptions(choices)}
+        searchPlaceholder="Rechercher un modèle…"
+        onChange={changeModel}
+        className="max-w-[10.5rem]"
+      />
+      {effortCtl && (
+        <EffortBar
+          stops={effortCtl.stops}
+          value={effortCtl.current}
+          testId="session-effort"
+          disabled={modelDisabled && !choiceOf(choices, curModel)?.efforts}
+          title="Effort de réflexion : de faible (rapide) à élevé (approfondi)"
+          onChange={(v) => {
+            const r = effortCtl.apply(v as Effort);
+            if ('model' in r) changeModel(r.model);
+            else void controller.setEffort(session.id, r.effort);
+          }}
+        />
+      )}
+      <span className="hidden shrink-0 items-center gap-1 sm:inline-flex">
+        {session.toolsEnabled === false ? (
+          <button
+            type="button"
+            aria-pressed={false}
+            data-testid="code-toggle-mcp"
+            disabled={Boolean(working)}
+            title="Serveurs MCP coupés pour cette session (cliquer pour réactiver)"
+            onClick={() => void controller.setSessionTools(session.id, { toolsEnabled: true })}
+            className="inline-flex h-6.5 items-center gap-1 rounded-md px-1.5 text-[11px] text-fg-2/50 line-through transition hover:bg-panel-3 hover:text-fg disabled:opacity-40 [&_svg]:size-3"
+          >
+            <IconPlug />
+            MCP
+          </button>
+        ) : (
+          <button
+            type="button"
+            aria-pressed={mcpOn}
+            aria-label="Désactiver les serveurs MCP pour cette session"
+            data-testid="code-toggle-mcp"
+            disabled={Boolean(working)}
+            title="Couper les serveurs MCP pour cette session (économie de tokens)"
+            onClick={() => void controller.setSessionTools(session.id, { toolsEnabled: false })}
+            className="inline-flex h-6.5 items-center gap-1 rounded-md bg-panel-3/80 px-1.5 text-[11px] text-fg-2 transition hover:bg-panel-3 hover:text-fg disabled:opacity-40 [&_svg]:size-3"
+          >
+            <IconPlug />
+          </button>
+        )}
+        {browserPresent && settings.browserForAgent && (
+          <button
+            type="button"
+            aria-pressed={browserOn}
+            aria-label={
+              browserOn
+                ? 'Désactiver le navigateur pour cette session'
+                : 'Activer le navigateur pour cette session'
+            }
+            data-testid="code-toggle-browser"
+            disabled={Boolean(working)}
+            title={
+              browserOn
+                ? 'Navigateur actif dans cette session (cliquer pour couper et économiser des tokens)'
+                : 'Navigateur coupé dans cette session (cliquer pour réactiver)'
+            }
+            onClick={() =>
+              void controller.setSessionTools(session.id, { browserEnabled: !browserOn })
+            }
+            className={`inline-flex h-6.5 items-center gap-1 rounded-md px-1.5 text-[11px] transition disabled:opacity-40 [&_svg]:size-3 ${
+              browserOn
+                ? 'bg-panel-3/80 text-fg-2 hover:bg-panel-3 hover:text-fg'
+                : 'text-fg-2/50 line-through hover:bg-panel-3 hover:text-fg-2'
+            }`}
+          >
+            <IconGlobe />
+            {!compact && <span>Web</span>}
+          </button>
+        )}
+      </span>
+    </>
+  );
+
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg" aria-label="Session de code">
       <header
-        className={`flex shrink-0 flex-wrap items-center border-b border-line ${
-          compact ? 'min-h-10 gap-x-2 gap-y-1 px-3 py-1.5' : 'min-h-12 gap-x-3 gap-y-1.5 px-4 py-2'
+        className={`flex shrink-0 items-center gap-2.5 border-b border-line/70 ${
+          compact ? 'h-9 px-3' : 'h-10 px-4'
         }`}
       >
         <h1
-          className="min-w-[6rem] flex-1 truncate text-sm font-semibold tracking-tight"
+          className="min-w-0 flex-1 truncate text-[13px] font-medium tracking-tight text-fg"
           data-testid="code-title"
         >
           {session.title}
         </h1>
-        {project && (
+        {project && !compact && (
+          <span className="hidden truncate text-xs text-fg-2 xl:inline">{project.name}</span>
+        )}
+        {session.branch && (
           <span
-            className={`truncate text-xs text-fg-2 ${compact ? 'hidden xl:inline' : 'hidden 2xl:inline'}`}
+            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-panel-3/70 px-1.5 py-0.5 font-mono text-[11px] text-fg-2 [&_svg]:size-3"
+            data-testid="session-branch"
           >
-            {project.name}
+            <IconBranch />
+            <span className="max-w-[9rem] truncate">{session.branch}</span>
           </span>
         )}
-        {!compact && (
-          <span className="hidden rounded border border-line px-1.5 py-0.5 text-[11px] text-fg-2 2xl:inline">
-            Local
-          </span>
-        )}
-        {/* Mobile : réglages de la session sur une ligne qui défile horizontalement. */}
-        <div className="contents max-md:-mx-4 max-md:flex max-md:w-[calc(100%+2rem)] max-md:items-center max-md:gap-2 max-md:overflow-x-auto max-md:px-4 max-md:pb-0.5 max-md:[scrollbar-width:none] max-md:[&>*]:shrink-0">
-          {session.branch && (
-            <span
-              className="flex items-center gap-1 text-xs text-fg-2"
-              data-testid="session-branch"
-            >
-              <IconBranch />
-              {session.branch}
-            </span>
-          )}
-          {/* Le CLI se choisit tant que la session n'a encore rien échangé. */}
-          {(events ?? []).length === 0 &&
-          !working &&
-          enabledProviderList(settings, providers).length > 1 ? (
-            <Select
-              value={session.provider}
-              ariaLabel="CLI de la session"
-              testId="session-provider-select"
-              align="right"
-              title="Choisir le CLI de cette session (avant le premier message)"
-              leading={
-                <span
-                  aria-hidden
-                  className={`size-2 rounded-full ${PROVIDER_INFO[session.provider].dotClass}`}
-                />
-              }
-              options={enabledProviderList(settings, providers).map((p) => ({
-                value: p,
-                label: PROVIDER_INFO[p].name,
-              }))}
-              onChange={(v) => void controller.switchCodeProvider(session.id, v as Provider)}
-              className="h-7 shrink-0 border-transparent bg-transparent text-xs"
-            />
-          ) : (
-            <ProviderBadge provider={session.provider} />
-          )}
-          {(() => {
-            const caps = capabilitiesOf(session.provider, providers);
-            const models = modelsForProvider(session.provider, providers, settings);
-            const curModel = session.model ?? models[0]?.id ?? settings.defaultCodeModel;
-            const choices = groupModels(models);
-            const effortCtl = effortControl(choices, curModel, session.effort);
-            // Avant le premier message, on peut toujours changer : la session est recréée si besoin.
-            const fresh = (events ?? []).length === 0 && !working;
-            const disabled = !caps.switchModelMidSession && !fresh;
-            const changeModel = (model: string) =>
-              caps.switchModelMidSession
-                ? void controller.setModel(session.id, model)
-                : void controller.switchCodeProvider(session.id, session.provider, model);
-            return (
-              <>
-                <Select
-                  value={choiceOf(choices, curModel)?.id ?? curModel}
-                  ariaLabel="Modèle de la session"
-                  testId="session-model-select"
-                  disabled={disabled}
-                  align="right"
-                  title={
-                    disabled
-                      ? `${PROVIDER_INFO[session.provider].name} ne permet pas de changer de modèle en cours de session.`
-                      : 'Changer de modèle pour le tour suivant'
-                  }
-                  options={modelSelectOptions(choices)}
-                  searchPlaceholder="Rechercher un modèle…"
-                  onChange={changeModel}
-                  className="h-7 max-w-[11rem] shrink-0 border-transparent bg-transparent text-xs"
-                />
-                {effortCtl && (
-                  <EffortBar
-                    stops={effortCtl.stops}
-                    value={effortCtl.current}
-                    testId="session-effort"
-                    disabled={disabled && !choiceOf(choices, curModel)?.efforts}
-                    title="Effort de réflexion : de faible (rapide) à élevé (approfondi)"
-                    onChange={(v) => {
-                      const r = effortCtl.apply(v as Effort);
-                      if ('model' in r) changeModel(r.model);
-                      else void controller.setEffort(session.id, r.effort);
-                    }}
-                    className="shrink-0"
-                  />
-                )}
-              </>
-            );
-          })()}
-          <ContextMeter sessionId={session.id} provider={session.provider} />
-          {(() => {
-            const orchOn = Boolean(session.orchestratorEnabled);
-            const enabledProvs = enabledProviderList(settings, providers);
-            const activeWorkerCount = settings.orchestrator.workers.filter(
-              (w) => w.enabled && enabledProvs.includes(w.provider),
-            ).length;
-            const runningSubs =
-              orchestratorState?.runs.filter(
-                (r) => r.status === 'running' || r.status === 'queued',
-              ).length ?? 0;
-            return (
-              <button
-                type="button"
-                aria-pressed={orchOn}
-                data-testid="code-toggle-orchestrator"
-                title={
-                  orchOn
-                    ? `Mode Orchestrateur actif (${activeWorkerCount} modèle(s) ouvrier(s)) — cliquer pour configurer ou désactiver`
-                    : 'Activer le mode Orchestrateur multi-modèles pour cette session'
-                }
-                onClick={() => setOrchestratorModalOpen(true)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium transition [&_svg]:size-3 ${
-                  orchOn
-                    ? 'border-accent/60 bg-accent/15 text-accent hover:bg-accent/20'
-                    : 'border-line text-fg-2 hover:border-line-strong hover:text-fg'
-                }`}
-              >
-                {runningSubs > 0 ? (
-                  <span aria-hidden className="thinking-dot size-1.5 rounded-full bg-accent" />
-                ) : (
-                  <IconFlow />
-                )}
-                <span>Orchestrateur</span>
-                {orchOn && (
-                  <span className="font-mono text-[10px]">
-                    {runningSubs > 0 ? `${runningSubs} actif${runningSubs > 1 ? 's' : ''}` : activeWorkerCount}
-                  </span>
-                )}
-              </button>
-            );
-          })()}
-          <McpIndicator sessionId={session.id} projectId={session.projectId} />
-          {(() => {
-            const mcpOn = session.toolsEnabled ?? true;
-            const browserOn = session.browserEnabled ?? settings.browserForAgent;
-            return (
-              <span className="flex shrink-0 items-center gap-1">
-                {session.toolsEnabled === false ? (
-                  <button
-                    type="button"
-                    aria-pressed={false}
-                    data-testid="code-toggle-mcp"
-                    disabled={Boolean(working)}
-                    title="Serveurs MCP coupés pour cette session (cliquer pour réactiver)"
-                    onClick={() =>
-                      void controller.setSessionTools(session.id, { toolsEnabled: true })
-                    }
-                    className="inline-flex items-center gap-1 rounded-full border border-line/60 px-2 py-0.5 text-[11px] text-fg-2/60 line-through transition hover:text-fg disabled:opacity-40 [&_svg]:size-3"
-                  >
-                    <IconPlug />
-                    MCP
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    aria-pressed={mcpOn}
-                    aria-label="Désactiver les serveurs MCP pour cette session"
-                    data-testid="code-toggle-mcp"
-                    disabled={Boolean(working)}
-                    title="Couper les serveurs MCP pour cette session (économie de tokens)"
-                    onClick={() =>
-                      void controller.setSessionTools(session.id, { toolsEnabled: false })
-                    }
-                    className="inline-flex items-center gap-1 rounded-full border border-line px-1.5 py-0.5 text-[11px] text-fg-2 transition hover:border-line-strong hover:text-fg disabled:opacity-40 [&_svg]:size-3"
-                  >
-                    <IconPlug />
-                  </button>
-                )}
-                {browserPresent && settings.browserForAgent && (
-                  <button
-                    type="button"
-                    aria-pressed={browserOn}
-                    aria-label={
-                      browserOn
-                        ? 'Désactiver le navigateur pour cette session'
-                        : 'Activer le navigateur pour cette session'
-                    }
-                    data-testid="code-toggle-browser"
-                    disabled={Boolean(working)}
-                    title={
-                      browserOn
-                        ? 'Navigateur actif dans cette session (cliquer pour couper et économiser des tokens)'
-                        : 'Navigateur coupé dans cette session (cliquer pour réactiver)'
-                    }
-                    onClick={() =>
-                      void controller.setSessionTools(session.id, { browserEnabled: !browserOn })
-                    }
-                    className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] transition disabled:opacity-40 [&_svg]:size-3 ${
-                      browserOn
-                        ? 'border-line text-fg-2 hover:border-line-strong hover:text-fg'
-                        : 'border-line/60 text-fg-2/50 line-through hover:text-fg-2'
-                    }`}
-                  >
-                    <IconGlobe />
-                    {!compact && <span>Aperçu</span>}
-                  </button>
-                )}
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            aria-pressed={orchOn}
+            data-testid="code-toggle-orchestrator"
+            title={
+              orchOn
+                ? `Mode Orchestrateur actif (${activeWorkerCount} modèle(s) ouvrier(s)) — cliquer pour configurer ou désactiver`
+                : 'Activer le mode Orchestrateur multi-modèles pour cette session'
+            }
+            onClick={() => setOrchestratorModalOpen(true)}
+            className={`inline-flex h-6.5 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition [&_svg]:size-3 ${
+              orchOn
+                ? 'border-accent/50 bg-accent/12 text-accent hover:bg-accent/20'
+                : 'border-transparent text-fg-2 hover:bg-panel-3 hover:text-fg'
+            }`}
+          >
+            {runningSubs > 0 ? (
+              <span aria-hidden className="thinking-dot size-1.5 rounded-full bg-accent" />
+            ) : (
+              <IconFlow />
+            )}
+            <span className={compact ? 'hidden sm:inline' : ''}>Orchestrateur</span>
+            {orchOn && (
+              <span className="font-mono text-[10px]">
+                {runningSubs > 0
+                  ? `${runningSubs} actif${runningSubs > 1 ? 's' : ''}`
+                  : activeWorkerCount}
               </span>
-            );
-          })()}
+            )}
+          </button>
+          <McpIndicator sessionId={session.id} projectId={session.projectId} />
+          <ContextMeter sessionId={session.id} provider={session.provider} />
         </div>
       </header>
       {capabilitiesOf(session.provider, providers).staticPermissionsOnly && (
@@ -475,6 +456,7 @@ export function CodeConversation({
         working={Boolean(working)}
         focusKey={session.id}
         value={draft}
+        toolbar={composerToolbar}
         onChange={(v) => store.actions.setCodeDraft(session.id, v)}
         autoFocus={isActive}
         listFiles={(pid, q) => controller.listFiles(pid, q)}

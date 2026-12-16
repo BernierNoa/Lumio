@@ -57,11 +57,15 @@ export function EffortBar({
 
   return (
     <div
-      className={cn('inline-flex items-center gap-2.5', disabled && 'opacity-60', className)}
-      title={title}
+      className={cn(
+        'inline-flex h-7 items-center gap-1.5 rounded-lg border border-transparent px-1.5 transition hover:bg-panel-3/70',
+        disabled && 'opacity-50',
+        className,
+      )}
+      title={title ?? `${ariaLabel} : ${current?.label ?? ''}`}
     >
-      <span id={id} className="text-xs text-fg-2">
-        Effort
+      <span id={id} className="sr-only">
+        {ariaLabel}
       </span>
       <div
         role="slider"
@@ -76,43 +80,37 @@ export function EffortBar({
         data-testid={testId}
         data-value={value}
         onKeyDown={onKey}
-        className="group relative flex h-8 w-28 items-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        className="group flex h-5 items-end gap-[3px] rounded px-0.5 py-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       >
-        {/* Rail et partie remplie */}
-        <span aria-hidden className="absolute inset-x-2 h-1 rounded-full bg-line-strong" />
-        <span
-          aria-hidden
-          className="absolute left-2 h-1 rounded-full bg-gradient-to-r from-accent/50 to-accent transition-[width] duration-200"
-          style={{ width: `calc((100% - 1rem) * ${index / last})` }}
-        />
-        {/* Crans cliquables */}
-        {stops.map((s, i) => (
-          <button
-            key={s.value}
-            type="button"
-            tabIndex={-1}
-            disabled={disabled}
-            aria-label={s.label}
-            title={s.label}
-            data-stop={s.value}
-            onClick={() => onChange(s.value)}
-            className="absolute top-1/2 flex size-5 -translate-x-1/2 -translate-y-1/2 items-center justify-center"
-            style={{ left: `calc(0.5rem + (100% - 1rem) * ${i / last})` }}
-          >
-            <span
-              className={cn(
-                'rounded-full border transition-all duration-200',
-                i === index
-                  ? 'size-3.5 border-accent bg-accent shadow-accent'
-                  : i < index
-                    ? 'size-2 border-accent bg-accent'
-                    : 'size-2 border-line-strong bg-panel-3 group-hover:border-fg-2',
-              )}
-            />
-          </button>
-        ))}
+        {stops.map((s, i) => {
+          const filled = i <= index;
+          const pct = stops.length <= 1 ? 100 : 38 + Math.round((i / last) * 62);
+          return (
+            <button
+              key={s.value}
+              type="button"
+              tabIndex={-1}
+              disabled={disabled}
+              aria-label={s.label}
+              title={s.label}
+              data-stop={s.value}
+              onClick={() => onChange(s.value)}
+              className="flex h-full items-end px-[1px] focus:outline-none"
+            >
+              <span
+                className={cn(
+                  'w-[3.5px] rounded-full transition-all duration-150',
+                  filled
+                    ? 'bg-accent'
+                    : 'bg-line-strong/80 group-hover:bg-fg-2/60',
+                )}
+                style={{ height: `${pct}%` }}
+              />
+            </button>
+          );
+        })}
       </div>
-      <span className="min-w-[3.25rem] text-xs font-medium text-fg" aria-hidden>
+      <span className="text-[11px] font-medium text-fg-2" aria-hidden>
         {current?.label}
       </span>
     </div>

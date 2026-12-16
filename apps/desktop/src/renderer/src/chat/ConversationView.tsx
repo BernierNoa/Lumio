@@ -10,7 +10,7 @@ import {
   modelsForProvider,
 } from '../app/providers-ui';
 import { ToolCard } from '../code/ToolCard';
-import { IconBrain, IconChat, IconGlobe, IconPlug, IconStop, IconVolume } from '../shell/icons';
+import { IconBrain, IconGlobe, IconPlug, IconStop, IconVolume } from '../shell/icons';
 import { DismissibleNotice } from '../shell/Notice';
 import { Composer } from './Composer';
 import { choiceOf, effortControl, groupModels } from './effort';
@@ -171,7 +171,7 @@ export function Message({
   if (item.kind === 'user') {
     return (
       <div className="msg-in flex justify-end" data-testid="msg-user">
-        <div className="max-w-[85%] rounded-2xl rounded-br-md border border-accent/30 bg-gradient-to-br from-accent/20 to-accent/10 px-4 py-2.5 text-[0.9375rem] leading-relaxed break-words whitespace-pre-wrap shadow-[var(--shadow-card)]">
+        <div className="max-w-[82%] rounded-2xl rounded-br-sm border border-line/80 bg-panel-3/90 px-4 py-2.5 text-[0.925rem] leading-relaxed break-words whitespace-pre-wrap text-fg">
           {item.media && item.media.length > 0 && <MessageMedia media={item.media} />}
           {item.text}
         </div>
@@ -179,8 +179,12 @@ export function Message({
     );
   }
   return (
-    <div className="msg-in flex gap-3" data-testid="msg-assistant" data-streaming={item.streaming}>
-      <LogoMark size={28} className="mt-0.5 max-md:hidden" />
+    <div
+      className="group/assistant msg-in flex gap-3.5"
+      data-testid="msg-assistant"
+      data-streaming={item.streaming}
+    >
+      <LogoMark size={24} className="mt-1 max-md:hidden" />
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex items-center gap-2 text-xs font-medium text-fg-2">
           <span>Lumio</span>
@@ -192,7 +196,9 @@ export function Message({
               title={speaking ? 'Arrêter la lecture' : 'Écouter avec la voix de Lumio'}
               data-testid="msg-speak"
               className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] transition ${
-                speaking ? 'bg-accent/15 text-accent' : 'text-fg-2 hover:bg-panel-3 hover:text-fg'
+                speaking
+                  ? 'bg-accent/15 text-accent opacity-100'
+                  : 'text-fg-2 opacity-0 pointer-coarse:opacity-100 group-hover/assistant:opacity-100 focus-visible:opacity-100 hover:bg-panel-3 hover:text-fg'
               }`}
             >
               {speaking ? <IconStop /> : <IconVolume />}
@@ -237,15 +243,19 @@ function Welcome({
   disabled: boolean;
 }) {
   return (
-    <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-6 px-6 pb-10 text-center">
-      <div className="flex size-16 items-center justify-center rounded-2xl border border-line-strong bg-panel text-accent shadow-accent [&_svg]:size-7">
-        <IconChat />
+    <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-7 px-6 pb-8 text-center">
+      <div className="relative">
+        <span
+          aria-hidden
+          className="pointer-events-none absolute -inset-4 rounded-full bg-accent/18 blur-2xl"
+        />
+        <LogoMark size={44} className="relative" />
       </div>
       <div>
         <h2 className="text-2xl font-semibold tracking-tight text-fg">Comment puis-je t’aider ?</h2>
         <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-fg-2">
           {toolsOn
-            ? 'Je peux utiliser tes serveurs MCP et le navigateur intégré, et te montrer pages HTML et documents Markdown en aperçu.'
+            ? 'Tes serveurs MCP, ta mémoire et le navigateur intégré sont prêts. Change de modèle ou d’outils directement sous la zone de saisie.'
             : 'Pose une question : les réponses arrivent en streaming, avec aperçu des pages HTML et des documents Markdown.'}
         </p>
       </div>
@@ -257,10 +267,12 @@ function Welcome({
             disabled={disabled}
             data-testid="suggestion"
             onClick={() => onPick(sg.text)}
-            className="group rounded-xl border border-line bg-panel px-4 py-3 text-left transition hover:border-accent/60 hover:bg-panel-3 disabled:opacity-50"
+            className="group rounded-xl border border-line/80 bg-panel/75 px-4 py-3 text-left transition hover:border-line-strong hover:bg-panel hover:shadow-[var(--shadow-card)] disabled:opacity-50"
           >
-            <div className="text-xs font-medium text-accent">{sg.title}</div>
-            <div className="mt-1 text-sm leading-snug text-fg-2 transition group-hover:text-fg">
+            <div className="text-[11px] font-medium tracking-wide text-accent uppercase">
+              {sg.title}
+            </div>
+            <div className="mt-1 text-[13px] leading-snug text-fg-2 transition group-hover:text-fg">
               {sg.text}
             </div>
           </button>
@@ -366,184 +378,193 @@ export function ConversationView() {
         ? 'Reconnexion au cœur…'
         : undefined;
 
+  const composerToolbar = (
+    <>
+      <Select
+        variant="ghost"
+        placement="top"
+        value={provider}
+        ariaLabel="Fournisseur"
+        testId="chat-provider-select"
+        disabled={Boolean(session)}
+        title={
+          session
+            ? 'Le fournisseur est fixé à la création de la conversation.'
+            : 'Choisir le fournisseur pour la nouvelle conversation'
+        }
+        leading={
+          <span aria-hidden className={`size-2 rounded-full ${PROVIDER_INFO[provider].dotClass}`} />
+        }
+        options={enabledProviders.map((p) => ({
+          value: p,
+          label: PROVIDER_INFO[p].name,
+          hint: PROVIDER_INFO[p].vendor,
+        }))}
+        onChange={(v) => {
+          const nextP = v as Provider;
+          setDraftProvider(nextP);
+          const nextModels = modelsForProvider(nextP, providers, settings);
+          setDraftModel(nextModels[0]?.id ?? null);
+        }}
+      />
+      <Select
+        variant="ghost"
+        placement="top"
+        value={modelChoice?.id ?? model}
+        ariaLabel="Modèle"
+        testId="chat-model-select"
+        disabled={modelChangeDisabled}
+        title={
+          modelChangeDisabled
+            ? `${PROVIDER_INFO[provider].name} ne permet pas de changer de modèle en cours de session.`
+            : undefined
+        }
+        options={modelSelectOptions(choices)}
+        searchPlaceholder="Rechercher un modèle…"
+        onChange={(v) => {
+          setDraftModel(v);
+          void controller.setModel(selectedId, v);
+        }}
+        className="max-w-[11rem]"
+      />
+      {effortCtl && (
+        <EffortBar
+          stops={effortCtl.stops}
+          value={effortCtl.current}
+          testId="chat-effort"
+          disabled={modelChangeDisabled && !modelChoice?.efforts}
+          title="Effort de réflexion : de faible (rapide) à élevé (approfondi)"
+          onChange={(v) => {
+            const r = effortCtl.apply(v as Effort);
+            if ('model' in r) {
+              setDraftModel(r.model);
+              void controller.setModel(selectedId, r.model);
+            } else {
+              void controller.setEffort(selectedId, r.effort);
+            }
+          }}
+        />
+      )}
+      <span aria-hidden className="mx-0.5 hidden h-3.5 w-px bg-line/80 sm:inline-block" />
+      <Select
+        variant="ghost"
+        placement="top"
+        value={session ? session.permissionMode : draftMode}
+        ariaLabel="Mode de permission"
+        testId="chat-mode"
+        title="Auto : les outils MCP sont acceptés sans demander"
+        options={[
+          { value: 'default', label: 'Demander' },
+          { value: 'auto', label: 'Auto (MCP)' },
+        ]}
+        onChange={(v) => {
+          const mode = v as PermissionMode;
+          controller.setDraftMode(mode);
+          setDraftMode(mode);
+          if (selectedId) void controller.setMode(selectedId, mode);
+        }}
+      />
+      <span data-testid="chat-tools-chip" className="hidden items-center gap-1 sm:inline-flex">
+        {settings.memoryEnabled && (
+          <button
+            type="button"
+            aria-pressed={effectiveMemoryOn}
+            data-testid="chat-toggle-memory"
+            disabled={Boolean(working)}
+            title={
+              effectiveMemoryOn
+                ? 'Mémoire active sur cette conversation (cliquer pour passer en mode privé sans mémoire)'
+                : 'Mode privé : mémoire désactivée sur cette conversation (cliquer pour réactiver)'
+            }
+            onClick={() =>
+              void controller.setSessionTools(session?.id ?? null, {
+                memoryEnabled: !effectiveMemoryOn,
+              })
+            }
+            className={`inline-flex h-6.5 items-center gap-1 rounded-md px-1.5 text-[11px] transition disabled:opacity-40 [&_svg]:size-3 ${
+              effectiveMemoryOn
+                ? 'bg-accent/10 text-fg hover:bg-accent/15'
+                : 'text-fg-2/50 line-through hover:bg-panel-3 hover:text-fg-2'
+            }`}
+          >
+            <IconBrain />
+            {effectiveMemoryOn ? 'Mémoire' : 'Privé'}
+          </button>
+        )}
+        {mcpCount > 0 && (
+          <button
+            type="button"
+            aria-pressed={effectiveToolsOn}
+            data-testid="chat-toggle-mcp"
+            disabled={Boolean(working)}
+            title={
+              effectiveToolsOn
+                ? 'Serveurs MCP actifs dans cette conversation (cliquer pour couper et économiser des tokens)'
+                : 'Serveurs MCP désactivés pour cette conversation (cliquer pour réactiver)'
+            }
+            onClick={() =>
+              void controller.setSessionTools(session?.id ?? null, {
+                toolsEnabled: !effectiveToolsOn,
+              })
+            }
+            className={`inline-flex h-6.5 items-center gap-1 rounded-md px-1.5 text-[11px] transition disabled:opacity-40 [&_svg]:size-3 ${
+              effectiveToolsOn
+                ? 'bg-panel-3/90 text-fg-2 hover:text-fg'
+                : 'text-fg-2/50 line-through hover:bg-panel-3 hover:text-fg-2'
+            }`}
+          >
+            <IconPlug />
+            {mcpCount} MCP
+          </button>
+        )}
+        {browserPresent && settings.browserForAgent && (
+          <button
+            type="button"
+            aria-pressed={effectiveBrowserOn}
+            data-testid="chat-toggle-browser"
+            disabled={Boolean(working)}
+            title={
+              effectiveBrowserOn
+                ? 'Navigateur intégré actif dans cette conversation (cliquer pour couper et économiser des tokens)'
+                : 'Navigateur intégré désactivé pour cette conversation (cliquer pour réactiver)'
+            }
+            onClick={() =>
+              void controller.setSessionTools(session?.id ?? null, {
+                browserEnabled: !effectiveBrowserOn,
+              })
+            }
+            className={`inline-flex h-6.5 items-center gap-1 rounded-md px-1.5 text-[11px] transition disabled:opacity-40 [&_svg]:size-3 ${
+              effectiveBrowserOn
+                ? 'bg-panel-3/90 text-fg-2 hover:text-fg'
+                : 'text-fg-2/50 line-through hover:bg-panel-3 hover:text-fg-2'
+            }`}
+          >
+            <IconGlobe />
+            Web
+          </button>
+        )}
+      </span>
+    </>
+  );
+
   return (
     <>
-      <header className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-1.5 max-md:min-h-0 max-md:py-2">
-        <h1 className="min-w-[8rem] flex-1 truncate text-sm font-medium" data-testid="conv-title">
+      <header className="flex h-11 shrink-0 items-center gap-3 border-b border-line/70 px-4">
+        <h1
+          className="min-w-0 flex-1 truncate text-sm font-medium tracking-tight text-fg"
+          data-testid="conv-title"
+        >
           {session?.title ?? 'Nouveau chat'}
         </h1>
-        <span data-testid="chat-tools-chip" className="hidden items-center gap-1 md:inline-flex">
-          {settings.memoryEnabled && (
-            <button
-              type="button"
-              aria-pressed={effectiveMemoryOn}
-              data-testid="chat-toggle-memory"
-              disabled={Boolean(working)}
-              title={
-                effectiveMemoryOn
-                  ? 'Mémoire active sur cette conversation (cliquer pour passer en mode privé sans mémoire)'
-                  : 'Mode privé : mémoire désactivée sur cette conversation (cliquer pour réactiver)'
-              }
-              onClick={() =>
-                void controller.setSessionTools(session?.id ?? null, {
-                  memoryEnabled: !effectiveMemoryOn,
-                })
-              }
-              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition disabled:opacity-40 [&_svg]:size-3 ${
-                effectiveMemoryOn
-                  ? 'border-line bg-panel text-fg-2 hover:text-fg'
-                  : 'border-line/60 bg-transparent text-fg-2/50 line-through hover:text-fg-2'
-              }`}
-            >
-              <IconBrain />
-              {effectiveMemoryOn ? 'Mémoire' : 'Sans mémoire'}
-            </button>
-          )}
-          {mcpCount > 0 && (
-              <button
-                type="button"
-                aria-pressed={effectiveToolsOn}
-                data-testid="chat-toggle-mcp"
-                disabled={Boolean(working)}
-                title={
-                  effectiveToolsOn
-                    ? 'Serveurs MCP actifs dans cette conversation (cliquer pour couper et économiser des tokens)'
-                    : 'Serveurs MCP désactivés pour cette conversation (cliquer pour réactiver)'
-                }
-                onClick={() =>
-                  void controller.setSessionTools(session?.id ?? null, {
-                    toolsEnabled: !effectiveToolsOn,
-                  })
-                }
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition disabled:opacity-40 [&_svg]:size-3 ${
-                  effectiveToolsOn
-                    ? 'border-line bg-panel text-fg-2 hover:text-fg'
-                    : 'border-line/60 bg-transparent text-fg-2/50 line-through hover:text-fg-2'
-                }`}
-              >
-                <IconPlug />
-                {mcpCount} MCP
-              </button>
-            )}
-            {browserPresent && settings.browserForAgent && (
-              <button
-                type="button"
-                aria-pressed={effectiveBrowserOn}
-                data-testid="chat-toggle-browser"
-                disabled={Boolean(working)}
-                title={
-                  effectiveBrowserOn
-                    ? 'Navigateur intégré actif dans cette conversation (cliquer pour couper et économiser des tokens)'
-                    : 'Navigateur intégré désactivé pour cette conversation (cliquer pour réactiver)'
-                }
-                onClick={() =>
-                  void controller.setSessionTools(session?.id ?? null, {
-                    browserEnabled: !effectiveBrowserOn,
-                  })
-                }
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition disabled:opacity-40 [&_svg]:size-3 ${
-                  effectiveBrowserOn
-                    ? 'border-line bg-panel text-fg-2 hover:text-fg'
-                    : 'border-line/60 bg-transparent text-fg-2/50 line-through hover:text-fg-2'
-                }`}
-              >
-              <IconGlobe />
-              Navigateur
-            </button>
-          )}
-        </span>
         {engine() === 'fake' && (
           <span
-            className="rounded border border-warn/50 px-1.5 py-0.5 font-mono text-[10px] text-warn"
+            className="shrink-0 rounded-md border border-warn/40 bg-warn/10 px-1.5 py-0.5 font-mono text-[10px] text-warn"
             title="Moteur de démonstration : aucun appel à Claude"
           >
             moteur fake
           </span>
         )}
-        {/* Mobile : réglages de la conversation sur une ligne qui défile horizontalement. */}
-        <div className="contents max-md:-mx-4 max-md:flex max-md:w-[calc(100%+2rem)] max-md:items-center max-md:gap-2 max-md:overflow-x-auto max-md:px-4 max-md:pb-0.5 max-md:[scrollbar-width:none] max-md:[&>*]:shrink-0">
-          <Select
-            value={provider}
-            ariaLabel="Fournisseur"
-            testId="chat-provider-select"
-            disabled={Boolean(session)}
-            align="right"
-            title={
-              session
-                ? 'Le fournisseur est fixé à la création de la conversation.'
-                : 'Choisir le fournisseur pour la nouvelle conversation'
-            }
-            leading={
-              <span
-                aria-hidden
-                className={`size-2 rounded-full ${PROVIDER_INFO[provider].dotClass}`}
-              />
-            }
-            options={enabledProviders.map((p) => ({
-              value: p,
-              label: `${PROVIDER_INFO[p].name} (${PROVIDER_INFO[p].vendor})`,
-            }))}
-            onChange={(v) => {
-              const nextP = v as Provider;
-              setDraftProvider(nextP);
-              const nextModels = modelsForProvider(nextP, providers, settings);
-              setDraftModel(nextModels[0]?.id ?? null);
-            }}
-          />
-          <Select
-            value={modelChoice?.id ?? model}
-            ariaLabel="Modèle"
-            testId="chat-model-select"
-            disabled={modelChangeDisabled}
-            align="right"
-            title={
-              modelChangeDisabled
-                ? `${PROVIDER_INFO[provider].name} ne permet pas de changer de modèle en cours de session.`
-                : undefined
-            }
-            options={modelSelectOptions(choices)}
-            searchPlaceholder="Rechercher un modèle…"
-            onChange={(v) => {
-              setDraftModel(v);
-              void controller.setModel(selectedId, v);
-            }}
-          />
-          {effortCtl && (
-            <EffortBar
-              stops={effortCtl.stops}
-              value={effortCtl.current}
-              testId="chat-effort"
-              disabled={modelChangeDisabled && !modelChoice?.efforts}
-              title="Effort de réflexion : de faible (rapide) à élevé (approfondi)"
-              onChange={(v) => {
-                const r = effortCtl.apply(v as Effort);
-                if ('model' in r) {
-                  setDraftModel(r.model);
-                  void controller.setModel(selectedId, r.model);
-                } else {
-                  void controller.setEffort(selectedId, r.effort);
-                }
-              }}
-            />
-          )}
-          <Select
-            value={session ? session.permissionMode : draftMode}
-            ariaLabel="Mode de permission"
-            testId="chat-mode"
-            title="Auto : les outils MCP sont acceptés sans demander"
-            options={[
-              { value: 'default', label: 'Demander' },
-              { value: 'auto', label: 'Auto (MCP)' },
-            ]}
-            onChange={(v) => {
-              const mode = v as PermissionMode;
-              controller.setDraftMode(mode);
-              setDraftMode(mode);
-              if (selectedId) void controller.setMode(selectedId, mode);
-            }}
-          />
-          {session && <ContextMeter sessionId={session.id} provider={session.provider} />}
-        </div>
+        {session && <ContextMeter sessionId={session.id} provider={session.provider} />}
       </header>
       {!caps.chatNoTools && (
         <DismissibleNotice id={`chat-tools-${provider}`} testId="chat-tools-warning">
@@ -631,6 +652,7 @@ export function ConversationView() {
         working={Boolean(working)}
         focusKey={selectedId}
         dictating={dictating}
+        toolbar={composerToolbar}
         onToggleDictation={(appendText) => {
           if (dictating) {
             void voice.stopDictation().then((spoken) => {

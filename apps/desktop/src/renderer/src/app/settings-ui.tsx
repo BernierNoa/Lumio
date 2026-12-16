@@ -10,10 +10,10 @@ export function Row({
   children: ReactNode;
 }) {
   return (
-    <div className="flex items-start justify-between gap-6 border-b border-line py-4 last:border-0">
+    <div className="flex items-start justify-between gap-6 border-b border-line/70 py-3.5 last:border-0">
       <div className="min-w-0">
-        <div className="text-sm font-medium">{title}</div>
-        {hint && <div className="mt-1 max-w-md text-xs leading-relaxed text-fg-2">{hint}</div>}
+        <div className="text-sm font-medium text-fg">{title}</div>
+        {hint && <div className="mt-0.5 max-w-md text-xs leading-relaxed text-fg-2">{hint}</div>}
       </div>
       <div className="shrink-0">{children}</div>
     </div>

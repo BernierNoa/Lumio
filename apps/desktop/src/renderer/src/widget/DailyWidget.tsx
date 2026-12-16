@@ -88,7 +88,7 @@ function Errors({ items }: { items: WidgetError[] }) {
 export function DailyWidget() {
   const [data, setData] = useState<WidgetDaily | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState(true);
+  const [open, setOpen] = useState(false);
 
   const load = useCallback(async () => {
     if (!isWeb()) return; // pas d'API HTTP dans Electron (file://)
@@ -116,21 +116,40 @@ export function DailyWidget() {
     <section
       aria-label="Résumé du jour"
       data-testid="daily-widget"
-      className="border-b border-line bg-panel px-4 py-3"
+      className="border-b border-line/70 bg-panel/80 px-4 py-2"
     >
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          className="flex items-center gap-1.5 text-sm font-medium"
+          className="flex items-center gap-1.5 text-xs font-medium text-fg"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
-          <span aria-hidden className={open ? 'rotate-90' : ''}>
+          <span aria-hidden className={`text-fg-2 transition-transform ${open ? 'rotate-90' : ''}`}>
             <IconChevron />
           </span>
           Résumé du jour
         </button>
-        {data && <span className="text-xs text-fg-2">{data.date}</span>}
+        {data && <span className="text-[11px] text-fg-2">{data.date}</span>}
+        {data && !open && (
+          <div className="flex items-center gap-1.5 text-[11px]">
+            {data.approvals.length > 0 && (
+              <span className="rounded-full bg-warn/15 px-2 py-0.5 font-medium text-warn">
+                {data.approvals.length} validation{data.approvals.length > 1 ? 's' : ''}
+              </span>
+            )}
+            {data.errors.length > 0 && (
+              <span className="rounded-full bg-danger/15 px-2 py-0.5 font-medium text-danger">
+                {data.errors.length} erreur{data.errors.length > 1 ? 's' : ''}
+              </span>
+            )}
+            {data.agents.length > 0 && (
+              <span className="rounded-full bg-panel-3 px-2 py-0.5 text-fg-2">
+                {data.agents.length} agent{data.agents.length > 1 ? 's' : ''}
+              </span>
+            )}
+          </div>
+        )}
         {error && (
           <span role="alert" className="text-xs text-danger">
             {error}
@@ -140,7 +159,7 @@ export function DailyWidget() {
           type="button"
           aria-label="Rafraîchir le résumé"
           title="Rafraîchir"
-          className="ml-auto text-fg-2 hover:text-fg"
+          className="ml-auto rounded-md p-1 text-fg-2 transition hover:bg-panel-3 hover:text-fg [&_svg]:size-3.5"
           onClick={() => void load()}
         >
           <IconReload />

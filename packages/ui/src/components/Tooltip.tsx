@@ -26,9 +26,9 @@ export function Tooltip({ content, children, side = 'bottom', className }: Toolt
         <span
           role="tooltip"
           id={id}
-          className={`pointer-events-none absolute z-50 whitespace-nowrap rounded-md border border-line-strong bg-panel-3 px-2 py-1 text-xs text-fg shadow-[var(--shadow-pop)] ${
+          className={`pointer-events-none absolute z-50 whitespace-nowrap rounded-lg border border-line-strong/90 bg-panel-3 px-2.5 py-1 text-[11px] font-medium text-fg shadow-[var(--shadow-pop)] ${
             side === 'right'
-              ? 'top-1/2 left-full ml-2 -translate-y-1/2'
+              ? 'top-1/2 left-full ml-2.5 -translate-y-1/2'
               : 'top-full left-1/2 mt-2 -translate-x-1/2'
           }`}
         >

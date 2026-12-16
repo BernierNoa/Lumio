@@ -154,7 +154,7 @@ function ProjectCard({ p, now }: { p: ChatProjectInfo; now: number }) {
         type="button"
         data-testid="project-card"
         onClick={() => void projects.open(p.id)}
-        className="flex h-full w-full flex-col gap-2 rounded-xl border border-line bg-panel p-4 text-left transition hover:border-line-strong hover:bg-panel-3"
+        className="flex h-full w-full flex-col gap-2 rounded-xl border border-line/80 bg-panel/80 p-4 text-left transition hover:border-line-strong hover:bg-panel hover:shadow-[var(--shadow-card)]"
       >
         <span className="flex items-center gap-2 pr-7">
           <span className="truncate text-sm font-semibold text-fg">{p.name}</span>

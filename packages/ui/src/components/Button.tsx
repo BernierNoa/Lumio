@@ -5,18 +5,18 @@ export type ButtonVariant = 'primary' | 'ghost' | 'send' | 'danger';
 export type ButtonSize = 'sm' | 'md';
 
 const variants: Record<ButtonVariant, string> = {
-  primary: 'bg-accent-btn text-ink hover:brightness-110',
+  primary: 'bg-accent-btn text-ink shadow-xs hover:brightness-110',
   ghost:
-    'bg-transparent text-fg border border-line hover:bg-panel-3 hover:border-line-strong active:bg-panel-3',
+    'bg-transparent text-fg border border-line/80 hover:bg-panel-3/90 hover:border-line-strong active:bg-panel-3',
   danger:
-    'bg-transparent text-danger border border-danger/40 hover:bg-danger/10 hover:border-danger/70',
+    'bg-transparent text-danger border border-danger/35 hover:bg-danger/10 hover:border-danger/65',
   // Le dégradé violet→bleu n'est autorisé que sur le logo et les boutons d'envoi.
   send: 'bg-brand text-ink hover:brightness-110 shadow-halo',
 };
 
 const sizes: Record<ButtonSize, string> = {
-  sm: 'h-8 px-3 text-[13px]',
-  md: 'h-9 px-4 text-sm',
+  sm: 'h-7.5 px-2.5 text-xs',
+  md: 'h-9 px-3.5 text-sm',
 };
 
 export interface ButtonProps extends ComponentPropsWithRef<'button'> {

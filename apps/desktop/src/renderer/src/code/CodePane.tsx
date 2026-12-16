@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { useRuntime } from '../chat/runtime';
 import { CodeConversation } from './CodeConversation';
 import { CodeTabBar } from './CodeTabBar';
@@ -12,6 +12,8 @@ export interface CodePaneProps {
   canSplit: boolean;
   projectsCollapsed?: boolean;
   onToggleProjects?: () => void;
+  /** Sélecteur Sessions / Kanban intégré dans la barre d'onglets du premier volet. */
+  leading?: ReactNode;
   style?: CSSProperties;
   className?: string | undefined;
 }
@@ -25,6 +27,7 @@ export function CodePane({
   canSplit,
   projectsCollapsed,
   onToggleProjects,
+  leading,
   style,
   className,
 }: CodePaneProps) {
@@ -60,6 +63,7 @@ export function CodePane({
         canSplit={canSplit}
         {...(projectsCollapsed !== undefined ? { projectsCollapsed } : {})}
         {...(onToggleProjects ? { onToggleProjects } : {})}
+        {...(leading ? { leading } : {})}
       />
       <CodeConversation
         sessionId={pane.activeSessionId}

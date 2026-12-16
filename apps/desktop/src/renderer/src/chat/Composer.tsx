@@ -1,6 +1,6 @@
 import { Button } from '@lumio/ui';
 import type { MediaRef, MediaType } from '@lumio/protocol';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { IconAudioLines, IconMic, IconPaperclip, IconSend, IconStop } from '../shell/icons';
 import { MEDIA_ACCEPT } from './media';
 import { MediaTray, useMediaAttachments } from './MediaTray';
@@ -20,6 +20,8 @@ export interface ComposerProps {
   onToggleDictation?: (appendText: (spoken: string) => void) => void;
   /** Ouvre le mode Chat vocal direct. */
   onOpenVoiceChat?: () => void;
+  /** Contrôles compacts de modèle / effort / outils intégrés dans la barre basse du composer. */
+  toolbar?: ReactNode;
 }
 
 const rejectUpload = () => Promise.reject(new Error('Envoi de pièces jointes indisponible'));
@@ -36,6 +38,7 @@ export function Composer({
   dictating,
   onToggleDictation,
   onOpenVoiceChat,
+  toolbar,
 }: ComposerProps) {
   const [text, setText] = useState('');
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -78,111 +81,123 @@ export function Composer({
         onDragOver={media.onDragOver}
         onDragLeave={media.onDragLeave}
         onDrop={media.onDrop}
-        className={`mx-auto flex max-w-3xl flex-col gap-1.5 rounded-2xl border bg-panel p-2.5 shadow-[var(--shadow-card)] transition focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20 ${
-          media.dragging ? 'border-accent ring-2 ring-accent/30' : 'border-line-strong'
+        className={`mx-auto flex max-w-3xl flex-col gap-1.5 rounded-2xl border bg-panel px-3 pt-2.5 pb-2 shadow-[var(--shadow-card)] transition focus-within:border-accent/80 focus-within:ring-2 focus-within:ring-accent/15 ${
+          media.dragging ? 'border-accent ring-2 ring-accent/30' : 'border-line-strong/80'
         }`}
       >
         <MediaTray items={media.items} notice={media.notice} onRemove={media.remove} />
-        <div className="flex items-end gap-2 max-md:flex-wrap max-md:gap-1">
-          {onUploadMedia && (
-            <>
+        <textarea
+          ref={ref}
+          value={text}
+          rows={1}
+          onChange={(e) => setText(e.target.value)}
+          onPaste={onUploadMedia ? media.onPaste : undefined}
+          onKeyDown={onKeyDown}
+          disabled={disabled}
+          placeholder={
+            disabled
+              ? (disabledReason ?? 'Indisponible')
+              : mobile
+                ? 'Écris ton message…'
+                : 'Écris ton message… (Entrée pour envoyer, Maj+Entrée pour nouvelle ligne)'
+          }
+          aria-label="Message"
+          enterKeyHint={mobile ? 'enter' : 'send'}
+          className="max-h-[200px] min-h-9 w-full resize-none bg-transparent px-1 py-1 text-sm leading-relaxed text-fg outline-none placeholder:text-fg-2/75 disabled:opacity-60 max-md:max-h-[40dvh]"
+        />
+        <div className="flex items-center justify-between gap-2 pt-0.5">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 max-md:flex-nowrap max-md:overflow-x-auto max-md:[scrollbar-width:none] max-md:[&>*]:shrink-0">
+            {onUploadMedia && (
+              <>
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => fileRef.current?.click()}
+                  aria-label="Joindre une image ou un PDF"
+                  title="Joindre une image ou un PDF (ou colle une image avec Ctrl+V)"
+                  data-testid="chat-attach-media"
+                  className="flex size-7 shrink-0 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg disabled:opacity-50"
+                >
+                  <IconPaperclip />
+                </button>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  multiple
+                  hidden
+                  accept={MEDIA_ACCEPT}
+                  data-testid="chat-media-input"
+                  onChange={(e) => {
+                    const files = [...(e.target.files ?? [])];
+                    e.target.value = '';
+                    media.addFiles(files);
+                  }}
+                />
+              </>
+            )}
+            {toolbar}
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {onToggleDictation && (
+              <button
+                type="button"
+                disabled={disabled || working}
+                onClick={() =>
+                  onToggleDictation((spoken) =>
+                    setText((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken)),
+                  )
+                }
+                aria-label={dictating ? 'Arrêter la dictée' : 'Dicter un message'}
+                title={
+                  dictating ? 'Arrêter la dictée et transcrire' : 'Dicter au micro (Whisper local)'
+                }
+                data-testid="chat-dictate"
+                className={`flex size-8 shrink-0 items-center justify-center rounded-lg transition disabled:opacity-50 ${
+                  dictating
+                    ? 'animate-pulse bg-danger/20 text-danger ring-1 ring-danger/50'
+                    : 'text-fg-2 hover:bg-panel-3 hover:text-fg'
+                }`}
+              >
+                <IconMic />
+              </button>
+            )}
+            {onOpenVoiceChat && (
               <button
                 type="button"
                 disabled={disabled}
-                onClick={() => fileRef.current?.click()}
-                aria-label="Joindre une image ou un PDF"
-                title="Joindre une image ou un PDF (ou colle une image avec Ctrl+V)"
-                data-testid="chat-attach-media"
-                className="flex size-9 shrink-0 items-center justify-center rounded-xl text-fg-2 transition hover:bg-panel-3 hover:text-fg disabled:opacity-50"
+                onClick={onOpenVoiceChat}
+                aria-label="Ouvrir le Chat vocal"
+                title="Parler directement en Chat vocal (100 % local)"
+                data-testid="chat-voice-open"
+                className="flex size-8 shrink-0 items-center justify-center rounded-lg text-accent transition hover:bg-accent/15 disabled:opacity-50"
               >
-                <IconPaperclip />
+                <IconAudioLines />
               </button>
-              <input
-                ref={fileRef}
-                type="file"
-                multiple
-                hidden
-                accept={MEDIA_ACCEPT}
-                data-testid="chat-media-input"
-                onChange={(e) => {
-                  const files = [...(e.target.files ?? [])];
-                  e.target.value = '';
-                  media.addFiles(files);
-                }}
-              />
-            </>
-          )}
-          <textarea
-            ref={ref}
-            value={text}
-            rows={1}
-            onChange={(e) => setText(e.target.value)}
-            onPaste={onUploadMedia ? media.onPaste : undefined}
-            onKeyDown={onKeyDown}
-            disabled={disabled}
-            placeholder={
-              disabled
-                ? (disabledReason ?? 'Indisponible')
-                : mobile
-                  ? 'Écris ton message…'
-                  : 'Écris ton message… (Ctrl+V pour coller une image, ou glisse un PDF)'
-            }
-            aria-label="Message"
-            enterKeyHint={mobile ? 'enter' : 'send'}
-            className="max-h-[200px] min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-sm text-fg outline-none placeholder:text-fg-2 disabled:opacity-60 max-md:order-first max-md:max-h-[40dvh] max-md:basis-full"
-          />
-          <span aria-hidden className="hidden flex-1 max-md:block" />
-          {onToggleDictation && (
-            <button
-              type="button"
-              disabled={disabled || working}
-              onClick={() =>
-                onToggleDictation((spoken) =>
-                  setText((prev) => (prev.trim() ? `${prev.trim()} ${spoken}` : spoken)),
-                )
-              }
-              aria-label={dictating ? 'Arrêter la dictée' : 'Dicter un message'}
-              title={
-                dictating ? 'Arrêter la dictée et transcrire' : 'Dicter au micro (Whisper local)'
-              }
-              data-testid="chat-dictate"
-              className={`flex size-9 shrink-0 items-center justify-center rounded-xl transition disabled:opacity-50 ${
-                dictating
-                  ? 'animate-pulse bg-danger/20 text-danger ring-1 ring-danger/50'
-                  : 'text-fg-2 hover:bg-panel-3 hover:text-fg'
-              }`}
-            >
-              <IconMic />
-            </button>
-          )}
-          {onOpenVoiceChat && (
-            <button
-              type="button"
-              disabled={disabled}
-              onClick={onOpenVoiceChat}
-              aria-label="Ouvrir le Chat vocal"
-              title="Parler directement en Chat vocal (100 % local)"
-              data-testid="chat-voice-open"
-              className="flex size-9 shrink-0 items-center justify-center rounded-xl text-accent transition hover:bg-accent/15 disabled:opacity-50"
-            >
-              <IconAudioLines />
-            </button>
-          )}
-          {working ? (
-            <Button
-              variant="ghost"
-              onClick={onStop}
-              aria-label="Arrêter la réponse"
-              className="border-danger/60 text-danger"
-            >
-              <IconStop />
-              Stop
-            </Button>
-          ) : (
-            <Button variant="send" onClick={submit} disabled={!canSend} aria-label="Envoyer">
-              <IconSend />
-            </Button>
-          )}
+            )}
+            {working ? (
+              <Button
+                variant="danger"
+                size="sm"
+                onClick={onStop}
+                aria-label="Arrêter la réponse"
+                className="h-8 rounded-lg px-2.5"
+              >
+                <IconStop />
+                Stop
+              </Button>
+            ) : (
+              <Button
+                variant="send"
+                size="sm"
+                onClick={submit}
+                disabled={!canSend}
+                aria-label="Envoyer"
+                className="size-8 rounded-lg p-0"
+              >
+                <IconSend />
+              </Button>
+            )}
+          </div>
         </div>
       </div>
     </div>

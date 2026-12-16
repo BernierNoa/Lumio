@@ -20,7 +20,7 @@ export function McpSkillsView() {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg">
-      <div className="flex shrink-0 items-center border-b border-line bg-panel-2 px-4 py-2">
+      <div className="flex h-11 shrink-0 items-center border-b border-line/70 bg-panel px-4">
         <Tabs
           label="MCP et Skills"
           value={tab}

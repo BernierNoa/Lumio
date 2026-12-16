@@ -58,21 +58,21 @@ export function ContextMeter({ sessionId, provider }: { sessionId: string; provi
             ? 'Cache d’entrée expiré (> 5 min) : compacter avant d’envoyer économise des tokens'
             : undefined
         }
-        className={`flex h-7 items-center gap-2 rounded-lg px-2 text-xs transition hover:bg-panel-3 ${advice || cacheExpired ? 'text-warn' : 'text-fg-2'}`}
+        className={`flex h-7 items-center gap-2 rounded-lg border border-transparent px-2 text-xs transition hover:border-line/70 hover:bg-panel-3/80 ${advice || cacheExpired ? 'text-warn' : 'text-fg-2'}`}
         data-testid="context-meter"
         data-ratio={pct}
         data-cache-expired={cacheExpired || undefined}
       >
         <span
           aria-hidden
-          className="inline-block h-1.5 w-12 overflow-hidden rounded-full bg-line-strong"
+          className="inline-block h-1.5 w-10 overflow-hidden rounded-full bg-panel-3"
         >
           <span
-            className={`block h-full rounded-full ${color}`}
-            style={{ width: `${Math.max(3, pct)}%` }}
+            className={`block h-full rounded-full transition-all ${color}`}
+            style={{ width: `${Math.max(4, pct)}%` }}
           />
         </span>
-        <span className="tabular-nums">{pct} %</span>
+        <span className="font-mono text-[11px] tabular-nums">{pct} %</span>
       </button>
       {open && (
         <div

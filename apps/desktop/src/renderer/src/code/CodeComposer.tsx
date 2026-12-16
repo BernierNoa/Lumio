@@ -1,6 +1,6 @@
 import { Button, Select } from '@lumio/ui';
 import type { MediaRef, MediaType, PermissionMode } from '@lumio/protocol';
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { MEDIA_ACCEPT } from '../chat/media';
 import { MediaTray, useMediaAttachments } from '../chat/MediaTray';
 import { IconPaperclip, IconSend, IconStop } from '../shell/icons';
@@ -24,6 +24,8 @@ export interface CodeComposerProps {
   onSend: (text: string, attachments: string[], mediaIds: string[]) => void;
   onUploadMedia?: (file: File, name: string, mediaType: MediaType) => Promise<MediaRef>;
   onStop: () => void;
+  /** Contrôles compacts de modèle / effort / outils intégrés dans la barre basse du composer. */
+  toolbar?: ReactNode;
 }
 
 const rejectUpload = () => Promise.reject(new Error('Envoi de pièces jointes indisponible'));
@@ -182,8 +184,8 @@ export function CodeComposer(p: CodeComposerProps) {
           onDragOver={media.onDragOver}
           onDragLeave={media.onDragLeave}
           onDrop={media.onDrop}
-          className={`flex flex-col gap-1 rounded-2xl border bg-panel p-2 shadow-[var(--shadow-card)] transition focus-within:border-accent focus-within:ring-2 focus-within:ring-accent/20 ${
-            media.dragging ? 'border-accent ring-2 ring-accent/30' : 'border-line-strong'
+          className={`flex flex-col gap-1.5 rounded-2xl border bg-panel px-3 pt-2.5 pb-2 shadow-[var(--shadow-card)] transition focus-within:border-accent/80 focus-within:ring-2 focus-within:ring-accent/15 ${
+            media.dragging ? 'border-accent ring-2 ring-accent/30' : 'border-line-strong/80'
           }`}
         >
           <MediaTray items={media.items} notice={media.notice} onRemove={media.remove} />
@@ -207,27 +209,17 @@ export function CodeComposer(p: CodeComposerProps) {
               p.disabled
                 ? (p.disabledReason ?? 'Indisponible')
                 : mobile
-                  ? 'Décris ce que Lumio doit faire… (@ fichier)'
-                  : 'Décris ce que Lumio doit faire… (@ fichier, Ctrl+V image, ou glisse un PDF)'
+                  ? 'Décris la tâche… (@ fichier)'
+                  : 'Décris la tâche… (@ fichier · Maj+Tab mode · Échap interrompre)'
             }
             enterKeyHint={mobile ? 'enter' : 'send'}
             aria-label="Message"
             aria-autocomplete="list"
             aria-expanded={popupOpen}
-            className="max-h-[200px] min-h-9 flex-1 resize-none bg-transparent px-2 py-2 text-sm text-fg outline-none placeholder:text-fg-2 disabled:opacity-60 max-md:max-h-[40dvh]"
+            className="max-h-[200px] min-h-9 flex-1 resize-none bg-transparent px-1 py-1 text-sm leading-relaxed text-fg outline-none placeholder:text-fg-2/75 disabled:opacity-60 max-md:max-h-[40dvh]"
           />
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1">
-              <Select
-                value={p.mode}
-                ariaLabel="Mode de permission"
-                testId="mode-select"
-                placement="top"
-                title="Maj+Tab change de mode · Échap interrompt · @ joint un fichier"
-                options={MODES.map((m) => ({ value: m.id, label: m.label }))}
-                onChange={(v) => p.onMode(v as PermissionMode)}
-                className="h-8 border-transparent bg-transparent text-xs text-fg-2 hover:text-fg"
-              />
+          <div className="flex items-center justify-between gap-2 pt-0.5">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 max-md:flex-nowrap max-md:overflow-x-auto max-md:[scrollbar-width:none] max-md:[&>*]:shrink-0">
               {p.onUploadMedia && (
                 <>
                   <button
@@ -237,7 +229,7 @@ export function CodeComposer(p: CodeComposerProps) {
                     aria-label="Joindre une image ou un PDF"
                     title="Joindre une image ou un PDF (ou colle une image avec Ctrl+V)"
                     data-testid="code-attach-media"
-                    className="flex size-8 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg disabled:opacity-50"
+                    className="flex size-7 shrink-0 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg disabled:opacity-50"
                   >
                     <IconPaperclip />
                   </button>
@@ -256,20 +248,39 @@ export function CodeComposer(p: CodeComposerProps) {
                   />
                 </>
               )}
+              <Select
+                variant="ghost"
+                value={p.mode}
+                ariaLabel="Mode de permission"
+                testId="mode-select"
+                placement="top"
+                title="Maj+Tab change de mode · Échap interrompt · @ joint un fichier"
+                options={MODES.map((m) => ({ value: m.id, label: m.label }))}
+                onChange={(v) => p.onMode(v as PermissionMode)}
+              />
+              {p.toolbar}
             </div>
 
             {p.working ? (
               <Button
-                variant="ghost"
+                variant="danger"
+                size="sm"
                 onClick={p.onStop}
                 aria-label="Arrêter la réponse"
-                className="border-danger/60 text-danger"
+                className="h-8 shrink-0 rounded-lg px-2.5"
               >
                 <IconStop />
                 Stop
               </Button>
             ) : (
-              <Button variant="send" onClick={submit} disabled={!canSend} aria-label="Envoyer">
+              <Button
+                variant="send"
+                size="sm"
+                onClick={submit}
+                disabled={!canSend}
+                aria-label="Envoyer"
+                className="size-8 shrink-0 rounded-lg p-0"
+              >
                 <IconSend />
               </Button>
             )}

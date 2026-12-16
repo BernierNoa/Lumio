@@ -255,17 +255,20 @@ export function McpView() {
     <>
       <section
         aria-label="Serveurs MCP"
-        className={`flex w-[288px] shrink-0 flex-col border-r border-line bg-panel ${cls.list}`}
+        className={`flex w-[264px] shrink-0 flex-col border-r border-line/70 bg-panel ${cls.list}`}
       >
-        <div className="flex items-center justify-between gap-2 p-3">
-          <h2 className="text-sm font-semibold whitespace-nowrap">Serveurs MCP</h2>
-          <div className="flex gap-1.5">
+        <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line/70 px-3">
+          <h2 className="text-[13px] font-semibold tracking-tight whitespace-nowrap text-fg">
+            Serveurs MCP
+          </h2>
+          <div className="flex gap-1">
             <Button
               variant="ghost"
               size="sm"
               disabled={link !== 'open'}
               onClick={() => setImporting(true)}
               data-testid="mcp-import"
+              className="h-7 px-2 text-xs"
             >
               Importer
             </Button>
@@ -275,6 +278,7 @@ export function McpView() {
               disabled={link !== 'open'}
               onClick={() => select('new')}
               data-testid="mcp-add"
+              className="h-7 gap-1 px-2 text-xs"
             >
               <IconPlus /> Ajouter
             </Button>
@@ -285,7 +289,7 @@ export function McpView() {
             Aucun serveur enregistré.
           </p>
         ) : (
-          <ul className="min-h-0 flex-1 overflow-y-auto px-2 pb-2" data-testid="mcp-list">
+          <ul className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2" data-testid="mcp-list">
             {servers.map((s) => {
               const st = statusOf(s);
               return (
@@ -297,7 +301,11 @@ export function McpView() {
                     data-status={st}
                     aria-current={selectedId === s.id}
                     onClick={() => select(s.id)}
-                    className={`flex w-full flex-col gap-0.5 rounded-lg px-3 py-2 text-left ${selectedId === s.id ? 'bg-panel-3' : 'hover:bg-panel-3'}`}
+                    className={`flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
+                      selectedId === s.id
+                        ? 'bg-panel-3 text-fg shadow-[inset_2px_0_0_var(--accent)]'
+                        : 'hover:bg-panel-3/65'
+                    }`}
                   >
                     <span className="flex items-center gap-2">
                       <span className={`size-2 shrink-0 rounded-full ${DOT[st]}`} />

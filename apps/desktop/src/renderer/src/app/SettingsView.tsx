@@ -1,5 +1,5 @@
 import type { Effort, Provider, ProviderModelInfo } from '@lumio/protocol';
-import { Button } from '@lumio/ui';
+import { Button, Kbd } from '@lumio/ui';
 import { updateLabel, useUpdateState } from './update';
 import {
   PROVIDER_INFO,
@@ -23,19 +23,34 @@ import { VoiceSettingsSection } from '../voice/VoiceSettingsSection';
 import { OrchestratorPoolEditor } from '../code/OrchestratorConfigModal';
 import { buildDiagnostic } from './diagnostic';
 
-const SECTIONS = [
-  { id: 'general', label: 'Général' },
-  { id: 'notifications', label: 'Notifications' },
-  { id: 'appearance', label: 'Apparence' },
-  { id: 'voice', label: 'Voix' },
-  { id: 'providers', label: 'Fournisseurs' },
-  { id: 'model', label: 'Modèle et permissions' },
-  { id: 'orchestrator', label: 'Orchestrateur' },
-  { id: 'claude', label: 'Claude Code' },
-  { id: 'browser', label: 'Navigateur' },
-  { id: 'shortcuts', label: 'Raccourcis' },
+const SECTION_GROUPS = [
+  {
+    label: 'Application',
+    items: [
+      { id: 'general', label: 'Général' },
+      { id: 'appearance', label: 'Apparence' },
+      { id: 'notifications', label: 'Notifications' },
+      { id: 'voice', label: 'Voix' },
+      { id: 'shortcuts', label: 'Raccourcis' },
+    ],
+  },
+  {
+    label: 'IA & Moteurs',
+    items: [
+      { id: 'providers', label: 'Fournisseurs' },
+      { id: 'model', label: 'Modèle et permissions' },
+      { id: 'orchestrator', label: 'Orchestrateur' },
+    ],
+  },
+  {
+    label: 'Intégrations',
+    items: [
+      { id: 'claude', label: 'Claude Code' },
+      { id: 'browser', label: 'Navigateur' },
+    ],
+  },
 ] as const;
-type SectionId = (typeof SECTIONS)[number]['id'];
+type SectionId = (typeof SECTION_GROUPS)[number]['items'][number]['id'];
 
 const MODES = ['default', 'acceptEdits', 'auto', 'plan'] as const;
 const EFFORT_CHOICES: ReadonlyArray<{ value: '' | Effort; label: string }> = [
@@ -45,7 +60,8 @@ const EFFORT_CHOICES: ReadonlyArray<{ value: '' | Effort; label: string }> = [
   { value: 'high', label: 'Élevé' },
 ];
 
-const selectCls = 'h-9 rounded-lg border border-line bg-panel-2 px-3 text-sm text-fg';
+const selectCls =
+  'h-8.5 rounded-lg border border-line/80 bg-panel-2/90 px-2.5 text-sm text-fg transition hover:border-line-strong focus-visible:border-accent focus-visible:outline-none';
 
 /** Options d'un `<select>` natif, regroupées en `<optgroup>` quand les modèles déclarent un `group`. */
 function ModelOptions({ models }: { models: readonly ProviderModelInfo[] }) {
@@ -164,34 +180,49 @@ export function SettingsView() {
     <>
       <nav
         aria-label="Sections des réglages"
-        className={`flex w-[220px] shrink-0 flex-col gap-1 border-r border-line bg-panel p-3 ${cls.list}`}
+        className={`flex w-[228px] shrink-0 flex-col border-r border-line/70 bg-panel ${cls.list}`}
       >
-        <h2 className="px-2 py-1 text-sm font-medium">Réglages</h2>
-        {SECTIONS.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            data-testid={`settings-tab-${s.id}`}
-            aria-current={section === s.id ? 'page' : undefined}
-            onClick={() => {
-              openMobileDetail('settings');
-              setSection(s.id);
-            }}
-            className={`flex h-9 items-center justify-between rounded-lg px-3 text-left text-sm transition max-md:h-12 max-md:text-[15px] max-md:text-fg max-md:shadow-none ${section === s.id ? 'bg-panel-3 text-fg shadow-[inset_2px_0_0_var(--accent)] max-md:bg-transparent' : 'text-fg-2 hover:bg-panel-3 hover:text-fg'}`}
-          >
-            {s.label}
-            <span aria-hidden className="text-fg-2 md:hidden">
-              <IconChevron />
-            </span>
-          </button>
-        ))}
+        <div className="flex h-11 shrink-0 items-center border-b border-line/70 px-4">
+          <h2 className="text-[13px] font-semibold tracking-tight text-fg">Réglages</h2>
+        </div>
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-2.5">
+          {SECTION_GROUPS.map((group) => (
+            <div key={group.label} className="space-y-0.5">
+              <div className="px-2.5 pb-1 text-[10px] font-medium tracking-wider text-fg-muted uppercase select-none">
+                {group.label}
+              </div>
+              {group.items.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  data-testid={`settings-tab-${s.id}`}
+                  aria-current={section === s.id ? 'page' : undefined}
+                  onClick={() => {
+                    openMobileDetail('settings');
+                    setSection(s.id);
+                  }}
+                  className={`flex h-8.5 w-full items-center justify-between rounded-lg px-2.5 text-left text-[13px] transition-colors max-md:h-12 max-md:text-[15px] max-md:text-fg max-md:shadow-none ${
+                    section === s.id
+                      ? 'bg-accent/12 font-medium text-fg shadow-[inset_2px_0_0_var(--accent)] max-md:bg-transparent'
+                      : 'text-fg-2 hover:bg-panel-3/70 hover:text-fg'
+                  }`}
+                >
+                  {s.label}
+                  <span aria-hidden className="text-fg-2 md:hidden">
+                    <IconChevron />
+                  </span>
+                </button>
+              ))}
+            </div>
+          ))}
+        </div>
       </nav>
       <main className={`min-w-0 flex-1 overflow-y-auto bg-bg ${cls.detail}`} aria-label="Réglages">
         <div className="mx-auto max-w-2xl p-8 max-md:p-4" data-testid={`settings-${section}`}>
           {section === 'general' && (
             <>
-              <h1 className="text-lg font-semibold">Général</h1>
-              <div className="mt-4 rounded-xl border border-line px-5">
+              <h1 className="text-lg font-semibold tracking-tight">Général</h1>
+              <div className="mt-4 rounded-xl border border-line/80 bg-panel/75 px-5">
                 <Row title="Lumio">
                   <span className="font-mono text-sm" data-testid="version-app">
                     v{info?.version ?? '…'}
@@ -324,7 +355,7 @@ export function SettingsView() {
                   : ''}
               </p>
 
-              <div className="mt-4 rounded-xl border border-line px-5">
+              <div className="mt-4 rounded-xl border border-line/80 bg-panel/75 px-5">
                 <Row
                   title="Fournisseur et modèle par défaut — Chat"
                   hint="Utilisés pour toute nouvelle conversation dans l’onglet Chat."
@@ -565,8 +596,8 @@ export function SettingsView() {
 
           {section === 'model' && (
             <>
-              <h1 className="text-lg font-semibold">Modèle et permissions</h1>
-              <div className="mt-4 rounded-xl border border-line px-5">
+              <h1 className="text-lg font-semibold tracking-tight">Modèle et permissions</h1>
+              <div className="mt-4 rounded-xl border border-line/80 bg-panel/75 px-5">
                 <Row
                   title="Modèle par défaut"
                   hint="Utilisé pour les nouvelles conversations du Chat (modifiable à chaque conversation)."
@@ -694,8 +725,8 @@ export function SettingsView() {
 
           {section === 'claude' && (
             <>
-              <h1 className="text-lg font-semibold">Claude Code</h1>
-              <div className="mt-4 rounded-xl border border-line px-5">
+              <h1 className="text-lg font-semibold tracking-tight">Claude Code</h1>
+              <div className="mt-4 rounded-xl border border-line/80 bg-panel/75 px-5">
                 <Row
                   title="Inclure les connecteurs de mon compte Claude"
                   hint="Désactivé (recommandé) : une session ne charge que les serveurs du registre Lumio (onglet MCP) — démarrage plus rapide, comportement prévisible. Activé : les connecteurs claude.ai de ton compte sont aussi chargés. Chaque projet peut surcharger ce choix."
@@ -729,8 +760,8 @@ export function SettingsView() {
 
           {section === 'browser' && (
             <>
-              <h1 className="text-lg font-semibold">Navigateur</h1>
-              <div className="mt-4 rounded-xl border border-line px-5">
+              <h1 className="text-lg font-semibold tracking-tight">Navigateur</h1>
+              <div className="mt-4 rounded-xl border border-line/80 bg-panel/75 px-5">
                 <Row
                   title="Proposer le navigateur à l’agent"
                   hint="Les sessions de code reçoivent les outils du navigateur intégré (ouvrir une page, lire, cliquer, taper, capture, console), soumis au mode de permission de la session. L’agent agit avec les connexions de ce navigateur : ne t’y connecte qu’à des sites que tu acceptes de lui confier. S’applique aux prochaines sessions."
@@ -784,15 +815,17 @@ export function SettingsView() {
 
           {section === 'shortcuts' && (
             <>
-              <h1 className="text-lg font-semibold">Raccourcis</h1>
+              <h1 className="text-lg font-semibold tracking-tight">Raccourcis</h1>
               <p className="mt-1 text-sm text-fg-2">
                 Ctrl+K ouvre la palette de commandes, Ctrl+/ cette liste.
               </p>
-              <dl className="mt-4 divide-y divide-line rounded-xl border border-line">
+              <dl className="mt-4 divide-y divide-line/70 rounded-xl border border-line/80 bg-panel/75">
                 {SHORTCUTS.map((s) => (
-                  <div key={s.id} className="flex items-center justify-between px-5 py-2 text-sm">
+                  <div key={s.id} className="flex items-center justify-between px-5 py-2.5 text-sm">
                     <dt>{s.label}</dt>
-                    <dd className="font-mono text-xs text-fg-2">{displayKeys(s.keys, platform)}</dd>
+                    <dd>
+                      <Kbd>{displayKeys(s.keys, platform)}</Kbd>
+                    </dd>
                   </div>
                 ))}
               </dl>

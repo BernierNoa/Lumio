@@ -772,7 +772,7 @@ function AgentItem({ agent, active }: { agent: AgentInfo; active: boolean }) {
           openMobileDetail('agents');
           void agents.open(agent.id);
         }}
-        className={`flex w-full items-start gap-2.5 rounded-lg px-3 py-2 text-left ${active ? 'bg-panel-3' : 'hover:bg-panel-2'}`}
+        className={`flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${active ? 'bg-panel-3 text-fg shadow-[inset_2px_0_0_var(--accent)]' : 'hover:bg-panel-3/65'}`}
       >
         <span
           className={`mt-1.5 size-2 shrink-0 rounded-full ${status.dot}`}
@@ -814,18 +814,24 @@ export function AgentsView() {
   return (
     <>
       <nav
-        className={`flex w-64 shrink-0 flex-col border-r border-line bg-panel ${cls.list}`}
+        className={`flex w-[264px] shrink-0 flex-col border-r border-line/70 bg-panel ${cls.list}`}
         aria-label="Liste des agents"
       >
-        <div className="flex items-center justify-between px-3 pt-3 pb-2">
-          <h2 className="text-sm font-semibold">Agents</h2>
-          <Button size="sm" onClick={() => setCreating(true)} data-testid="agent-new">
+        <div className="flex h-11 shrink-0 items-center justify-between border-b border-line/70 px-3">
+          <h2 className="text-[13px] font-semibold tracking-tight text-fg">Agents</h2>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => setCreating(true)}
+            data-testid="agent-new"
+            className="h-7 gap-1 px-2 text-xs"
+          >
             <IconPlus />
             Nouveau
           </Button>
         </div>
         <ul
-          className="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2 pb-3"
+          className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-2"
           data-testid="agent-list"
         >
           {list.map((a) => (

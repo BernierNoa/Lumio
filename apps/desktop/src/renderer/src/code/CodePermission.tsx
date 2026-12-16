@@ -1,5 +1,6 @@
 import { Button, Card } from '@lumio/ui';
 import { Markdown } from '../chat/Markdown';
+import { IconCheck, IconChevron, IconTool, IconX } from '../shell/icons';
 import {
   alwaysLabel,
   isPlanRequest,
@@ -66,25 +67,60 @@ export function PermissionRequestCard({
   const pending = item.state === 'pending';
   const command = typeof item.input['command'] === 'string' ? item.input['command'] : undefined;
   const file = typeof item.input['file_path'] === 'string' ? item.input['file_path'] : undefined;
+  const main = command ?? file;
+  const decided = !pending;
+  const denied = item.state === 'deny';
   return (
     <Card
-      className="border-warn/50 bg-warn/[0.04]"
+      className={`transition-colors ${
+        pending
+          ? 'border-warn/50 bg-warn/[0.04]'
+          : denied
+            ? 'border-danger/30 opacity-90'
+            : 'border-ok/25 opacity-90'
+      }`}
       data-testid="permission-card"
       role={pending ? 'alertdialog' : undefined}
       aria-label={`Autorisation demandée : ${item.tool}`}
     >
-      <h3 className="flex items-center gap-2 text-sm font-semibold text-warn">
-        <span aria-hidden className="size-2 rounded-full bg-warn" />
-        Autorisation demandée : {item.tool}
+      <h3
+        className={`flex items-center gap-2 text-sm font-semibold ${
+          pending ? 'text-warn' : denied ? 'text-danger' : 'text-ok'
+        }`}
+      >
+        <span
+          aria-hidden
+          className={`flex size-5 items-center justify-center rounded-md [&_svg]:size-3 ${
+            pending ? 'bg-warn/15' : denied ? 'bg-danger/15' : 'bg-ok/15'
+          }`}
+        >
+          {pending ? <IconTool /> : denied ? <IconX /> : <IconCheck />}
+        </span>
+        <span>Autorisation demandée : {item.tool}</span>
       </h3>
-      {(command ?? file) && (
-        <p className="mt-2 rounded-lg border border-line bg-panel-2 px-3 py-2 font-mono text-xs break-words text-fg">
-          {command ?? file}
+      {main && (
+        <p className="mt-2.5 flex gap-2 rounded-lg border border-line bg-panel-2 px-3 py-2 font-mono text-xs break-words text-fg">
+          {command && (
+            <span aria-hidden className="shrink-0 text-fg-muted select-none">
+              $
+            </span>
+          )}
+          <span className="min-w-0">{main}</span>
         </p>
       )}
-      <pre className="mt-2 max-h-32 overflow-auto rounded-lg border border-line bg-panel-2 p-2.5 font-mono text-xs text-fg-2">
-        {JSON.stringify(item.input, null, 2)}
-      </pre>
+      {!decided || !main ? (
+        <details className="group/raw mt-2" open={!main}>
+          <summary className="flex cursor-pointer list-none items-center gap-1 text-[11px] text-fg-2 select-none hover:text-fg [&::-webkit-details-marker]:hidden">
+            <span className="transition-transform group-open/raw:rotate-90 [&_svg]:size-3">
+              <IconChevron />
+            </span>
+            Paramètres complets
+          </summary>
+          <pre className="mt-1.5 max-h-40 overflow-auto rounded-lg border border-line bg-panel-2 p-2.5 font-mono text-xs text-fg-2">
+            {JSON.stringify(item.input, null, 2)}
+          </pre>
+        </details>
+      ) : null}
       {pending ? (
         <div className="mt-4 flex flex-col gap-2">
           <div className="flex gap-2">

@@ -20,7 +20,14 @@ import {
 import { CompactedDivider, ContextMeter } from '../chat/ContextMeter';
 import { EmptyState } from '../shell/EmptyState';
 import { DismissibleNotice } from '../shell/Notice';
-import { IconBranch, IconCode, IconFlow, IconGlobe, IconPlug } from '../shell/icons';
+import {
+  IconArrowRight,
+  IconBranch,
+  IconCode,
+  IconFlow,
+  IconGlobe,
+  IconPlug,
+} from '../shell/icons';
 import { McpIndicator } from '../mcp/McpIndicator';
 import { CodeComposer } from './CodeComposer';
 import { PermissionRequestCard } from './CodePermission';
@@ -29,6 +36,32 @@ import { ToolCard } from './ToolCard';
 import { withSummaries } from './tools';
 
 const EMPTY_CHECKPOINTS: CheckpointInfo[] = [];
+
+/** Points de départ proposés sur une session vide : ils remplissent le brouillon, sans rien envoyer. */
+const STARTERS: ReadonlyArray<{ label: string; prompt: string }> = [
+  {
+    label: 'Explorer le projet',
+    prompt: 'Explore ce projet et explique-moi son architecture en quelques points.',
+  },
+  {
+    label: 'Trouver des bugs',
+    prompt: 'Cherche les bugs probables dans ce projet et propose des correctifs.',
+  },
+  {
+    label: 'Écrire des tests',
+    prompt: 'Ajoute des tests pour les parties les moins couvertes du projet.',
+  },
+  {
+    label: 'Relire mes changements',
+    prompt: 'Relis mes changements non commités et signale les problèmes éventuels.',
+  },
+];
+
+const Kbd = ({ children }: { children: string }) => (
+  <kbd className="rounded-md border border-line-strong/80 bg-panel px-1.5 py-0.5 font-mono text-[10px] text-fg-2">
+    {children}
+  </kbd>
+);
 
 export interface CodeConversationProps {
   sessionId: string | null;
@@ -92,11 +125,28 @@ export function CodeConversation({
     return () => window.removeEventListener('keydown', onKey);
   }, [controller, isActive, session, working]);
 
-  const { scroller, content, onScroll } = useStickToBottom({
+  const {
+    scroller,
+    content,
+    onScroll: onStickScroll,
+  } = useStickToBottom({
     conversationKey: sessionId,
     loaded,
     contentDeps: [entries, thinking],
   });
+  // Bouton « aller au dernier message » : visible dès que l'utilisateur a remonté loin dans l'historique.
+  const [awayFromBottom, setAwayFromBottom] = useState(false);
+  const onScroll = () => {
+    onStickScroll();
+    const el = scroller.current;
+    if (!el) return;
+    const away = el.scrollHeight - el.scrollTop - el.clientHeight > 240;
+    setAwayFromBottom((prev) => (prev === away ? prev : away));
+  };
+  const jumpToBottom = () => {
+    const el = scroller.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  };
 
   if (!session) {
     const firstProject = Object.values(projects)
@@ -354,95 +404,156 @@ export function CodeConversation({
         </DismissibleNotice>
       )}
 
-      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto" onScroll={onScroll}>
-        {!loaded ? (
-          <Skeleton />
-        ) : entries.length === 0 && !thinking ? (
-          <EmptyState
-            icon={<IconCode />}
-            title="Que doit faire Lumio ?"
-            text="Décris la tâche. Utilise @ pour joindre un fichier du projet, Maj+Tab pour changer de mode et Échap pour interrompre."
-          />
-        ) : (
-          <div
-            ref={content}
-            className={`cv-children mx-auto flex max-w-3xl flex-col gap-4 ${
-              compact ? 'px-4 py-4' : 'px-6 py-6'
-            }`}
-            data-testid="code-transcript"
-          >
-            {entries.map((entry) => {
-              if (entry.type === 'summary') {
-                const s = entry.summary;
-                return (
-                  <p
-                    key={entry.key}
-                    className="text-center text-xs text-fg-2"
-                    data-testid="turn-summary"
-                  >
-                    {s.files} fichier{s.files > 1 ? 's' : ''} modifié{s.files > 1 ? 's' : ''}{' '}
-                    <span className="font-mono text-code">+{s.added}</span>{' '}
-                    <span className="font-mono text-danger">−{s.removed}</span>
-                  </p>
-                );
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto" onScroll={onScroll}>
+          {!loaded ? (
+            <Skeleton />
+          ) : entries.length === 0 && !thinking ? (
+            <EmptyState
+              icon={<IconCode />}
+              title="Que doit faire Lumio ?"
+              text={
+                project
+                  ? `Décris la tâche à réaliser dans « ${project.name} », ou pars d’une suggestion.`
+                  : 'Décris la tâche à réaliser, ou pars d’une suggestion.'
               }
-              const item = entry.item;
-              switch (item.kind) {
-                case 'user': {
-                  const cp = checkpoints.find((c) => c.eventSeq === item.seq - 1);
-                  return (
-                    <div key={`user-${item.seq}`} className="group/msg flex flex-col items-end gap-1">
-                      <Message item={item} />
-                      {cp && !working && !archived && (
-                        <button
-                          type="button"
-                          onClick={() => setRewindTarget(cp)}
-                          data-testid="checkpoint-rewind-btn"
-                          title="Revenir aux fichiers et à la conversation juste avant ce message"
-                          className="rounded px-1.5 py-0.5 text-[11px] text-fg-2 opacity-0 transition group-hover/msg:opacity-100 hover:bg-panel-3 hover:text-fg focus-visible:opacity-100"
-                        >
-                          ↺ Revenir ici
-                        </button>
-                      )}
-                    </div>
-                  );
-                }
-                case 'assistant':
-                  return <Message key={`assistant-${item.id}`} item={item} />;
-                case 'tool':
-                  return <ToolCard key={item.id} item={item} cwd={cwd} />;
-                case 'permission':
-                  return (
-                    <PermissionRequestCard
-                      key={item.requestId}
-                      item={item}
-                      onRespond={(d) =>
-                        void controller.respondPermission(session.id, item.requestId, d)
-                      }
-                    />
-                  );
-                case 'error':
-                  return (
-                    <ErrorCard key={`e-${item.seq}`} item={item} provider={session.provider} />
-                  );
-                case 'interrupted':
+              action={
+                <div className="flex max-w-xl flex-col items-center gap-4">
+                  <div className="flex flex-wrap justify-center gap-2" data-testid="code-starters">
+                    {STARTERS.map((st) => (
+                      <button
+                        key={st.label}
+                        type="button"
+                        disabled={unavailable || archived}
+                        onClick={(e) => {
+                          const root = e.currentTarget.closest('section');
+                          store.actions.setCodeDraft(session.id, st.prompt);
+                          requestAnimationFrame(() =>
+                            root?.querySelector<HTMLTextAreaElement>('textarea')?.focus(),
+                          );
+                        }}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line-strong/80 bg-panel px-3 text-xs text-fg-2 transition hover:border-accent/60 hover:bg-panel-3 hover:text-fg disabled:opacity-50 [&_svg]:size-3 [&_svg]:text-accent"
+                      >
+                        {st.label}
+                        <IconArrowRight />
+                      </button>
+                    ))}
+                  </div>
+                  <p className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[11px] text-fg-muted">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Kbd>@</Kbd> joindre un fichier
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Kbd>Maj+Tab</Kbd> changer de mode
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <Kbd>Échap</Kbd> interrompre
+                    </span>
+                  </p>
+                </div>
+              }
+            />
+          ) : (
+            <div
+              ref={content}
+              className={`cv-children mx-auto flex max-w-3xl flex-col gap-4 ${
+                compact ? 'px-4 py-4' : 'px-6 py-6'
+              }`}
+              data-testid="code-transcript"
+            >
+              {entries.map((entry) => {
+                if (entry.type === 'summary') {
+                  const s = entry.summary;
                   return (
                     <p
-                      key={`i-${item.seq}`}
-                      className="text-center text-xs text-fg-2"
-                      data-testid="interrupted"
+                      key={entry.key}
+                      className="mx-auto inline-flex items-center gap-2 rounded-full border border-line/70 bg-panel/70 px-3 py-1 text-xs text-fg-2"
+                      data-testid="turn-summary"
                     >
-                      Terminée (interrompue)
+                      <span>
+                        {s.files} fichier{s.files > 1 ? 's' : ''} modifié{s.files > 1 ? 's' : ''}
+                      </span>
+                      <span className="font-mono text-ok">+{s.added}</span>
+                      <span className="font-mono text-danger">−{s.removed}</span>
                     </p>
                   );
-                case 'compacted':
-                  return <CompactedDivider key={`c-${item.seq}`} item={item} />;
-                case 'memory':
-                  return <MemoryPill key={`mem-${item.seq}`} item={item} />;
-              }
-            })}
-            {thinking && !waitingPerm && <Thinking />}
-          </div>
+                }
+                const item = entry.item;
+                switch (item.kind) {
+                  case 'user': {
+                    const cp = checkpoints.find((c) => c.eventSeq === item.seq - 1);
+                    return (
+                      <div
+                        key={`user-${item.seq}`}
+                        className="group/msg flex flex-col items-end gap-1"
+                      >
+                        <Message item={item} />
+                        {cp && !working && !archived && (
+                          <button
+                            type="button"
+                            onClick={() => setRewindTarget(cp)}
+                            data-testid="checkpoint-rewind-btn"
+                            title="Revenir aux fichiers et à la conversation juste avant ce message"
+                            className="rounded px-1.5 py-0.5 text-[11px] text-fg-2 opacity-0 transition group-hover/msg:opacity-100 hover:bg-panel-3 hover:text-fg focus-visible:opacity-100"
+                          >
+                            ↺ Revenir ici
+                          </button>
+                        )}
+                      </div>
+                    );
+                  }
+                  case 'assistant':
+                    return <Message key={`assistant-${item.id}`} item={item} />;
+                  case 'tool':
+                    return <ToolCard key={item.id} item={item} cwd={cwd} />;
+                  case 'permission':
+                    return (
+                      <PermissionRequestCard
+                        key={item.requestId}
+                        item={item}
+                        onRespond={(d) =>
+                          void controller.respondPermission(session.id, item.requestId, d)
+                        }
+                      />
+                    );
+                  case 'error':
+                    return (
+                      <ErrorCard key={`e-${item.seq}`} item={item} provider={session.provider} />
+                    );
+                  case 'interrupted':
+                    return (
+                      <p
+                        key={`i-${item.seq}`}
+                        className="mx-auto rounded-full border border-line/70 bg-panel/70 px-3 py-1 text-center text-xs text-fg-2"
+                        data-testid="interrupted"
+                      >
+                        Terminée (interrompue)
+                      </p>
+                    );
+                  case 'compacted':
+                    return <CompactedDivider key={`c-${item.seq}`} item={item} />;
+                  case 'memory':
+                    return <MemoryPill key={`mem-${item.seq}`} item={item} />;
+                }
+              })}
+              {thinking && !waitingPerm && <Thinking />}
+            </div>
+          )}
+        </div>
+        {awayFromBottom && entries.length > 0 && (
+          <button
+            type="button"
+            onClick={jumpToBottom}
+            data-testid="jump-to-latest"
+            aria-label="Aller au dernier message"
+            className="msg-in absolute bottom-3 left-1/2 inline-flex h-8 -translate-x-1/2 items-center gap-1.5 rounded-full border border-line-strong bg-panel/95 px-3 text-xs text-fg shadow-[var(--shadow-pop)] backdrop-blur transition hover:border-accent/60 hover:text-accent [&_svg]:size-3.5 [&_svg]:rotate-90"
+          >
+            <IconArrowRight />
+            Dernier message
+            {working && (
+              <span aria-hidden className="thinking-dot size-1.5 rounded-full bg-accent" />
+            )}
+          </button>
         )}
       </div>
 

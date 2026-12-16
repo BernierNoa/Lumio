@@ -12,7 +12,7 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex h-full flex-col items-center justify-center gap-3 px-8 pb-10 text-center">
+    <div className="flex min-h-full flex-col items-center justify-center gap-3 px-8 py-6 text-center">
       <div className="relative flex size-13 items-center justify-center rounded-2xl border border-line-strong/80 bg-panel text-accent shadow-[var(--shadow-card)] [&_svg]:size-5">
         <span
           aria-hidden

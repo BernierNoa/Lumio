@@ -10,12 +10,29 @@ export function TodoPanel({ events }: { events: readonly AgentEvent[] | undefine
   const done = todos.filter((t) => t.status === 'completed').length;
   return (
     <section aria-label="Tâches de l’agent" data-testid="todo-panel">
-      <div className="flex items-center justify-between px-4 py-3">
-        <h2 className="text-sm font-medium">Tâches</h2>
+      <div className="px-4 pt-3 pb-2">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold tracking-tight">Tâches</h2>
+          {todos.length > 0 && (
+            <span className="font-mono text-xs text-fg-2 tabular-nums">
+              {done}/{todos.length}
+            </span>
+          )}
+        </div>
         {todos.length > 0 && (
-          <span className="font-mono text-xs text-fg-2">
-            {done}/{todos.length}
-          </span>
+          <div
+            role="progressbar"
+            aria-label="Avancement des tâches"
+            aria-valuemin={0}
+            aria-valuemax={todos.length}
+            aria-valuenow={done}
+            className="mt-2 h-1 overflow-hidden rounded-full bg-panel-3"
+          >
+            <div
+              className="h-full rounded-full bg-accent transition-[width] duration-300"
+              style={{ width: `${(done / todos.length) * 100}%` }}
+            />
+          </div>
         )}
       </div>
       {todos.length === 0 ? (
@@ -27,7 +44,9 @@ export function TodoPanel({ events }: { events: readonly AgentEvent[] | undefine
           {todos.map((t, i) => (
             <li
               key={`${i}-${t.content}`}
-              className="flex gap-2.5 rounded-lg px-2 py-1.5 text-sm"
+              className={`flex gap-2.5 rounded-lg px-2 py-1.5 text-sm ${
+                t.status === 'in_progress' ? 'bg-accent/10' : ''
+              }`}
               data-status={t.status}
             >
               <span

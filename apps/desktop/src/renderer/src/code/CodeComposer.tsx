@@ -28,6 +28,14 @@ export interface CodeComposerProps {
   toolbar?: ReactNode;
 }
 
+/** Couleur du repère de mode : le niveau d'autonomie se lit d'un coup d'œil. */
+const MODE_DOT: Record<PermissionMode, string> = {
+  default: 'bg-fg-2',
+  acceptEdits: 'bg-ok',
+  auto: 'bg-warn',
+  plan: 'bg-accent',
+};
+
 const rejectUpload = () => Promise.reject(new Error('Envoi de pièces jointes indisponible'));
 
 /**
@@ -185,9 +193,23 @@ export function CodeComposer(p: CodeComposerProps) {
           onDragLeave={media.onDragLeave}
           onDrop={media.onDrop}
           className={`flex flex-col gap-1.5 rounded-2xl border bg-panel px-3 pt-2.5 pb-2 shadow-[var(--shadow-card)] transition focus-within:border-accent/80 focus-within:ring-2 focus-within:ring-accent/15 ${
-            media.dragging ? 'border-accent ring-2 ring-accent/30' : 'border-line-strong/80'
+            media.dragging
+              ? 'border-accent ring-2 ring-accent/30'
+              : p.working
+                ? 'border-accent/45'
+                : 'border-line-strong/80'
           }`}
         >
+          {p.working && (
+            <div
+              className="flex items-center gap-2 px-1 text-[11px] text-fg-2"
+              data-testid="composer-working"
+            >
+              <span aria-hidden className="thinking-dot size-1.5 rounded-full bg-accent" />
+              <span>Lumio travaille…</span>
+              <span className="text-fg-muted">Échap pour interrompre</span>
+            </div>
+          )}
           <MediaTray items={media.items} notice={media.notice} onRemove={media.remove} />
           <textarea
             ref={ref}
@@ -210,7 +232,9 @@ export function CodeComposer(p: CodeComposerProps) {
                 ? (p.disabledReason ?? 'Indisponible')
                 : mobile
                   ? 'Décris la tâche… (@ fichier)'
-                  : 'Décris la tâche… (@ fichier · Maj+Tab mode · Échap interrompre)'
+                  : p.working
+                    ? 'Prépare ta prochaine consigne…'
+                    : 'Décris la tâche… (@ fichier · Maj+Tab mode · Échap interrompre)'
             }
             enterKeyHint={mobile ? 'enter' : 'send'}
             aria-label="Message"
@@ -253,6 +277,7 @@ export function CodeComposer(p: CodeComposerProps) {
                 value={p.mode}
                 ariaLabel="Mode de permission"
                 testId="mode-select"
+                leading={<span aria-hidden className={`size-2 rounded-full ${MODE_DOT[p.mode]}`} />}
                 placement="top"
                 title="Maj+Tab change de mode · Échap interrompt · @ joint un fichier"
                 options={MODES.map((m) => ({ value: m.id, label: m.label }))}

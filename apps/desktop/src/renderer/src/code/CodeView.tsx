@@ -117,7 +117,10 @@ export function CodeView() {
   const hasTodos = latestTodos(events ?? []).length > 0;
   const hasOrchestrator =
     Boolean(activeSession?.orchestratorEnabled) ||
-    Boolean(orchestratorState && (orchestratorState.tasks.length > 0 || orchestratorState.runs.length > 0));
+    Boolean(
+      orchestratorState &&
+      (orchestratorState.tasks.length > 0 || orchestratorState.runs.length > 0),
+    );
   const activeWorkerCount = useMemo(() => {
     const enabledProvs = enabledProviderList(settings, providers);
     return settings.orchestrator.workers.filter(
@@ -237,10 +240,7 @@ export function CodeView() {
         <IconKanban />
         Kanban
         {activeKanbanProject?.queueActive && (
-          <span
-            className="thinking-dot size-1.5 rounded-full bg-ok"
-            title="File autonome active"
-          />
+          <span className="thinking-dot size-1.5 rounded-full bg-ok" title="File autonome active" />
         )}
       </button>
     </div>
@@ -292,7 +292,7 @@ export function CodeView() {
                         onPointerMove={moveResize}
                         onPointerUp={endResize}
                         onKeyDown={(e) => keyResize(i - 1, e)}
-                        className="group relative w-1 shrink-0 cursor-col-resize bg-line transition hover:bg-accent/60 focus-visible:bg-accent"
+                        className="group relative z-10 w-px shrink-0 cursor-col-resize bg-line/80 transition-colors before:absolute before:inset-y-0 before:-inset-x-[3px] before:content-[''] hover:bg-accent/70 hover:shadow-[0_0_0_1px_var(--accent)] focus-visible:bg-accent focus-visible:outline-none"
                       />
                     )}
                     <CodePane
@@ -318,12 +318,18 @@ export function CodeView() {
               {(hasTodos || hasOrchestrator) && (
                 <aside
                   aria-label="Panneau latéral"
-                  className="flex w-[310px] shrink-0 flex-col overflow-hidden border-l border-line bg-panel max-md:hidden"
+                  className="flex w-[310px] shrink-0 flex-col overflow-hidden border-l border-line/70 bg-panel max-md:hidden"
                 >
                   {hasOrchestrator && hasTodos && (
-                    <div className="flex shrink-0 border-b border-line px-2 pt-2">
+                    <div
+                      role="tablist"
+                      aria-label="Vues du panneau latéral"
+                      className="flex shrink-0 border-b border-line/70 px-2 pt-2"
+                    >
                       <button
                         type="button"
+                        role="tab"
+                        aria-selected={effectiveSideTab === 'orchestrator'}
                         onClick={() => setSideTab('orchestrator')}
                         className={`flex-1 border-b-2 px-2 py-1.5 text-xs font-medium transition ${
                           effectiveSideTab === 'orchestrator'
@@ -335,6 +341,8 @@ export function CodeView() {
                       </button>
                       <button
                         type="button"
+                        role="tab"
+                        aria-selected={effectiveSideTab === 'todos'}
                         onClick={() => setSideTab('todos')}
                         className={`flex-1 border-b-2 px-2 py-1.5 text-xs font-medium transition ${
                           effectiveSideTab === 'todos'

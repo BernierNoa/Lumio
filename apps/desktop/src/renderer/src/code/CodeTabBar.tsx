@@ -177,27 +177,33 @@ export function CodeTabBar({
                 data-testid="code-tab"
                 data-session-id={sid}
                 data-active={selected || undefined}
-                className={`group/tab flex h-7 max-w-[220px] shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs transition ${
+                className={`group/tab relative flex h-8 max-w-[240px] min-w-[7rem] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs transition ${
                   selected
                     ? isActivePane
-                      ? 'border-line-strong bg-bg text-fg'
+                      ? 'border-line-strong bg-bg text-fg shadow-xs'
                       : 'border-line bg-panel-2 text-fg'
                     : 'border-transparent text-fg-2 hover:bg-panel-3 hover:text-fg'
                 }`}
               >
+                {selected && isActivePane && (
+                  <span
+                    aria-hidden
+                    className="pointer-events-none absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-accent"
+                  />
+                )}
                 <button
                   type="button"
                   role="tab"
                   aria-selected={selected}
                   title={`${s.title}${project ? ` · ${project.name}` : ''} (${INDICATOR_LABEL[indicator]})`}
                   onClick={() => void controller.selectCode(sid, { targetPaneId: pane.id })}
-                  className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                  className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left"
                 >
                   <span
                     aria-label={INDICATOR_LABEL[indicator]}
                     className={`size-1.5 shrink-0 rounded-full ${DOT[indicator]}`}
                   />
-                  <span className="truncate font-medium">{s.title}</span>
+                  <span className={`truncate ${selected ? 'font-medium' : ''}`}>{s.title}</span>
                   {multiProject && project && (
                     <span className="hidden truncate text-[10px] text-fg-2 sm:inline">
                       · {project.name}

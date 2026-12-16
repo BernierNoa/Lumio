@@ -6,7 +6,7 @@ import {
   modelSelectOptions,
   modelsForProvider,
 } from '../app/providers-ui';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useChat, useRuntime } from '../chat/runtime';
 import { useAgentSessionIds } from '../agents/hooks';
 import { ConfirmDialog } from '../shell/ConfirmDialog';
@@ -20,11 +20,14 @@ import {
   IconPanelLeft,
   IconPencil,
   IconPlus,
+  IconSearch,
   IconSettings,
   IconSplit,
   IconTrash,
+  IconX,
 } from '../shell/icons';
 import { INDICATOR_LABEL, indicatorOf, type SessionIndicator } from './attention';
+import { relativeDate } from './panel-logic';
 
 const DOT: Record<SessionIndicator, string> = {
   running: 'thinking-dot bg-accent',
@@ -39,12 +42,15 @@ function SessionRow({
   selected,
   paneBadge,
   attention,
+  now,
 }: {
   session: SessionInfo;
   selected: boolean;
   /** Numéro du volet (1..3) quand la session est visible en mode multi-volets côte à côte. */
   paneBadge: number | null;
   attention: boolean;
+  /** Horloge partagée (rafraîchie chaque minute) pour les dates relatives. */
+  now: number;
 }) {
   const { controller } = useRuntime();
   const [editing, setEditing] = useState(false);
@@ -114,9 +120,14 @@ function SessionRow({
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm text-fg">{session.title}</span>
             <span className="flex items-center gap-1.5 truncate text-[11px] text-fg-2">
-              <span className="truncate">
+              <span className={`truncate ${attention ? 'font-medium text-warn' : ''}`}>
                 {attention ? 'Attend ta réponse' : INDICATOR_LABEL[indicator]}
               </span>
+              {!busy && !attention && (
+                <span className="shrink-0 text-fg-muted">
+                  · {relativeDate(session.updatedAt, now)}
+                </span>
+              )}
               {session.worktreeBranch && !session.worktreeMergedAt && (
                 <code
                   className="shrink-0 rounded bg-panel-3 px-1 py-0.2 text-[10px] text-accent"
@@ -314,11 +325,16 @@ function ProjectBlock({
   sessions,
   newProvider,
   newModel,
+  query,
+  now,
 }: {
   project: ProjectInfo;
   sessions: SessionInfo[];
   newProvider: Provider;
   newModel: string;
+  /** Filtre de titre (minuscules, sans espaces autour) ; vide = tout afficher. */
+  query: string;
+  now: number;
 }) {
   const { controller, store } = useRuntime();
   const selectedCodeId = useChat((s) => s.selectedCodeId);
@@ -334,8 +350,9 @@ function ProjectBlock({
   const [open, setOpen] = useState(true);
   const [showArchived, setShowArchived] = useState(false);
   const [settings, setSettings] = useState(false);
-  const live = sessions.filter((s) => s.archivedAt === null);
-  const archived = sessions.filter((s) => s.archivedAt !== null);
+  const matches = (s: SessionInfo) => !query || s.title.toLowerCase().includes(query);
+  const live = sessions.filter((s) => s.archivedAt === null && matches(s));
+  const archived = sessions.filter((s) => s.archivedAt !== null && matches(s));
   const waiting = live.filter((s) => s.status === 'waiting').length;
   const link = useChat((s) => s.link);
 
@@ -465,11 +482,13 @@ function ProjectBlock({
           <IconSettings />
         </button>
       </div>
-      {open && (
+      {(open || query) && (
         <div className="pl-2">
           {live.length === 0 && archived.length === 0 ? (
             <p className="px-4 py-2 text-xs text-fg-2">
-              Aucune session. Clique sur + pour en créer une.
+              {query
+                ? 'Aucune session ne correspond.'
+                : 'Aucune session. Clique sur + pour en créer une.'}
             </p>
           ) : (
             <ul className="px-1">
@@ -480,6 +499,7 @@ function ProjectBlock({
                   selected={s.id === selectedCodeId}
                   paneBadge={paneBadgeOf(s.id)}
                   attention={Boolean(attention[s.id])}
+                  now={now}
                 />
               ))}
             </ul>
@@ -492,9 +512,9 @@ function ProjectBlock({
                 aria-expanded={showArchived}
                 className="px-4 py-1 text-[11px] text-fg-2 hover:text-fg"
               >
-                {showArchived ? 'Masquer' : 'Afficher'} les archivées ({archived.length})
+                {showArchived || query ? 'Masquer' : 'Afficher'} les archivées ({archived.length})
               </button>
-              {showArchived && (
+              {(showArchived || query) && (
                 <ul className="px-1">
                   {archived.map((s) => (
                     <SessionRow
@@ -503,6 +523,7 @@ function ProjectBlock({
                       selected={s.id === selectedCodeId}
                       paneBadge={paneBadgeOf(s.id)}
                       attention={false}
+                      now={now}
                     />
                   ))}
                 </ul>
@@ -528,6 +549,13 @@ export function ProjectList({
     [settings, providers],
   );
   const [pickedProvider, setPickedProvider] = useState<Provider | null>(null);
+  const [filter, setFilter] = useState('');
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  const query = filter.trim().toLowerCase();
   // Par défaut : le fournisseur choisi dans les réglages s'il est connecté, sinon le premier CLI connecté.
   const isReady = (p: Provider) =>
     !providers.length || providers.some((x) => x.provider === p && x.state === 'ok');
@@ -561,6 +589,14 @@ export function ProjectList({
     [projects],
   );
   const agentSessions = useAgentSessionIds();
+  const sessionCount = useMemo(
+    () =>
+      Object.values(sessions).filter(
+        (s) =>
+          s.kind === 'code' && s.projectId && s.archivedAt === null && !agentSessions.has(s.id),
+      ).length,
+    [sessions, agentSessions],
+  );
   const byProject = useMemo(() => {
     const m = new Map<string, SessionInfo[]>();
     for (const s of Object.values(sessions)) {
@@ -605,6 +641,43 @@ export function ProjectList({
           )}
         </div>
       </div>
+      {(sessionCount > 5 || filter) && (
+        <div className="shrink-0 border-b border-line/70 px-3 py-2">
+          <div className="relative">
+            <span
+              aria-hidden
+              className="pointer-events-none absolute top-1/2 left-2.5 -translate-y-1/2 text-fg-muted [&_svg]:size-3.5"
+            >
+              <IconSearch />
+            </span>
+            <input
+              type="search"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && filter) {
+                  e.stopPropagation();
+                  setFilter('');
+                }
+              }}
+              placeholder="Filtrer les sessions…"
+              aria-label="Filtrer les sessions"
+              data-testid="session-filter"
+              className="h-8 w-full rounded-lg border border-line bg-panel-2 pr-7 pl-8 text-xs text-fg outline-none transition placeholder:text-fg-muted focus:border-accent/70 focus:ring-2 focus:ring-accent/15 [&::-webkit-search-cancel-button]:hidden"
+            />
+            {filter && (
+              <button
+                type="button"
+                aria-label="Effacer le filtre"
+                onClick={() => setFilter('')}
+                className="absolute top-1/2 right-1.5 flex size-5 -translate-y-1/2 items-center justify-center rounded text-fg-2 hover:bg-panel-3 hover:text-fg [&_svg]:size-3"
+              >
+                <IconX />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
       <div className="min-h-0 flex-1 overflow-y-auto py-1.5">
         {!listLoaded ? (
           <div className="space-y-2 px-3 py-2" aria-busy="true" aria-label="Chargement des projets">
@@ -614,7 +687,13 @@ export function ProjectList({
           </div>
         ) : list.length === 0 ? (
           <div className="px-5 py-8 text-center text-sm text-fg-2" data-testid="projects-empty">
-            <p>Aucun projet.</p>
+            <span
+              aria-hidden
+              className="mx-auto mb-3 flex size-10 items-center justify-center rounded-xl border border-line-strong/80 bg-panel-2 text-accent [&_svg]:size-5"
+            >
+              <IconFolder />
+            </span>
+            <p className="font-medium text-fg">Aucun projet</p>
             <p className="mt-1">Ajoute un dossier pour lancer des sessions de code dessus.</p>
           </div>
         ) : (
@@ -625,6 +704,8 @@ export function ProjectList({
               sessions={byProject.get(p.id) ?? []}
               newProvider={newProvider}
               newModel={newModel}
+              query={query}
+              now={now}
             />
           ))
         )}

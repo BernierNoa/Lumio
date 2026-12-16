@@ -1,6 +1,48 @@
-import { useState } from 'react';
-import { IconChevron, IconTool } from '../shell/icons';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  IconCheck,
+  IconChevron,
+  IconCopy,
+  IconFileText,
+  IconFlow,
+  IconPencil,
+  IconTerminal,
+  IconTool,
+  IconX,
+} from '../shell/icons';
 import { describeTool, type ToolItem } from './tools';
+
+const KIND_ICON: Record<string, () => ReactNode> = {
+  bash: IconTerminal,
+  read: IconFileText,
+  write: IconPencil,
+  edit: IconPencil,
+  mcp: IconFlow,
+};
+
+/** Bouton de copie avec confirmation visuelle brève. */
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [done, setDone] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  return (
+    <button
+      type="button"
+      aria-label={`Copier : ${label}`}
+      title="Copier"
+      onClick={() => {
+        void navigator.clipboard?.writeText(text).then(() => {
+          setDone(true);
+          clearTimeout(timer.current);
+          timer.current = setTimeout(() => setDone(false), 1400);
+        });
+      }}
+      className="flex size-5 items-center justify-center rounded text-fg-2 opacity-0 transition group-hover/block:opacity-100 hover:bg-panel-3 hover:text-fg focus-visible:opacity-100 pointer-coarse:opacity-100 [&_svg]:size-3"
+    >
+      {done ? <IconCheck /> : <IconCopy />}
+    </button>
+  );
+}
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const clip = (s: string, n = 4000) =>
@@ -16,15 +58,20 @@ function Block({
   tone?: 'add' | 'del';
 }) {
   return (
-    <div className="mt-2">
-      <div className="mb-1 text-[11px] tracking-wider text-fg-2 uppercase">{label}</div>
+    <div className="group/block mt-2.5">
+      <div className="mb-1 flex h-5 items-center justify-between">
+        <span className="text-[10px] font-medium tracking-wider text-fg-muted uppercase">
+          {label}
+        </span>
+        <CopyButton text={children} label={label} />
+      </div>
       <pre
-        className={`max-h-64 overflow-auto rounded-lg border border-line p-2.5 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap ${
+        className={`max-h-64 overflow-auto rounded-lg border p-2.5 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap ${
           tone === 'add'
-            ? 'bg-panel-2 text-code'
+            ? 'border-ok/25 bg-ok/[0.06] text-fg'
             : tone === 'del'
-              ? 'bg-panel-2 text-danger'
-              : 'bg-panel-2 text-fg'
+              ? 'border-danger/25 bg-danger/[0.06] text-fg'
+              : 'border-line/70 bg-panel-2 text-fg'
         }`}
       >
         {children}
@@ -40,10 +87,17 @@ export function ToolCard({ item, cwd }: { item: ToolItem; cwd: string }) {
   const running = !item.result;
   const failed = item.result?.isError === true;
   const input = item.input;
+  const KindIcon = KIND_ICON[d.kind] ?? IconTool;
 
   return (
     <div
-      className="rounded-xl border border-line/70 bg-panel/70 transition-colors hover:border-line-strong/80 hover:bg-panel"
+      className={`overflow-hidden rounded-xl border border-l-2 bg-panel/70 transition-colors hover:bg-panel ${
+        failed
+          ? 'border-danger/40 border-l-danger'
+          : running
+            ? 'border-line/70 border-l-accent'
+            : 'border-line/70 border-l-line-strong hover:border-line-strong/80'
+      }`}
       data-testid="tool-card"
       data-tool={item.name}
       data-open={open}
@@ -52,13 +106,19 @@ export function ToolCard({ item, cwd }: { item: ToolItem; cwd: string }) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-2 px-3 py-1.5 text-left"
+        className="flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-left focus-visible:bg-panel-3/60"
       >
-        <span className={`text-fg-2 transition-transform [&_svg]:size-3.5 ${open ? 'rotate-90' : ''}`}>
+        <span
+          className={`text-fg-2 transition-transform [&_svg]:size-3.5 ${open ? 'rotate-90' : ''}`}
+        >
           <IconChevron />
         </span>
-        <span className="text-accent/90 [&_svg]:size-3.5">
-          <IconTool />
+        <span
+          className={`flex size-5 shrink-0 items-center justify-center rounded-md [&_svg]:size-3 ${
+            failed ? 'bg-danger/15 text-danger' : 'bg-accent/12 text-accent'
+          }`}
+        >
+          <KindIcon />
         </span>
         {d.server && (
           <span
@@ -69,7 +129,7 @@ export function ToolCard({ item, cwd }: { item: ToolItem; cwd: string }) {
             {d.server}
           </span>
         )}
-        <span className="text-xs font-medium text-fg">{d.title}</span>
+        <span className="shrink-0 text-xs font-medium text-fg">{d.title}</span>
         <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-fg-2">{d.summary}</span>
         {d.stats && (
           <span className="font-mono text-[11px] tabular-nums" data-testid="tool-stats">
@@ -80,11 +140,25 @@ export function ToolCard({ item, cwd }: { item: ToolItem; cwd: string }) {
         <span
           role="status"
           aria-label={running ? 'En cours' : failed ? 'Échec' : 'Terminé'}
-          className={`size-1.5 shrink-0 rounded-full ${running ? 'thinking-dot bg-accent' : failed ? 'bg-danger' : 'bg-ok/80'}`}
-        />
+          className={`flex size-4 shrink-0 items-center justify-center rounded-full [&_svg]:size-2.5 ${
+            running
+              ? 'thinking-dot bg-accent/20 text-accent'
+              : failed
+                ? 'bg-danger/15 text-danger'
+                : 'bg-ok/15 text-ok'
+          }`}
+        >
+          {running ? (
+            <span className="size-1.5 rounded-full bg-accent" />
+          ) : failed ? (
+            <IconX />
+          ) : (
+            <IconCheck />
+          )}
+        </span>
       </button>
       {open && (
-        <div className="border-t border-line/70 px-3 pb-3">
+        <div className="border-t border-line/70 bg-bg/30 px-3 pb-3">
           {d.kind === 'bash' && (
             <>
               <Block label="Commande">{str(input['command'])}</Block>

@@ -191,6 +191,8 @@ export function GlobalShortcuts({ route }: { route: Route }) {
       e.preventDefault();
       const act = store.actions;
       switch (def.id) {
+        case 'new-window':
+          return window.lumio?.newWindow?.();
         case 'palette':
         case 'search':
           return act.setOverlay(store.getState().overlay === 'palette' ? null : 'palette');

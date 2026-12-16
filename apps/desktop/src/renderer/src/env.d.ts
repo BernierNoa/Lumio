@@ -24,6 +24,7 @@ declare global {
       };
       appInfo(): Promise<AppInfo>;
       openDataDir(): Promise<string | null>;
+      newWindow?(): void;
       update: {
         state(): Promise<UpdateState>;
         check(): Promise<void>;

@@ -54,6 +54,13 @@ export const keysOfRoute = (route: Route): string | undefined =>
 
 export const SHORTCUTS: ShortcutDef[] = [
   {
+    id: 'new-window',
+    group: 'Général',
+    label: 'Nouvelle fenêtre',
+    keys: 'Ctrl+Maj+N',
+    global: { key: 'n', shift: true },
+  },
+  {
     id: 'palette',
     group: 'Général',
     label: 'Palette de commandes',

@@ -54,6 +54,9 @@ let logFile: RotatingLog | undefined;
 let coreToken = '';
 /** Processus du cœur courant (change après un redémarrage) : destinataire de l'état du navigateur. */
 let coreChild: BrowserBridgeChild | undefined;
+/** Fenêtre propriétaire de la vue native du navigateur (une seule vue, rattachée à la fenêtre active). */
+let browserView: WebContentsView | undefined;
+let browserOwner: BrowserWindow | undefined;
 
 /**
  * Navigateur intégré (Phase 9) : une vue native unique, profil isolé `persist:lumio-browser`, sans Node ni preload.
@@ -61,7 +64,7 @@ let coreChild: BrowserBridgeChild | undefined;
  */
 const browser = new BrowserController({
   createView: () => {
-    const win = BrowserWindow.getAllWindows()[0];
+    const win = browserOwner ?? BrowserWindow.getAllWindows()[0];
     if (!win) throw new BrowserError('Fenêtre de Lumio indisponible');
     const ses = session.fromPartition('persist:lumio-browser');
     ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
@@ -82,6 +85,8 @@ const browser = new BrowserController({
       },
     });
     view.setBackgroundColor('#ffffff');
+    browserView = view;
+    browserOwner = win;
     win.contentView.addChildView(view);
     return {
       webContents: view.webContents as unknown as BrowserWebContents,
@@ -208,6 +213,16 @@ function createWindow(): void {
     return false;
   });
   win.once('ready-to-show', () => win.show());
+  win.on('close', () => {
+    if (browserOwner === win && browserView) {
+      try {
+        win.contentView.removeChildView(browserView);
+      } catch {
+        /* vue déjà détachée */
+      }
+      browserOwner = undefined;
+    }
+  });
 
   // Aucune navigation ni nouvelle fenêtre dans l'app : les liens externes partent au navigateur.
   win.webContents.setWindowOpenHandler(({ url }) => {
@@ -223,17 +238,13 @@ function createWindow(): void {
   else void win.loadFile(join(here, '../renderer/index.html'));
 }
 
-// Une seule instance à la fois (par dossier de données) : la seconde met la première au premier plan.
+// Une seule instance à la fois (par dossier de données) : relancer l'app ouvre une nouvelle fenêtre partageant le cœur.
 const selfTest = process.argv.includes('--self-test');
 if (!selfTest && !app.requestSingleInstanceLock()) {
   app.quit();
 } else if (!selfTest) {
   app.on('second-instance', () => {
-    const w = BrowserWindow.getAllWindows()[0];
-    if (!w) return;
-    if (w.isMinimized()) w.restore();
-    w.show();
-    w.focus();
+    if (app.hasSingleInstanceLock()) createWindow();
   });
 }
 
@@ -266,6 +277,20 @@ void app.whenReady().then(async () => {
   // passent par le core (WebSocket), qui relaie au processus principal.
   ipcMain.on('lumio:browser-bounds', (e, rect: unknown) => {
     if (!trusted(e.senderFrame?.url)) return;
+    const senderWin = BrowserWindow.fromWebContents(e.sender);
+    if (senderWin && !senderWin.isDestroyed()) {
+      if (!browserView) browserOwner = senderWin;
+      else if (browserOwner !== senderWin) {
+        try {
+          if (browserOwner && !browserOwner.isDestroyed())
+            browserOwner.contentView.removeChildView(browserView);
+          senderWin.contentView.addChildView(browserView);
+          browserOwner = senderWin;
+        } catch (err) {
+          log(`navigateur : ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
     const r = rect as { x?: unknown; y?: unknown; width?: unknown; height?: unknown } | null;
     const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : NaN);
     const box = r ? { x: num(r.x), y: num(r.y), width: num(r.width), height: num(r.height) } : null;
@@ -274,6 +299,10 @@ void app.whenReady().then(async () => {
     } catch (err) {
       log(`navigateur : ${err instanceof Error ? err.message : String(err)}`);
     }
+  });
+  ipcMain.on('lumio:new-window', (e) => {
+    if (!trusted(e.senderFrame?.url)) return;
+    createWindow();
   });
   ipcMain.on('lumio:browser-open-external', (e) => {
     if (!trusted(e.senderFrame?.url)) return;

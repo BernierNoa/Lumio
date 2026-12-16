@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('lumio', {
     ipcRenderer.invoke('lumio:app-info'),
   /** Ouvre le dossier de données dans l'explorateur (le chemin est connu du processus principal seul). */
   openDataDir: (): Promise<string | null> => ipcRenderer.invoke('lumio:open-data-dir'),
+  /** Ouvre une nouvelle fenêtre partageant le même cœur (aucune relance de l'application). */
+  newWindow: (): void => ipcRenderer.send('lumio:new-window'),
   /** Mise à jour automatique : état, recherche manuelle, redémarrage pour installer. */
   update: {
     state: (): Promise<UpdateState> => ipcRenderer.invoke('lumio:update-state'),

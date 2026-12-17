@@ -3,22 +3,41 @@ import { useAgentSessionIds } from '../agents/hooks';
 import { useLumyBadge, useLumySessionIds } from '../lumy/hooks';
 import { useChat } from '../chat/runtime';
 import { isWeb } from '../host/web-host';
+import { usePendingApprovals } from '../workflows/hooks';
 import { navigate, type Route } from '../router';
 import { IconMore } from './icons';
 import { activityOf } from './rail-state';
 import { ACTIVE, WEB_HIDDEN } from './Sidebar';
 
 /** Entrées toujours visibles dans la barre du bas ; les autres passent dans « Plus ». */
-const PRIMARY: Route[] = ['chat', 'code', 'projects', 'agents'];
+const PRIMARY: Route[] = ['chat', 'lumy', 'code', 'agents'];
 
-function Badge({ route }: { route: Route }) {
-  const sessions = useChat((s) => s.sessions);
-  const agentSessions = useAgentSessionIds();
-  const lumySessions = useLumySessionIds();
-  const lumyBadge = useLumyBadge();
-  const activity = activityOf(Object.values(sessions), route, agentSessions, lumySessions);
-  const waiting = route === 'lumy' ? lumyBadge.waiting : activity.waiting;
-  const working = route === 'lumy' ? (lumyBadge.working ? 1 : 0) : activity.working;
+/** Hauteur approximative de la barre d'onglets, au-delà de laquelle un écart de viewport signale le clavier. */
+const KEYBOARD_THRESHOLD_PX = 150;
+
+type Activity = { waiting: number; working: number };
+
+/**
+ * Activité d'une page : validations en attente (prioritaires) et travail en cours. Les workflows comptent
+ * leurs validations humaines ; Lumy utilise son propre compteur.
+ */
+function routeActivity(
+  route: Route,
+  sessions: ReadonlyArray<{ id?: string; kind: string; status: string }>,
+  agentSessions: ReadonlySet<string>,
+  lumySessions: ReadonlySet<string>,
+  lumyBadge: { waiting: number; working: boolean },
+  pendingApprovals: number,
+): Activity {
+  if (route === 'lumy') return { waiting: lumyBadge.waiting, working: lumyBadge.working ? 1 : 0 };
+  const activity = activityOf(sessions, route, agentSessions, lumySessions);
+  return {
+    waiting: activity.waiting + (route === 'workflows' ? pendingApprovals : 0),
+    working: activity.working,
+  };
+}
+
+function BadgeCount({ waiting, working }: Activity) {
   if (waiting > 0)
     return (
       <span
@@ -33,15 +52,66 @@ function Badge({ route }: { route: Route }) {
 }
 
 /**
+ * `true` quand le clavier virtuel semble ouvert : le viewport visuel est nettement plus court que la fenêtre
+ * ET le focus est dans un champ éditable. Sans `visualViewport` (jsdom, anciens navigateurs), reste `false`.
+ */
+function useVirtualKeyboardOpen(): boolean {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const vv = typeof window !== 'undefined' ? window.visualViewport : null;
+    if (!vv) return;
+    const isEditable = (el: Element | null): boolean =>
+      !!el &&
+      (el.tagName === 'INPUT' ||
+        el.tagName === 'TEXTAREA' ||
+        (el as HTMLElement).isContentEditable ||
+        el.getAttribute('contenteditable') === 'true');
+    const update = () =>
+      setOpen(
+        window.innerHeight - vv.height > KEYBOARD_THRESHOLD_PX && isEditable(document.activeElement),
+      );
+    update();
+    vv.addEventListener('resize', update);
+    document.addEventListener('focusin', update);
+    document.addEventListener('focusout', update);
+    return () => {
+      vv.removeEventListener('resize', update);
+      document.removeEventListener('focusin', update);
+      document.removeEventListener('focusout', update);
+    };
+  }, []);
+  return open;
+}
+
+/**
  * Navigation mobile (< 768 px) : barre d'onglets en bas de l'écran, à portée de pouce, qui remplace le rail latéral.
  * Respecte la zone sûre des téléphones à encoche / barre de geste (`env(safe-area-inset-bottom)`).
  */
 export function MobileTabBar({ route }: { route: Route }) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const keyboardOpen = useVirtualKeyboardOpen();
+  const sessions = useChat((s) => s.sessions);
+  const list = Object.values(sessions);
+  const agentSessions = useAgentSessionIds();
+  const lumySessions = useLumySessionIds();
+  const lumyBadge = useLumyBadge();
+  const pendingApprovals = usePendingApprovals();
+
   const visible = ACTIVE.filter((it) => !(isWeb() && WEB_HIDDEN.has(it.id)));
   const primary = visible.filter((it) => PRIMARY.includes(it.id));
   const more = visible.filter((it) => !PRIMARY.includes(it.id));
   const moreActive = more.some((it) => it.id === route);
+  const activityOfRoute = (id: Route) =>
+    routeActivity(id, list, agentSessions, lumySessions, lumyBadge, pendingApprovals);
+
+  // Badge agrégé sur « Plus » : somme des pages secondaires.
+  const moreActivity = more.reduce<Activity>(
+    (acc, it) => {
+      const a = activityOfRoute(it.id);
+      return { waiting: acc.waiting + a.waiting, working: acc.working + a.working };
+    },
+    { waiting: 0, working: 0 },
+  );
 
   useEffect(() => {
     if (!moreOpen) return;
@@ -61,6 +131,7 @@ export function MobileTabBar({ route }: { route: Route }) {
     icon: React.ReactNode,
     active: boolean,
     onClick: () => void,
+    activity: Activity,
   ) => (
     <button
       key={id}
@@ -81,7 +152,7 @@ export function MobileTabBar({ route }: { route: Route }) {
       {icon}
       <span>{label}</span>
       <span className="pointer-events-none absolute top-1.5 left-1/2 ml-2">
-        {id !== 'more' && <Badge route={id} />}
+        <BadgeCount {...activity} />
       </span>
     </button>
   );
@@ -98,7 +169,7 @@ export function MobileTabBar({ route }: { route: Route }) {
             role="dialog"
             aria-label="Plus de pages"
             onClick={(e) => e.stopPropagation()}
-            className="lumio-pop absolute inset-x-0 bottom-0 rounded-t-2xl border-t border-line-strong bg-panel px-3 pt-2 pb-[calc(env(safe-area-inset-bottom)+4.5rem)] shadow-[var(--shadow-pop)]"
+            className="lumio-pop absolute inset-x-0 bottom-0 max-h-[80dvh] overflow-y-auto rounded-t-2xl border-t border-line-strong bg-panel px-3 pt-2 pb-[calc(env(safe-area-inset-bottom)+4.5rem)] shadow-[var(--shadow-pop)]"
           >
             <div aria-hidden className="mx-auto mb-2 h-1 w-10 rounded-full bg-line-strong" />
             <ul className="grid grid-cols-1 gap-1">
@@ -115,7 +186,7 @@ export function MobileTabBar({ route }: { route: Route }) {
                   >
                     <span className={route === it.id ? 'text-accent' : ''}>{it.icon}</span>
                     <span className="flex-1">{it.label}</span>
-                    <Badge route={it.id} />
+                    <BadgeCount {...activityOfRoute(it.id)} />
                   </button>
                 </li>
               ))}
@@ -126,13 +197,28 @@ export function MobileTabBar({ route }: { route: Route }) {
       <nav
         aria-label="Fonctionnalités"
         data-testid="mobile-tabbar"
-        className="relative z-50 flex shrink-0 border-t border-line bg-panel-2 pb-[env(safe-area-inset-bottom)] md:hidden"
+        hidden={keyboardOpen && !moreOpen}
+        className="relative z-50 flex shrink-0 border-t border-line bg-panel-2/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
       >
         {primary.map((it) =>
-          tab(it.id, it.label, it.icon, route === it.id && !moreOpen, () => go(it.id)),
+          tab(
+            it.id,
+            it.label,
+            it.icon,
+            route === it.id && !moreOpen,
+            () => go(it.id),
+            activityOfRoute(it.id),
+          ),
         )}
         {more.length > 0 &&
-          tab('more', 'Plus', <IconMore />, moreActive || moreOpen, () => setMoreOpen((o) => !o))}
+          tab(
+            'more',
+            'Plus',
+            <IconMore />,
+            moreActive || moreOpen,
+            () => setMoreOpen((o) => !o),
+            moreActivity,
+          )}
       </nav>
     </>
   );

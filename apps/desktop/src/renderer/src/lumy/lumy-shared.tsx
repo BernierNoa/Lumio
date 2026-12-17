@@ -41,6 +41,82 @@ export function Badge({
   );
 }
 
+export function LumySwitch({
+  checked,
+  onChange,
+  label,
+  hint,
+  ariaLabel,
+  disabled,
+  testId,
+  compact,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  label?: string;
+  hint?: string;
+  ariaLabel?: string;
+  disabled?: boolean;
+  testId?: string;
+  compact?: boolean;
+}) {
+  const track = (
+    <span
+      aria-hidden
+      className={`relative inline-flex h-5.5 w-10 shrink-0 items-center rounded-full border transition-colors ${
+        checked ? 'border-accent bg-accent' : 'border-line bg-panel-3'
+      }`}
+    >
+      <span
+        className={`size-4.5 rounded-full bg-bg shadow-xs transition-transform ${
+          checked ? 'translate-x-4.5' : 'translate-x-0.5'
+        }`}
+      />
+    </span>
+  );
+
+  if (compact || (!label && !hint)) {
+    return (
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label={ariaLabel ?? label}
+        data-testid={testId}
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        className="group inline-flex min-h-10 shrink-0 cursor-pointer items-center gap-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-50"
+      >
+        {track}
+        {label && (
+          <span className="text-xs font-medium text-fg-2 transition-colors group-hover:text-fg">
+            {label}
+          </span>
+        )}
+      </button>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={ariaLabel}
+      data-testid={testId}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className="flex min-h-10 w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-line bg-panel-2/60 px-3.5 py-2.5 text-left transition-colors hover:bg-panel-3/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-50"
+    >
+      <span className="min-w-0 flex-1">
+        {label && <span className="block text-sm font-medium text-fg">{label}</span>}
+        {hint && <span className="mt-0.5 block text-xs text-fg-2">{hint}</span>}
+      </span>
+      {track}
+    </button>
+  );
+}
+
 export function Section({
   title,
   hint,
@@ -56,28 +132,38 @@ export function Section({
 }) {
   return (
     <section className="space-y-3">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+      <div className="flex items-start justify-between gap-3 max-sm:flex-col max-sm:items-stretch">
+        <div className="min-w-0 flex-1">
           <h2 className="flex items-center gap-2 text-sm font-semibold text-fg">
             {title}
             {count !== undefined && count > 0 && (
-              <span className="rounded-full bg-panel-3 px-1.5 text-[11px] font-medium text-fg-2">
+              <span className="inline-flex items-center rounded-full border border-accent/25 bg-accent/12 px-2 py-0.5 text-[11px] font-semibold tabular-nums text-accent">
                 {count}
               </span>
             )}
           </h2>
           {hint && <p className="mt-0.5 text-xs text-fg-2">{hint}</p>}
         </div>
-        {action}
+        {action && <div className="shrink-0 max-sm:self-start">{action}</div>}
       </div>
       {children}
     </section>
   );
 }
 
-export function EmptyState({ children }: { children: ReactNode }) {
+export function EmptyState({
+  children,
+  compact,
+}: {
+  children: ReactNode;
+  compact?: boolean;
+}) {
   return (
-    <p className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-sm text-fg-2">
+    <p
+      className={`rounded-xl border border-dashed border-line bg-panel/40 text-center text-fg-2 ${
+        compact ? 'px-3 py-3 text-xs' : 'px-4 py-6 text-sm'
+      }`}
+    >
       {children}
     </p>
   );
@@ -100,7 +186,7 @@ export function Pill({
       aria-pressed={active}
       data-testid={testId}
       onClick={onClick}
-      className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+      className={`cursor-pointer whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition-[color,background-color,border-color,transform] active:scale-[0.98] max-md:min-h-9 max-md:px-3.5 max-md:text-[13px] ${
         active
           ? 'border-accent bg-accent/15 text-accent'
           : 'border-line text-fg-2 hover:border-line-strong hover:text-fg'

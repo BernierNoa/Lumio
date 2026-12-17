@@ -124,4 +124,45 @@ describe('@lumio/ui — composants', () => {
     fireEvent.keyDown(screen.getByRole('button'), { key: 'Escape' });
     expect(screen.queryByRole('tooltip')).toBeNull();
   });
+
+  it('Tabs affiche le libellé court, une pastille colorée et un testId', () => {
+    render(
+      <Tabs
+        items={[
+          {
+            id: 'a',
+            label: 'Activité',
+            shortLabel: 'Act.',
+            badge: 3,
+            badgeTone: 'accent',
+            testId: 'tab-activity',
+            icon: <svg data-testid="tab-icon" />,
+          },
+          { id: 'b', label: 'Espaces', badge: 0 },
+        ]}
+        value="a"
+        onChange={() => {}}
+      />,
+    );
+    const tab = screen.getByTestId('tab-activity');
+    expect(tab).toHaveAttribute('role', 'tab');
+    expect(screen.getByTestId('tab-icon')).toBeInTheDocument();
+    expect(tab.querySelector('.sm\\:hidden')).toHaveTextContent('Act.');
+    const pill = screen.getByText('3');
+    expect(pill.className).toContain('text-accent');
+    expect(pill.className).toContain('bg-accent/20');
+    // un compteur à 0 n'affiche pas de pastille
+    expect(screen.getByRole('tab', { name: /Espaces/ }).querySelector('span.rounded-full')).toBeNull();
+  });
+
+  it('Tabs applique le ton « warn » à la pastille', () => {
+    render(
+      <Tabs
+        items={[{ id: 'x', label: 'Validations', badge: 2, badgeTone: 'warn' }]}
+        value="x"
+        onChange={() => {}}
+      />,
+    );
+    expect(screen.getByText('2').className).toContain('text-warn');
+  });
 });

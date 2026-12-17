@@ -20,7 +20,7 @@ import { CodeConversation } from '../code/CodeConversation';
 import { formatWhen } from '../chat/groups';
 import { useChat, useRuntime } from '../chat/runtime';
 import { ConfirmDialog } from '../shell/ConfirmDialog';
-import { IconBot, IconPlus, IconSend, IconTrash } from '../shell/icons';
+import { IconBot, IconClose, IconPlus, IconSend, IconTrash } from '../shell/icons';
 import {
   buildCron,
   describeCron,
@@ -144,18 +144,32 @@ export function Modal({
   }, [onClose]);
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade"
+      className="fixed inset-0 z-[60] flex items-end justify-center bg-bg/70 p-0 backdrop-blur-[2px] lumio-fade md:items-center md:p-4"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="flex max-h-[85vh] w-full max-w-lg flex-col rounded-2xl border border-line-strong bg-panel p-5 shadow-[var(--shadow-pop)] lumio-pop"
+        className="flex w-full flex-col border-t border-line-strong bg-panel p-5 shadow-[var(--shadow-pop)] lumio-pop max-md:max-h-[92dvh] max-md:rounded-t-2xl max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pb-[calc(env(safe-area-inset-bottom)+1rem)] lumy-sheet md:max-h-[85dvh] md:max-w-lg md:rounded-2xl md:border"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2 className="mb-4 text-base font-semibold">{title}</h2>
-        <div className="min-h-0 overflow-y-auto">{children}</div>
+        <div
+          aria-hidden
+          className="mx-auto mb-3 h-1 w-10 shrink-0 rounded-full bg-line-strong md:hidden"
+        />
+        <div className="mb-4 flex shrink-0 items-center justify-between gap-3">
+          <h2 className="text-base font-semibold">{title}</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fermer"
+            className="-mr-1.5 inline-flex size-9 shrink-0 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg"
+          >
+            <IconClose />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
       </div>
     </div>
   );
@@ -199,21 +213,29 @@ export function Toggle({
 }) {
   return (
     <label
-      className={`flex items-start gap-3 rounded-lg border border-line px-3 py-2.5 ${
+      className={`flex min-h-11 items-center justify-between gap-3 rounded-lg border border-line px-3 py-2.5 ${
         disabled ? 'opacity-60' : 'cursor-pointer hover:bg-panel-3'
       }`}
     >
-      <input
-        type="checkbox"
-        className="mt-0.5 accent-[var(--color-accent)]"
-        checked={checked}
-        disabled={disabled}
-        data-testid={testId}
-        onChange={(e) => onChange(e.target.checked)}
-      />
-      <span>
+      <span className="min-w-0 flex-1">
         <span className="block text-sm text-fg">{label}</span>
         <span className="block text-xs text-fg-2">{hint}</span>
+      </span>
+      <span className="relative inline-flex shrink-0 items-center">
+        <input
+          type="checkbox"
+          className="sr-only peer"
+          checked={checked}
+          disabled={disabled}
+          data-testid={testId}
+          onChange={(e) => onChange(e.target.checked)}
+        />
+        <span
+          aria-hidden
+          className="inline-flex h-5.5 w-10 shrink-0 items-center rounded-full border border-line-strong bg-panel-3 transition-colors peer-checked:border-accent-btn peer-checked:bg-accent-btn peer-focus-visible:ring-2 peer-focus-visible:ring-accent/35 peer-checked:[&>span]:translate-x-5 peer-checked:[&>span]:bg-bg"
+        >
+          <span className="size-4 translate-x-0.5 rounded-full bg-fg-2 transition-transform" />
+        </span>
       </span>
     </label>
   );

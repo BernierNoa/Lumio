@@ -50,6 +50,68 @@ function SpaceIcon({ icon }: { icon: string }) {
   );
 }
 
+/** Lignes « libellé — valeur » avec statut ; empilées proprement sur mobile. */
+function ItemsList({ items }: { items: LumySpaceItem[] }) {
+  return (
+    <ul className="divide-y divide-line rounded-lg border border-line bg-panel-2">
+      {items.map((item) => (
+        <li key={item.id} className="flex items-start gap-2.5 px-3 py-2">
+          <span
+            className={`mt-1.5 size-2 shrink-0 rounded-full ${DOT_CLS[item.status]}`}
+            role="img"
+            aria-label={STATUS_OPTIONS.find((o) => o.value === item.status)?.label}
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <span className="min-w-0 break-words text-sm text-fg-2">{item.label}</span>
+              <span className="min-w-0 break-words text-sm font-medium text-fg">{item.value}</span>
+            </div>
+            {item.detail && <p className="text-xs text-fg-muted">{item.detail}</p>}
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Sélecteur d'icône : rangée des icônes connues + champ libre pour un emoji. */
+function IconPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const customValue = ICONS[value] ? '' : value;
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Icônes de l’espace">
+        {Object.entries(ICONS).map(([name, Icon]) => {
+          const active = value === name;
+          return (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={active}
+              aria-label={`Icône ${name}`}
+              title={name}
+              onClick={() => onChange(name)}
+              className={`grid size-10 place-items-center rounded-xl border transition-colors ${
+                active
+                  ? 'border-accent bg-accent/15 text-accent'
+                  : 'border-line bg-panel-2 text-fg-2 hover:border-line-strong hover:text-fg'
+              }`}
+            >
+              <Icon />
+            </button>
+          );
+        })}
+      </div>
+      <Input
+        value={customValue}
+        maxLength={16}
+        placeholder="Ou un emoji, ex. 🚀"
+        aria-label="Emoji personnalisé"
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </div>
+  );
+}
+
 function draftOf(space: LumySpace, patch: Partial<LumySpace> = {}) {
   return {
     id: space.id,
@@ -109,21 +171,19 @@ function SpaceEditor({ space, onClose }: { space: LumySpace | null; onClose: () 
           if (title.trim()) void submit();
         }}
       >
-        <div className="grid grid-cols-[1fr_8rem] gap-3">
-          <Field label="Titre">
-            <Input
-              autoFocus
-              value={title}
-              maxLength={80}
-              placeholder="ex. Suivi du budget"
-              data-testid="lumy-space-title"
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </Field>
-          <Field label="Icône" hint="nom ou emoji">
-            <Input value={icon} maxLength={16} onChange={(e) => setIcon(e.target.value)} />
-          </Field>
-        </div>
+        <Field label="Titre">
+          <Input
+            autoFocus
+            value={title}
+            maxLength={80}
+            placeholder="ex. Suivi du budget"
+            data-testid="lumy-space-title"
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </Field>
+        <Field label="Icône">
+          <IconPicker value={icon} onChange={setIcon} />
+        </Field>
         <Field label="Description" hint="facultative">
           <Input
             value={description}
@@ -138,6 +198,7 @@ function SpaceEditor({ space, onClose }: { space: LumySpace | null; onClose: () 
             <Button
               variant="ghost"
               size="sm"
+              className="max-md:min-h-9"
               disabled={items.length >= 50}
               onClick={() =>
                 setItems((l) => [
@@ -179,7 +240,7 @@ function SpaceEditor({ space, onClose }: { space: LumySpace | null; onClose: () 
                   type="button"
                   aria-label="Retirer l’élément"
                   onClick={() => setItems((l) => l.filter((i) => i.id !== item.id))}
-                  className="justify-self-end rounded-md p-1.5 text-fg-2 hover:text-danger"
+                  className="grid size-9 place-items-center justify-self-end rounded-md text-fg-2 hover:text-danger"
                 >
                   <IconTrash />
                 </button>
@@ -215,21 +276,26 @@ function SpaceEditor({ space, onClose }: { space: LumySpace | null; onClose: () 
             onChange={(e) => setContent(e.target.value)}
           />
         </Field>
-        <label className="flex cursor-pointer items-center gap-2 text-sm text-fg">
+        <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm text-fg">
           <input
             type="checkbox"
-            className="accent-[var(--color-accent)]"
+            className="size-4 accent-[var(--color-accent)]"
             checked={pinned}
             onChange={(e) => setPinned(e.target.checked)}
           />
           Épingler cet espace
         </label>
         {error && <p className="text-sm text-danger">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
+        <div className="flex justify-end gap-2 max-sm:flex-col-reverse">
+          <Button variant="ghost" className="max-sm:flex-1 max-md:min-h-10" onClick={onClose}>
             Annuler
           </Button>
-          <Button type="submit" disabled={!title.trim() || busy} data-testid="lumy-space-save">
+          <Button
+            type="submit"
+            className="max-sm:flex-1 max-md:min-h-10"
+            disabled={!title.trim() || busy}
+            data-testid="lumy-space-save"
+          >
             {space ? 'Enregistrer' : 'Créer l’espace'}
           </Button>
         </div>
@@ -238,10 +304,45 @@ function SpaceEditor({ space, onClose }: { space: LumySpace | null; onClose: () 
   );
 }
 
+/** Lecture confortable d'un espace (Markdown complet + items), en bottom sheet sur mobile. */
+function SpaceReaderModal({
+  space,
+  onClose,
+  onEdit,
+}: {
+  space: LumySpace;
+  onClose: () => void;
+  onEdit: () => void;
+}) {
+  return (
+    <Modal title={space.title} onClose={onClose}>
+      <div className="space-y-4" data-testid="lumy-space-reader">
+        {space.description && <p className="text-sm text-fg-2">{space.description}</p>}
+        {space.items.length > 0 && <ItemsList items={space.items} />}
+        {space.content ? (
+          <div className="text-sm leading-relaxed">
+            <Markdown text={space.content} />
+          </div>
+        ) : (
+          <p className="text-xs text-fg-2">Cet espace n’a pas encore de contenu.</p>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+          <span className="text-xs text-fg-muted">Mis à jour {fmtRelative(space.updatedAt)}</span>
+          <Button variant="ghost" size="sm" className="max-md:min-h-10" onClick={onEdit}>
+            <IconPencil />
+            Modifier
+          </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 function SpaceCard({ space, onEdit }: { space: LumySpace; onEdit: (s: LumySpace) => void }) {
   const { lumy } = useRuntime();
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [reading, setReading] = useState(false);
   const act = (fn: () => Promise<unknown>) => {
     setError(null);
     return fn().catch((e: unknown) => setError(errText(e)));
@@ -249,7 +350,7 @@ function SpaceCard({ space, onEdit }: { space: LumySpace; onEdit: (s: LumySpace)
   return (
     <article
       data-testid="lumy-space"
-      className={`flex flex-col rounded-xl border bg-panel p-4 ${space.pinned ? 'border-accent/50' : 'border-line'}`}
+      className={`flex flex-col rounded-xl border bg-panel p-4 max-md:p-3.5 ${space.pinned ? 'border-accent/50' : 'border-line'}`}
     >
       <header className="flex items-start gap-3">
         <SpaceIcon icon={space.icon} />
@@ -267,44 +368,48 @@ function SpaceCard({ space, onEdit }: { space: LumySpace; onEdit: (s: LumySpace)
           onClick={() =>
             void act(() => lumy.upsertSpace(draftOf(space, { pinned: !space.pinned })))
           }
-          className={`rounded-md px-1.5 py-1 text-xs font-medium ${space.pinned ? 'bg-accent/15 text-accent' : 'text-fg-2 hover:text-fg'}`}
+          className={`inline-flex min-h-9 shrink-0 items-center rounded-md px-2 text-xs font-medium ${space.pinned ? 'bg-accent/15 text-accent' : 'text-fg-2 hover:text-fg'}`}
         >
           {space.pinned ? 'Épinglé' : 'Épingler'}
         </button>
       </header>
 
       {space.items.length > 0 && (
-        <ul className="mt-3 divide-y divide-line rounded-lg border border-line bg-panel-2">
-          {space.items.map((item) => (
-            <li key={item.id} className="flex items-start gap-2.5 px-3 py-2">
-              <span
-                className={`mt-1.5 size-2 shrink-0 rounded-full ${DOT_CLS[item.status]}`}
-                role="img"
-                aria-label={STATUS_OPTIONS.find((o) => o.value === item.status)?.label}
-              />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="truncate text-sm text-fg-2">{item.label}</span>
-                  <span className="shrink-0 text-sm font-medium text-fg">{item.value}</span>
-                </div>
-                {item.detail && <p className="text-xs text-fg-muted">{item.detail}</p>}
-              </div>
-            </li>
-          ))}
-        </ul>
+        <div className="mt-3">
+          <ItemsList items={space.items} />
+        </div>
       )}
 
       {space.content && (
-        <div className="mt-3 max-h-72 overflow-y-auto text-sm">
+        <div className="relative mt-3 max-h-44 overflow-hidden text-sm">
           <Markdown text={space.content} />
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-linear-to-t from-panel to-transparent"
+          />
         </div>
       )}
       {error && <p className="mt-2 text-xs text-danger">{error}</p>}
-      <footer className="mt-auto flex items-center gap-2 pt-3">
+      <footer className="mt-auto flex flex-wrap items-center gap-2 pt-3">
         <span className="mr-auto text-xs text-fg-muted">
           Mis à jour {fmtRelative(space.updatedAt)}
         </span>
-        <Button variant="ghost" size="sm" onClick={() => onEdit(space)}>
+        {space.content && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="max-sm:flex-1 max-md:min-h-9"
+            onClick={() => setReading(true)}
+          >
+            Lire tout
+          </Button>
+        )}
+        <Button
+          variant="ghost"
+          size="sm"
+          className="max-sm:flex-1 max-md:min-h-9"
+          onClick={() => onEdit(space)}
+        >
           <IconPencil />
           Modifier
         </Button>
@@ -312,11 +417,21 @@ function SpaceCard({ space, onEdit }: { space: LumySpace; onEdit: (s: LumySpace)
           type="button"
           aria-label={`Supprimer l’espace ${space.title}`}
           onClick={() => setRemoving(true)}
-          className="rounded-md p-1.5 text-fg-2 hover:text-danger"
+          className="grid size-9 place-items-center rounded-md text-fg-2 hover:text-danger"
         >
           <IconTrash />
         </button>
       </footer>
+      {reading && (
+        <SpaceReaderModal
+          space={space}
+          onClose={() => setReading(false)}
+          onEdit={() => {
+            setReading(false);
+            onEdit(space);
+          }}
+        />
+      )}
       {removing && (
         <ConfirmDialog
           title="Supprimer cet espace ?"
@@ -346,11 +461,11 @@ export function LumySpacesTab() {
   );
   return (
     <div
-      className="mx-auto w-full max-w-5xl space-y-4 px-6 py-6 max-md:px-4"
+      className="mx-auto w-full max-w-5xl space-y-4 px-6 py-5 pb-8 max-md:px-3.5 max-md:py-4"
       data-testid="lumy-spaces"
     >
-      <div className="flex items-start justify-between gap-3">
-        <div>
+      <div className="flex items-start justify-between gap-3 max-sm:flex-col max-sm:items-stretch">
+        <div className="min-w-0">
           <h2 className="text-sm font-semibold text-fg">Espaces vivants</h2>
           <p className="mt-0.5 text-xs text-fg-2">
             Des pages persistantes que Lumy met à jour pour toi : suivis, tableaux de bord, notes.
@@ -359,6 +474,7 @@ export function LumySpacesTab() {
         <Button
           variant="ghost"
           size="sm"
+          className="max-sm:w-full max-md:min-h-10"
           data-testid="lumy-space-new"
           onClick={() => setEditing('new')}
         >
@@ -371,7 +487,7 @@ export function LumySpacesTab() {
           Aucun espace pour l’instant. Demande à Lumy d’en créer un, ou crée le tien.
         </EmptyState>
       ) : (
-        <div className="grid grid-cols-2 items-start gap-4 max-lg:grid-cols-1">
+        <div className="grid grid-cols-2 items-start gap-4 max-lg:grid-cols-1 max-md:gap-3">
           {list.map((s) => (
             <SpaceCard key={s.id} space={s} onEdit={setEditing} />
           ))}

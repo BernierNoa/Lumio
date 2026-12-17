@@ -1,9 +1,17 @@
-import { useRef, type KeyboardEvent } from 'react';
+import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { cn } from '../cn';
 
 export interface TabItem {
   id: string;
   label: string;
+  /** Libellé court affiché sur mobile (< 640 px) si renseigné. */
+  shortLabel?: string;
+  icon?: ReactNode;
+  /** Compteur compact affiché en pastille à droite du libellé. */
+  badge?: number;
+  /** Couleur de la pastille ('neutral' | 'accent' | 'warn'). */
+  badgeTone?: 'neutral' | 'accent' | 'warn';
+  testId?: string;
 }
 
 export interface TabsProps {
@@ -11,10 +19,17 @@ export interface TabsProps {
   value: string;
   onChange: (id: string) => void;
   label?: string;
+  className?: string;
 }
 
+const badgeToneClass: Record<NonNullable<TabItem['badgeTone']>, string> = {
+  neutral: 'bg-panel-2 text-fg-2',
+  accent: 'bg-accent/20 text-accent',
+  warn: 'bg-warn/20 text-warn',
+};
+
 /** Onglets accessibles : flèches ←/→, Début/Fin, `roving tabindex`. */
-export function Tabs({ items, value, onChange, label = 'Onglets' }: TabsProps) {
+export function Tabs({ items, value, onChange, label = 'Onglets', className }: TabsProps) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
 
   function onKey(e: KeyboardEvent, index: number) {
@@ -40,10 +55,14 @@ export function Tabs({ items, value, onChange, label = 'Onglets' }: TabsProps) {
     <div
       role="tablist"
       aria-label={label}
-      className="inline-flex gap-0.5 rounded-lg border border-line/70 bg-panel-2/90 p-0.5"
+      className={cn(
+        'inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border border-line/70 bg-panel-2/90 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+        className,
+      )}
     >
       {items.map((item, i) => {
         const selected = item.id === value;
+        const showBadge = item.badge !== undefined && item.badge > 0;
         return (
           <button
             key={item.id}
@@ -54,16 +73,35 @@ export function Tabs({ items, value, onChange, label = 'Onglets' }: TabsProps) {
             type="button"
             aria-selected={selected}
             tabIndex={selected ? 0 : -1}
+            data-testid={item.testId}
             onClick={() => onChange(item.id)}
             onKeyDown={(e) => onKey(e, i)}
             className={cn(
-              'h-7 rounded-md px-3 text-xs font-medium transition-colors',
+              'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-medium transition-all h-7.5 max-md:h-9 max-md:px-3 [&_svg]:size-3.5',
               selected
-                ? 'bg-panel-3 text-fg shadow-xs'
-                : 'text-fg-2 hover:text-fg',
+                ? 'bg-panel-3 text-fg shadow-xs ring-1 ring-line/60'
+                : 'text-fg-2 hover:text-fg hover:bg-panel-3/40',
             )}
           >
-            {item.label}
+            {item.icon}
+            {item.shortLabel !== undefined ? (
+              <>
+                <span className="max-sm:hidden">{item.label}</span>
+                <span className="sm:hidden">{item.shortLabel}</span>
+              </>
+            ) : (
+              item.label
+            )}
+            {showBadge ? (
+              <span
+                className={cn(
+                  'rounded-full px-1.5 py-px text-[10px] leading-4 font-semibold',
+                  badgeToneClass[item.badgeTone ?? 'neutral'],
+                )}
+              >
+                {item.badge}
+              </span>
+            ) : null}
           </button>
         );
       })}

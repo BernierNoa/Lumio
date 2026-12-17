@@ -24,7 +24,7 @@ export function ConfirmDialog({
   }, [onCancel]);
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade"
+      className="fixed inset-0 z-[70] flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade"
       onClick={onCancel}
     >
       <div

@@ -19,7 +19,7 @@ import {
 import { Field, Toggle, textareaCls } from '../agents/AgentsView';
 import { useChat, useRuntime } from '../chat/runtime';
 import { ConfirmDialog } from '../shell/ConfirmDialog';
-import { IconPlus, IconTrash } from '../shell/icons';
+import { IconCheck, IconPlus, IconTrash } from '../shell/icons';
 import { useLumy } from './hooks';
 import { LumyOrb } from './LumyOrb';
 import { errText } from './lumy-shared';
@@ -50,6 +50,14 @@ const AUTONOMY: Array<{ id: LumyAutonomy; label: string; text: string; badge?: s
   },
 ];
 
+/** Raccourcis de navigation rapide vers les cartes du formulaire (utile sur mobile). */
+const SECTIONS: Array<{ id: string; label: string }> = [
+  { id: 'lumy-sec-identity', label: 'Identité' },
+  { id: 'lumy-sec-autonomy', label: 'Autonomie' },
+  { id: 'lumy-sec-engine', label: 'Moteur' },
+  { id: 'lumy-sec-session', label: 'Session' },
+];
+
 const EFFORTS: Array<{ value: string; label: string }> = [
   { value: '', label: 'Effort par défaut' },
   { value: 'low', label: 'Faible' },
@@ -65,9 +73,22 @@ const MEMORY: Array<{ value: LumyProfile['memoryMode']; label: string }> = [
   { value: 'read_write', label: 'Lecture et écriture' },
 ];
 
-function Card({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+function Card({
+  id,
+  title,
+  hint,
+  children,
+}: {
+  id: string;
+  title: string;
+  hint?: string;
+  children: ReactNode;
+}) {
   return (
-    <section className="space-y-4 rounded-xl border border-line bg-panel p-5">
+    <section
+      id={id}
+      className="scroll-mt-4 space-y-4 rounded-xl border border-line bg-panel p-5 max-md:p-4"
+    >
       <div>
         <h2 className="text-sm font-semibold text-fg">{title}</h2>
         {hint && <p className="mt-0.5 text-xs text-fg-2">{hint}</p>}
@@ -79,6 +100,10 @@ function Card({ title, hint, children }: { title: string; hint?: string; childre
 
 function sameRules(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((r, i) => r === b[i]);
+}
+
+function jumpTo(id: string) {
+  document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function SettingsForm({ profile }: { profile: LumyProfile }) {
@@ -163,16 +188,39 @@ function SettingsForm({ profile }: { profile: LumyProfile }) {
     setNewRule('');
   }
 
+  // Barre flottante : visible seulement tant qu'il y a une modification ou une erreur.
+  const showBar = dirty || Boolean(error);
+
   return (
     <form
-      className="mx-auto w-full max-w-3xl space-y-6 px-6 py-6 max-md:px-4"
+      className="mx-auto w-full max-w-3xl space-y-6 px-6 py-5 pb-10 max-md:px-3.5 max-md:py-4"
       data-testid="lumy-settings"
       onSubmit={(e) => {
         e.preventDefault();
         if (dirty && valid) void save();
       }}
     >
-      <Card title="Identité & apparence" hint="Comment Lumy se présente à toi.">
+      <nav
+        aria-label="Sections des réglages"
+        className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1"
+      >
+        {SECTIONS.map((s) => (
+          <button
+            key={s.id}
+            type="button"
+            onClick={() => jumpTo(s.id)}
+            className="shrink-0 cursor-pointer whitespace-nowrap rounded-full border border-line px-2.5 py-1 text-xs font-medium text-fg-2 transition-colors hover:border-line-strong hover:text-fg max-md:min-h-9 max-md:px-3.5 max-md:text-[13px]"
+          >
+            {s.label}
+          </button>
+        ))}
+      </nav>
+
+      <Card
+        id="lumy-sec-identity"
+        title="Identité & apparence"
+        hint="Comment Lumy se présente à toi."
+      >
         <div className="grid grid-cols-2 gap-4 max-md:grid-cols-1">
           <Field label="Nom">
             <Input
@@ -222,13 +270,21 @@ function SettingsForm({ profile }: { profile: LumyProfile }) {
                   aria-checked={on}
                   data-testid={`lumy-orb-${o.id}`}
                   onClick={() => set('orbStyle', o.id)}
-                  className={`flex flex-col items-center gap-2 rounded-xl border px-2 py-3 text-center transition-colors ${
+                  className={`relative flex flex-col items-center gap-2 rounded-xl border px-2 py-3 text-center transition-colors ${
                     on
-                      ? 'border-accent bg-accent/10'
+                      ? 'border-accent bg-accent/10 shadow-[var(--shadow-card)]'
                       : 'border-line hover:border-line-strong hover:bg-panel-3'
                   }`}
                 >
-                  <LumyOrb style={o.id} status={status} size="lg" />
+                  {on && (
+                    <span
+                      aria-hidden
+                      className="absolute top-2 right-2 grid size-5 place-items-center rounded-full bg-accent text-ink"
+                    >
+                      <IconCheck />
+                    </span>
+                  )}
+                  <LumyOrb style={o.id} status={status} size="md" />
                   <span className="text-sm font-medium text-fg">{o.label}</span>
                   <span className="text-xs text-fg-2">{o.hint}</span>
                 </button>
@@ -259,6 +315,7 @@ function SettingsForm({ profile }: { profile: LumyProfile }) {
       </Card>
 
       <Card
+        id="lumy-sec-autonomy"
         title="Autonomie & garde-fous"
         hint="Jusqu’où Lumy peut agir sans te demander ton accord."
       >
@@ -277,19 +334,27 @@ function SettingsForm({ profile }: { profile: LumyProfile }) {
                 aria-checked={on}
                 data-testid={`lumy-autonomy-${a.id}`}
                 onClick={() => set('autonomy', a.id)}
-                className={`flex flex-col items-start gap-1.5 rounded-xl border p-3.5 text-left transition-colors ${
+                className={`flex min-h-11 flex-col items-start gap-1.5 rounded-xl border p-3.5 text-left transition-colors ${
                   on
                     ? 'border-accent bg-accent/10'
                     : 'border-line hover:border-line-strong hover:bg-panel-3'
                 }`}
               >
-                <span className="flex w-full items-center justify-between gap-2">
+                <span className="flex w-full items-center gap-2">
                   <span className="text-sm font-semibold text-fg">{a.label}</span>
                   {a.badge && (
                     <span className="rounded-md border border-accent/35 bg-accent/10 px-1.5 text-[10px] font-medium text-accent">
                       {a.badge}
                     </span>
                   )}
+                  <span
+                    aria-hidden
+                    className={`ml-auto grid size-5 shrink-0 place-items-center rounded-full border ${
+                      on ? 'border-accent bg-accent text-ink' : 'border-line-strong'
+                    }`}
+                  >
+                    {on && <IconCheck />}
+                  </span>
                 </span>
                 <span className="text-xs text-fg-2">{a.text}</span>
               </button>
@@ -298,8 +363,8 @@ function SettingsForm({ profile }: { profile: LumyProfile }) {
         </div>
 
         <div className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-medium text-fg">Règles & limites</h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="min-w-0 text-sm font-medium text-fg">Règles & limites</h3>
             <Button
               variant="ghost"
               size="sm"
@@ -331,7 +396,7 @@ function SettingsForm({ profile }: { profile: LumyProfile }) {
                         form.rules.filter((_, j) => j !== i),
                       )
                     }
-                    className="shrink-0 rounded-md p-1 text-fg-2 hover:text-danger"
+                    className="-my-1 grid size-9 shrink-0 place-items-center rounded-md text-fg-2 transition-colors hover:bg-danger/10 hover:text-danger"
                   >
                     <IconTrash />
                   </button>
@@ -341,6 +406,7 @@ function SettingsForm({ profile }: { profile: LumyProfile }) {
           )}
           <div className="flex gap-2">
             <Input
+              className="min-w-0 flex-1"
               value={newRule}
               maxLength={400}
               placeholder="Ajouter une règle, ex. Ne contacte jamais mes clients sans mon accord."
@@ -356,17 +422,23 @@ function SettingsForm({ profile }: { profile: LumyProfile }) {
             />
             <Button
               variant="ghost"
+              aria-label="Ajouter la règle"
+              className="max-sm:size-10 max-sm:p-0"
               disabled={!newRule.trim() || form.rules.length >= 40}
               onClick={addRule}
             >
               <IconPlus />
-              Ajouter
+              <span className="max-sm:hidden">Ajouter</span>
             </Button>
           </div>
         </div>
       </Card>
 
-      <Card title="Moteur & connexions" hint="Le modèle qui anime Lumy et ce à quoi elle a accès.">
+      <Card
+        id="lumy-sec-engine"
+        title="Moteur & connexions"
+        hint="Le modèle qui anime Lumy et ce à quoi elle a accès."
+      >
         <div className="grid grid-cols-2 gap-4 max-md:grid-cols-1">
           <Field label="Fournisseur" hint="changer repart d’une conversation neuve">
             <Select
@@ -442,32 +514,15 @@ function SettingsForm({ profile }: { profile: LumyProfile }) {
         />
       </Card>
 
-      <div className="sticky bottom-0 z-10 flex items-center justify-end gap-3 border-t border-line bg-bg py-3">
-        {error && <p className="mr-auto text-sm text-danger">{error}</p>}
-        {saved && !dirty && <span className="text-xs text-fg-2">Enregistré</span>}
-        <Button
-          variant="ghost"
-          disabled={!dirty}
-          onClick={() => {
-            setForm(profile);
-            setError(null);
-          }}
-        >
-          Annuler
-        </Button>
-        <Button type="submit" disabled={!dirty || !valid} data-testid="lumy-settings-save">
-          Enregistrer
-        </Button>
-      </div>
-
-      <Card title="Session" hint="La conversation principale de Lumy.">
+      <Card id="lumy-sec-session" title="Session" hint="La conversation principale de Lumy.">
         <p className="text-sm text-fg-2">
           Repartir d’une conversation neuve efface seulement le fil de discussion. Ta mémoire, les
           routines, les missions et les espaces sont conservés.
         </p>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <Button
             variant="danger"
+            className="max-sm:w-full max-md:min-h-11"
             data-testid="lumy-reset-session"
             onClick={() => setResetting(true)}
           >
@@ -476,6 +531,50 @@ function SettingsForm({ profile }: { profile: LumyProfile }) {
           {resetDone && <span className="text-xs text-ok">Nouvelle conversation créée.</span>}
         </div>
       </Card>
+
+      {showBar ? (
+        <div
+          className="lumio-pop sticky bottom-3 z-20 flex items-center gap-3 rounded-2xl border border-accent/40 bg-panel/95 px-4 py-2.5 backdrop-blur-md shadow-[var(--shadow-pop)] max-md:gap-2 max-md:px-3"
+          data-testid="lumy-save-bar"
+        >
+          {error ? (
+            <p role="alert" className="mr-auto min-w-0 text-xs text-danger sm:text-sm">
+              {error}
+            </p>
+          ) : (
+            <p className="mr-auto hidden text-sm font-medium text-fg sm:block">
+              Modifications non enregistrées
+            </p>
+          )}
+          <Button
+            variant="ghost"
+            className="max-md:min-h-10"
+            disabled={!dirty && !error}
+            onClick={() => {
+              setForm(profile);
+              setError(null);
+            }}
+          >
+            Annuler
+          </Button>
+          <Button
+            type="submit"
+            className="max-md:min-h-10"
+            disabled={!dirty || !valid}
+            data-testid="lumy-settings-save"
+          >
+            Enregistrer
+          </Button>
+        </div>
+      ) : (
+        saved && (
+          <p role="status" className="flex items-center justify-end gap-1.5 text-xs text-ok">
+            <IconCheck />
+            Enregistré
+          </p>
+        )
+      )}
+
       {resetting && (
         <ConfirmDialog
           title="Nouvelle conversation principale ?"

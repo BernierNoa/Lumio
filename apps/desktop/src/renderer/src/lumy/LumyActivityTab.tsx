@@ -8,7 +8,7 @@ import type {
   LumyTaskPriority,
   LumyTaskStatus,
 } from '@lumio/protocol';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Field, textareaCls } from '../agents/AgentsView';
 import { Markdown } from '../chat/Markdown';
 import { useRuntime } from '../chat/runtime';
@@ -36,10 +36,20 @@ import {
   type Tone,
 } from './lumy-shared';
 
+/** Filtre de l'onglet Activité : quelle section afficher. */
+export type LumyActivityView = 'all' | 'approvals' | 'tasks' | 'inbox';
+
 const RISK: Record<LumyApprovalRisk, { label: string; tone: Tone }> = {
   low: { label: 'Faible', tone: 'ok' },
   medium: { label: 'Moyen', tone: 'warn' },
   high: { label: 'Élevé', tone: 'danger' },
+};
+
+/** Liseré gauche selon le risque : signale en un coup d'œil les validations urgentes. */
+const RISK_EDGE: Record<LumyApprovalRisk, string> = {
+  low: 'border-l-ok',
+  medium: 'border-l-warn',
+  high: 'border-l-danger',
 };
 
 const TASK_STATUS: Record<LumyTaskStatus, { label: string; tone: Tone }> = {
@@ -75,6 +85,26 @@ const APPROVAL_DECIDED: Record<
   expired: { label: 'Expirée', tone: 'neutral' },
 };
 
+const ACTIVE_TASK_STATUSES: readonly LumyTaskStatus[] = ['queued', 'running', 'waiting_approval'];
+
+// --- Données dérivées (partagées entre la barre de filtres et les sections) ---
+
+function pendingApprovalsOf(approvals: LumyApproval[] | undefined): LumyApproval[] {
+  return (approvals ?? [])
+    .filter((a) => a.status === 'pending')
+    .sort((a, b) => b.createdAt - a.createdAt);
+}
+
+function activeTasksOf(tasks: LumyTask[] | undefined): LumyTask[] {
+  return [...(tasks ?? [])]
+    .filter((t) => ACTIVE_TASK_STATUSES.includes(t.status))
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+function visibleInboxOf(inbox: LumyInboxItem[] | undefined): LumyInboxItem[] {
+  return (inbox ?? []).filter((i) => !i.archived);
+}
+
 /** Exécute une action asynchrone en exposant l'erreur à afficher. */
 function useAction() {
   const [error, setError] = useState<string | null>(null);
@@ -95,6 +125,45 @@ function useAction() {
   return { error, pending, run };
 }
 
+/** Bouton de section repliable (historique, livrable, passées…). */
+function Disclosure({
+  open,
+  onToggle,
+  children,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-expanded={open}
+      onClick={onToggle}
+      className="flex items-center gap-1 rounded-md text-xs font-medium text-fg-2 hover:text-fg max-md:min-h-9 max-md:px-1"
+    >
+      <span className={`transition-transform ${open ? 'rotate-90' : ''}`}>
+        <IconChevron />
+      </span>
+      {children}
+    </button>
+  );
+}
+
+/** Compteur discret affiché dans une pastille de filtre (rien si 0). */
+function CountBadge({ n, tone = 'accent' }: { n: number; tone?: 'accent' | 'warn' }) {
+  if (n <= 0) return null;
+  return (
+    <span
+      className={`ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full px-1.5 text-[10px] leading-4 font-semibold tabular-nums ${
+        tone === 'warn' ? 'bg-warn/20 text-warn' : 'bg-accent/20 text-accent'
+      }`}
+    >
+      {n}
+    </span>
+  );
+}
+
 // --- Approbations ---
 
 function ApprovalCard({ approval }: { approval: LumyApproval }) {
@@ -106,29 +175,23 @@ function ApprovalCard({ approval }: { approval: LumyApproval }) {
   return (
     <article
       data-testid="lumy-approval"
-      className="rounded-xl border border-warn/50 bg-panel p-4 shadow-[var(--shadow-card)]"
+      className={`rounded-xl border border-warn/50 border-l-[3px] bg-panel p-4 shadow-[var(--shadow-card)] ${RISK_EDGE[approval.riskLevel]}`}
     >
-      <header className="flex flex-wrap items-center gap-2">
-        <h3 className="min-w-0 flex-1 text-sm font-semibold text-fg">{approval.title}</h3>
+      <header className="flex flex-wrap items-start gap-2">
+        <h3 className="min-w-0 flex-1 text-sm font-semibold break-words text-fg">
+          {approval.title}
+        </h3>
         <Badge tone={risk.tone}>Risque {risk.label.toLowerCase()}</Badge>
       </header>
-      <p className="mt-2 rounded-lg bg-panel-2 px-3 py-2 font-mono text-xs text-fg">
+      <p className="mt-2 rounded-lg bg-panel-2 px-3 py-2 font-mono text-xs break-all text-fg">
         {approval.action}
       </p>
       {approval.reason && <p className="mt-2 text-sm text-fg-2">{approval.reason}</p>}
       {approval.payload && (
         <div className="mt-2">
-          <button
-            type="button"
-            aria-expanded={showPayload}
-            onClick={() => setShowPayload((v) => !v)}
-            className="flex items-center gap-1 text-xs text-fg-2 hover:text-fg"
-          >
-            <span className={`transition-transform ${showPayload ? 'rotate-90' : ''}`}>
-              <IconChevron />
-            </span>
+          <Disclosure open={showPayload} onToggle={() => setShowPayload((v) => !v)}>
             Aperçu des données
-          </button>
+          </Disclosure>
           {showPayload && (
             <pre className="mt-1.5 max-h-48 overflow-auto rounded-lg bg-panel-2 p-3 font-mono text-xs whitespace-pre-wrap text-fg-2">
               {approval.payload}
@@ -136,7 +199,7 @@ function ApprovalCard({ approval }: { approval: LumyApproval }) {
           )}
         </div>
       )}
-      <div className="mt-3 space-y-2">
+      <div className="mt-3 space-y-2.5">
         <Input
           value={note}
           maxLength={4000}
@@ -144,14 +207,15 @@ function ApprovalCard({ approval }: { approval: LumyApproval }) {
           aria-label="Note pour Lumy"
           onChange={(e) => setNote(e.target.value)}
         />
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-auto text-xs text-fg-2">
-            Demandée {fmtRelative(approval.createdAt)}
-            {approval.expiresAt ? ` · expire ${fmtRelative(approval.expiresAt)}` : ''}
-          </span>
+        <p className="text-xs text-fg-2">
+          Demandée {fmtRelative(approval.createdAt)}
+          {approval.expiresAt ? ` · expire ${fmtRelative(approval.expiresAt)}` : ''}
+        </p>
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
           <Button
             variant="danger"
             size="sm"
+            className="w-full max-md:min-h-11 sm:w-auto"
             disabled={pending}
             data-testid="lumy-approval-reject"
             onClick={() => void run(() => lumy.decideApproval(approval.id, 'rejected', note))}
@@ -160,6 +224,7 @@ function ApprovalCard({ approval }: { approval: LumyApproval }) {
           </Button>
           <Button
             size="sm"
+            className="w-full max-md:min-h-11 sm:w-auto"
             disabled={pending}
             data-testid="lumy-approval-approve"
             onClick={() => void run(() => lumy.decideApproval(approval.id, 'approved', note))}
@@ -174,16 +239,10 @@ function ApprovalCard({ approval }: { approval: LumyApproval }) {
   );
 }
 
-function ApprovalsSection() {
+function ApprovalsSection({ view }: { view: LumyActivityView }) {
   const approvals = useLumy((s) => s.snapshot?.approvals);
   const [history, setHistory] = useState(false);
-  const pending = useMemo(
-    () =>
-      (approvals ?? [])
-        .filter((a) => a.status === 'pending')
-        .sort((a, b) => b.createdAt - a.createdAt),
-    [approvals],
-  );
+  const pending = useMemo(() => pendingApprovalsOf(approvals), [approvals]);
   const decided = useMemo(
     () =>
       (approvals ?? [])
@@ -195,6 +254,59 @@ function ApprovalsSection() {
         .slice(0, 20),
     [approvals],
   );
+
+  const historyBlock =
+    decided.length > 0 ? (
+      <div>
+        <Disclosure open={history} onToggle={() => setHistory((v) => !v)}>
+          Historique des décisions ({decided.length})
+        </Disclosure>
+        {history && (
+          <ul className="mt-2 divide-y divide-line rounded-xl border border-line">
+            {decided.map((a) => {
+              const st = APPROVAL_DECIDED[a.status];
+              return (
+                <li key={a.id} className="flex items-start gap-3 px-3 py-2">
+                  <Badge tone={st.tone}>{st.label}</Badge>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm text-fg">{a.title}</p>
+                    <p className="truncate text-xs text-fg-2">
+                      {a.action}
+                      {a.decisionNote ? ` — « ${a.decisionNote} »` : ''}
+                    </p>
+                  </div>
+                  <span className="shrink-0 text-xs text-fg-2">
+                    {fmtDateTime(a.decidedAt ?? a.createdAt)}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    ) : null;
+
+  // Vue « Tout » sans validation : une simple ligne discrète au lieu d'une grande boîte vide,
+  // pour que missions et boîte de réception restent visibles sans défilement.
+  if (view === 'all' && pending.length === 0) {
+    return (
+      <section className="space-y-3" data-testid="lumy-approvals-idle">
+        <div className="flex items-center gap-2.5 rounded-xl border border-line bg-panel/40 px-3.5 py-2.5">
+          <span className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-ok/10 text-ok">
+            <IconCheck />
+          </span>
+          <p className="mr-auto text-sm text-fg-2">Aucune validation en attente</p>
+          {decided.length > 0 && (
+            <Disclosure open={history} onToggle={() => setHistory((v) => !v)}>
+              Historique
+            </Disclosure>
+          )}
+        </div>
+        {history && historyBlock}
+      </section>
+    );
+  }
+
   return (
     <Section
       title="Approbations en attente"
@@ -210,43 +322,7 @@ function ApprovalsSection() {
           ))}
         </div>
       )}
-      {decided.length > 0 && (
-        <div>
-          <button
-            type="button"
-            aria-expanded={history}
-            onClick={() => setHistory((v) => !v)}
-            className="flex items-center gap-1 text-xs font-medium text-fg-2 hover:text-fg"
-          >
-            <span className={`transition-transform ${history ? 'rotate-90' : ''}`}>
-              <IconChevron />
-            </span>
-            Historique des décisions ({decided.length})
-          </button>
-          {history && (
-            <ul className="mt-2 divide-y divide-line rounded-xl border border-line">
-              {decided.map((a) => {
-                const st = APPROVAL_DECIDED[a.status];
-                return (
-                  <li key={a.id} className="flex items-start gap-3 px-3 py-2">
-                    <Badge tone={st.tone}>{st.label}</Badge>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm text-fg">{a.title}</p>
-                      <p className="truncate text-xs text-fg-2">
-                        {a.action}
-                        {a.decisionNote ? ` — « ${a.decisionNote} »` : ''}
-                      </p>
-                    </div>
-                    <span className="shrink-0 text-xs text-fg-2">
-                      {fmtDateTime(a.decidedAt ?? a.createdAt)}
-                    </span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </div>
-      )}
+      {historyBlock}
     </Section>
   );
 }
@@ -357,8 +433,11 @@ function TaskCard({
       data-status={task.status}
       className="rounded-xl border border-line bg-panel p-4"
     >
-      <header className="flex flex-wrap items-center gap-2">
-        <h3 className="min-w-0 flex-1 truncate text-sm font-semibold text-fg" title={task.title}>
+      <header className="flex flex-wrap items-start gap-2">
+        <h3
+          className="min-w-0 flex-1 text-sm font-semibold text-fg max-sm:line-clamp-2 max-sm:break-words sm:truncate"
+          title={task.title}
+        >
           {task.title}
         </h3>
         <Badge tone={st.tone}>{st.label}</Badge>
@@ -407,31 +486,30 @@ function TaskCard({
         >
           <Input
             value={steer}
+            className="min-w-0 flex-1"
             placeholder="Guider / ajuster : précise une consigne en cours de route…"
             aria-label="Guider la mission"
             data-testid="lumy-task-steer"
             onChange={(e) => setSteer(e.target.value)}
           />
-          <Button type="submit" size="md" disabled={!steer.trim() || pending}>
+          <Button
+            type="submit"
+            size="md"
+            aria-label="Guider la mission"
+            className="max-sm:size-10 max-sm:shrink-0 max-sm:p-0"
+            disabled={!steer.trim() || pending}
+          >
             <IconSend />
-            Guider
+            <span className="max-sm:hidden">Guider</span>
           </Button>
         </form>
       )}
 
       {task.result && (
         <div className="mt-3">
-          <button
-            type="button"
-            aria-expanded={result}
-            onClick={() => setResult((v) => !v)}
-            className="flex items-center gap-1 text-xs font-medium text-fg-2 hover:text-fg"
-          >
-            <span className={`transition-transform ${result ? 'rotate-90' : ''}`}>
-              <IconChevron />
-            </span>
+          <Disclosure open={result} onToggle={() => setResult((v) => !v)}>
             Livrable
-          </button>
+          </Disclosure>
           {result && (
             <div className="mt-2 max-h-96 overflow-y-auto rounded-lg border border-line bg-panel-2 p-3 text-sm">
               <Markdown text={task.result} />
@@ -462,10 +540,20 @@ function TaskCard({
           />
           <CronPicker value={cron} onChange={setCron} />
           <div className="flex justify-end gap-2">
-            <Button variant="ghost" size="sm" onClick={() => setPromoting(false)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="max-md:min-h-9"
+              onClick={() => setPromoting(false)}
+            >
               Annuler
             </Button>
-            <Button type="submit" size="sm" disabled={!cronOk || pending}>
+            <Button
+              type="submit"
+              size="sm"
+              className="max-md:min-h-9"
+              disabled={!cronOk || pending}
+            >
               Créer la routine
             </Button>
           </div>
@@ -476,13 +564,19 @@ function TaskCard({
 
       <footer className="mt-3 flex flex-wrap items-center gap-2">
         {task.sessionId && (
-          <Button variant="ghost" size="sm" onClick={() => onOpenSession(task)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="max-md:min-h-9"
+            onClick={() => onOpenSession(task)}
+          >
             Voir le fil
           </Button>
         )}
         {task.status === 'queued' && (
           <Button
             size="sm"
+            className="max-md:min-h-9"
             disabled={pending}
             onClick={() => void run(() => lumy.runTask(task.id))}
           >
@@ -494,6 +588,7 @@ function TaskCard({
           <Button
             variant="danger"
             size="sm"
+            className="max-md:min-h-9"
             disabled={pending}
             data-testid="lumy-task-cancel"
             onClick={() => void run(() => lumy.cancelTask(task.id))}
@@ -506,6 +601,7 @@ function TaskCard({
           <Button
             variant="ghost"
             size="sm"
+            className="max-md:min-h-9"
             disabled={pending}
             onClick={() => void run(() => lumy.runTask(task.id))}
           >
@@ -513,7 +609,12 @@ function TaskCard({
           </Button>
         )}
         {task.status === 'completed' && !promoting && (
-          <Button variant="ghost" size="sm" onClick={() => setPromoting(true)}>
+          <Button
+            variant="ghost"
+            size="sm"
+            className="max-md:min-h-9"
+            onClick={() => setPromoting(true)}
+          >
             Promouvoir en routine
           </Button>
         )}
@@ -522,7 +623,7 @@ function TaskCard({
             type="button"
             aria-label="Supprimer la mission"
             onClick={() => setRemoving(true)}
-            className="ml-auto rounded-md p-1.5 text-fg-2 hover:text-danger"
+            className="ml-auto grid size-9 place-items-center rounded-md text-fg-2 hover:text-danger"
           >
             <IconTrash />
           </button>
@@ -544,17 +645,24 @@ function TaskCard({
   );
 }
 
-function TasksSection({ onOpenSession }: { onOpenSession: (task: LumyTask) => void }) {
+function TasksSection({
+  view,
+  onOpenSession,
+}: {
+  view: LumyActivityView;
+  onOpenSession: (task: LumyTask) => void;
+}) {
   const tasks = useLumy((s) => s.snapshot?.tasks);
   const [creating, setCreating] = useState(false);
   const [showDone, setShowDone] = useState(false);
-  const { current, past } = useMemo(() => {
-    const sorted = [...(tasks ?? [])].sort((a, b) => b.updatedAt - a.updatedAt);
-    return {
-      current: sorted.filter((t) => ['queued', 'running', 'waiting_approval'].includes(t.status)),
-      past: sorted.filter((t) => ['completed', 'failed', 'cancelled'].includes(t.status)),
-    };
-  }, [tasks]);
+  const current = useMemo(() => activeTasksOf(tasks), [tasks]);
+  const past = useMemo(
+    () =>
+      [...(tasks ?? [])]
+        .filter((t) => ['completed', 'failed', 'cancelled'].includes(t.status))
+        .sort((a, b) => b.updatedAt - a.updatedAt),
+    [tasks],
+  );
   return (
     <Section
       title="Missions en arrière-plan"
@@ -579,7 +687,7 @@ function TasksSection({ onOpenSession }: { onOpenSession: (task: LumyTask) => vo
         </div>
       )}
       {current.length === 0 && !creating ? (
-        <EmptyState>
+        <EmptyState compact={view === 'all'}>
           Aucune mission en cours. Délègue-lui un objectif avec « Nouvelle mission ».
         </EmptyState>
       ) : (
@@ -591,17 +699,9 @@ function TasksSection({ onOpenSession }: { onOpenSession: (task: LumyTask) => vo
       )}
       {past.length > 0 && (
         <div>
-          <button
-            type="button"
-            aria-expanded={showDone}
-            onClick={() => setShowDone((v) => !v)}
-            className="flex items-center gap-1 text-xs font-medium text-fg-2 hover:text-fg"
-          >
-            <span className={`transition-transform ${showDone ? 'rotate-90' : ''}`}>
-              <IconChevron />
-            </span>
+          <Disclosure open={showDone} onToggle={() => setShowDone((v) => !v)}>
             Missions terminées ({past.length})
-          </button>
+          </Disclosure>
           {showDone && (
             <div className="mt-2 space-y-3">
               {past.map((t) => (
@@ -629,12 +729,17 @@ function InboxCard({ item }: { item: LumyInboxItem }) {
       data-unread={item.unread}
       className={`rounded-xl border bg-panel p-4 ${item.unread ? 'border-accent/50' : 'border-line'}`}
     >
-      <header className="flex flex-wrap items-center gap-2">
+      <header className="flex flex-wrap items-start gap-2">
         {item.unread && (
-          <span className="size-2 shrink-0 rounded-full bg-accent" aria-label="Non lu" />
+          <span
+            className="mt-1.5 size-2 shrink-0 rounded-full bg-accent sm:mt-1"
+            aria-label="Non lu"
+          />
         )}
         <Badge tone={kind.tone}>{kind.label}</Badge>
-        <h3 className="min-w-0 flex-1 truncate text-sm font-semibold text-fg">{item.title}</h3>
+        <h3 className="min-w-0 flex-1 text-sm font-semibold text-fg max-sm:line-clamp-2 max-sm:break-words sm:truncate">
+          {item.title}
+        </h3>
         <span className="shrink-0 text-xs text-fg-2">{fmtRelative(item.createdAt)}</span>
       </header>
       {item.body && (
@@ -647,6 +752,7 @@ function InboxCard({ item }: { item: LumyInboxItem }) {
         <Button
           variant="ghost"
           size="sm"
+          className="max-md:min-h-9"
           aria-pressed={item.pinned}
           onClick={() => void run(() => lumy.updateInbox(item.id, { pinned: !item.pinned }))}
         >
@@ -656,6 +762,7 @@ function InboxCard({ item }: { item: LumyInboxItem }) {
           <Button
             variant="ghost"
             size="sm"
+            className="max-md:min-h-9"
             onClick={() => void run(() => lumy.markInboxRead(item.id))}
           >
             <IconCheck />
@@ -665,6 +772,7 @@ function InboxCard({ item }: { item: LumyInboxItem }) {
         <Button
           variant="ghost"
           size="sm"
+          className="max-md:min-h-9"
           onClick={() => void run(() => lumy.updateInbox(item.id, { archived: true }))}
         >
           <IconArchive />
@@ -674,7 +782,7 @@ function InboxCard({ item }: { item: LumyInboxItem }) {
           type="button"
           aria-label="Supprimer le message"
           onClick={() => void run(() => lumy.removeInbox(item.id))}
-          className="ml-auto rounded-md p-1.5 text-fg-2 hover:text-danger"
+          className="ml-auto grid size-9 place-items-center rounded-md text-fg-2 hover:text-danger"
         >
           <IconTrash />
         </button>
@@ -683,12 +791,12 @@ function InboxCard({ item }: { item: LumyInboxItem }) {
   );
 }
 
-function InboxSection() {
+function InboxSection({ view }: { view: LumyActivityView }) {
   const inbox = useLumy((s) => s.snapshot?.inbox);
   const { lumy } = useRuntime();
   const [filter, setFilter] = useState<InboxFilter>('all');
   const { error, pending, run } = useAction();
-  const visible = useMemo(() => (inbox ?? []).filter((i) => !i.archived), [inbox]);
+  const visible = useMemo(() => visibleInboxOf(inbox), [inbox]);
   const unread = visible.filter((i) => i.unread).length;
   const items = useMemo(
     () =>
@@ -715,7 +823,11 @@ function InboxSection() {
         </Button>
       }
     >
-      <div className="flex gap-1.5" role="group" aria-label="Filtrer la boîte de réception">
+      <div
+        className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1"
+        role="group"
+        aria-label="Filtrer la boîte de réception"
+      >
         <Pill active={filter === 'all'} onClick={() => setFilter('all')}>
           Tous
         </Pill>
@@ -728,7 +840,7 @@ function InboxSection() {
       </div>
       {error && <p className="text-xs text-danger">{error}</p>}
       {items.length === 0 ? (
-        <EmptyState>
+        <EmptyState compact={view === 'all'}>
           {filter === 'all' ? 'Ta boîte de réception est vide.' : 'Aucun message dans ce filtre.'}
         </EmptyState>
       ) : (
@@ -742,20 +854,58 @@ function InboxSection() {
   );
 }
 
+const VIEW_LABEL: Record<Exclude<LumyActivityView, 'all'>, string> = {
+  approvals: 'À valider',
+  tasks: 'Missions',
+  inbox: 'Boîte de réception',
+};
+
 /** Onglet Activité : validations en attente, missions de fond et boîte de réception proactive. */
 export function LumyActivityTab({
   onOpenTaskSession,
 }: {
   onOpenTaskSession: (task: LumyTask) => void;
 }) {
+  const [view, setView] = useState<LumyActivityView>('all');
+  const approvals = useLumy((s) => s.snapshot?.approvals);
+  const tasks = useLumy((s) => s.snapshot?.tasks);
+  const inbox = useLumy((s) => s.snapshot?.inbox);
+  const pendingCount = useMemo(() => pendingApprovalsOf(approvals).length, [approvals]);
+  const activeCount = useMemo(() => activeTasksOf(tasks).length, [tasks]);
+  const unreadCount = useMemo(() => visibleInboxOf(inbox).filter((i) => i.unread).length, [inbox]);
+
   return (
     <div
-      className="mx-auto w-full max-w-3xl space-y-8 px-6 py-6 max-md:px-4"
+      className="mx-auto w-full max-w-3xl space-y-6 px-6 py-5 pb-8 max-md:px-3.5 max-md:py-4"
       data-testid="lumy-activity"
     >
-      <ApprovalsSection />
-      <TasksSection onOpenSession={onOpenTaskSession} />
-      <InboxSection />
+      <div
+        className="flex gap-1.5 overflow-x-auto no-scrollbar pb-1"
+        role="group"
+        aria-label="Filtrer l'activité"
+      >
+        <Pill active={view === 'all'} onClick={() => setView('all')}>
+          Tout
+        </Pill>
+        <Pill active={view === 'approvals'} onClick={() => setView('approvals')}>
+          {VIEW_LABEL.approvals}
+          <CountBadge n={pendingCount} tone="warn" />
+        </Pill>
+        <Pill active={view === 'tasks'} onClick={() => setView('tasks')}>
+          {VIEW_LABEL.tasks}
+          <CountBadge n={activeCount} />
+        </Pill>
+        <Pill active={view === 'inbox'} onClick={() => setView('inbox')}>
+          {VIEW_LABEL.inbox}
+          <CountBadge n={unreadCount} />
+        </Pill>
+      </div>
+
+      {(view === 'all' || view === 'approvals') && <ApprovalsSection view={view} />}
+      {(view === 'all' || view === 'tasks') && (
+        <TasksSection view={view} onOpenSession={onOpenTaskSession} />
+      )}
+      {(view === 'all' || view === 'inbox') && <InboxSection view={view} />}
     </div>
   );
 }

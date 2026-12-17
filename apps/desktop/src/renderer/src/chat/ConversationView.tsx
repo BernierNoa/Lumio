@@ -1,6 +1,6 @@
 import { EffortBar, LogoMark, Select } from '@lumio/ui';
 import type { Effort, PermissionMode, Provider } from '@lumio/protocol';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useStore } from 'zustand';
 import {
   PROVIDER_INFO,
@@ -137,7 +137,22 @@ export function MemoryPill({
   );
 }
 
-export function Thinking() {
+export interface ConversationIdentity {
+  name: string;
+  avatar?: ReactNode;
+  thinkingLabel?: string;
+}
+
+export interface ConversationViewProps {
+  /** Masque l'en-tête propre (titre + jauge) quand la vue est intégrée dans un conteneur qui a déjà son en-tête (ex. Lumy). */
+  embedded?: boolean;
+  /** Personnalise l'identité visuelle de l'assistant (nom, avatar, texte de réflexion). */
+  identity?: ConversationIdentity;
+  /** Contenu d'accueil personnalisé quand la conversation est vide. */
+  emptyState?: ReactNode;
+}
+
+export function Thinking({ label = 'Lumio réfléchit…' }: { label?: string }) {
   return (
     <div
       role="status"
@@ -154,7 +169,7 @@ export function Thinking() {
           />
         ))}
       </span>
-      Lumio réfléchit…
+      {label}
     </div>
   );
 }
@@ -163,10 +178,12 @@ export function Message({
   item,
   speaking,
   onToggleSpeak,
+  identity,
 }: {
   item: Extract<TranscriptItem, { kind: 'user' | 'assistant' }>;
   speaking?: boolean;
   onToggleSpeak?: () => void;
+  identity?: ConversationIdentity;
 }) {
   if (item.kind === 'user') {
     return (
@@ -184,10 +201,14 @@ export function Message({
       data-testid="msg-assistant"
       data-streaming={item.streaming}
     >
-      <LogoMark size={24} className="mt-1 max-md:hidden" />
+      {identity?.avatar ? (
+        <span className="mt-0.5 shrink-0">{identity.avatar}</span>
+      ) : (
+        <LogoMark size={24} className="mt-1 max-md:hidden" />
+      )}
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex items-center gap-2 text-xs font-medium text-fg-2">
-          <span>Lumio</span>
+          <span>{identity?.name ?? 'Lumio'}</span>
           {!item.streaming && item.text.trim() && onToggleSpeak && (
             <button
               type="button"
@@ -298,7 +319,11 @@ export function Skeleton() {
   );
 }
 
-export function ConversationView() {
+export function ConversationView({
+  embedded = false,
+  identity,
+  emptyState,
+}: ConversationViewProps = {}) {
   const { controller, engine, store, browser, voice } = useRuntime();
   const dictating = useVoice((s) => s.dictating);
   const speakingMessageId = useVoice((s) => s.speakingMessageId);
@@ -544,28 +569,31 @@ export function ConversationView() {
           </button>
         )}
       </span>
+      {embedded && session && <ContextMeter sessionId={session.id} provider={session.provider} />}
     </>
   );
 
   return (
     <>
-      <header className="flex h-11 shrink-0 items-center gap-3 border-b border-line/70 px-4">
-        <h1
-          className="min-w-0 flex-1 truncate text-sm font-medium tracking-tight text-fg"
-          data-testid="conv-title"
-        >
-          {session?.title ?? 'Nouveau chat'}
-        </h1>
-        {engine() === 'fake' && (
-          <span
-            className="shrink-0 rounded-md border border-warn/40 bg-warn/10 px-1.5 py-0.5 font-mono text-[10px] text-warn"
-            title="Moteur de démonstration : aucun appel à Claude"
+      {!embedded && (
+        <header className="flex h-11 shrink-0 items-center gap-3 border-b border-line/70 px-4">
+          <h1
+            className="min-w-0 flex-1 truncate text-sm font-medium tracking-tight text-fg"
+            data-testid="conv-title"
           >
-            moteur fake
-          </span>
-        )}
-        {session && <ContextMeter sessionId={session.id} provider={session.provider} />}
-      </header>
+            {session?.title ?? 'Nouveau chat'}
+          </h1>
+          {engine() === 'fake' && (
+            <span
+              className="shrink-0 rounded-md border border-warn/40 bg-warn/10 px-1.5 py-0.5 font-mono text-[10px] text-warn"
+              title="Moteur de démonstration : aucun appel à Claude"
+            >
+              moteur fake
+            </span>
+          )}
+          {session && <ContextMeter sessionId={session.id} provider={session.provider} />}
+        </header>
+      )}
       {!caps.chatNoTools && (
         <DismissibleNotice id={`chat-tools-${provider}`} testId="chat-tools-warning">
           {PROVIDER_INFO[provider].name} ne propose pas de mode « aucun outil » : le chat s’exécute{' '}
@@ -579,11 +607,13 @@ export function ConversationView() {
         {!loaded ? (
           <Skeleton />
         ) : items.length === 0 && !thinking ? (
-          <Welcome
-            toolsOn={chatTools}
-            disabled={unavailable}
-            onPick={(text) => void controller.send(text, model, provider, effort)}
-          />
+          emptyState ?? (
+            <Welcome
+              toolsOn={chatTools}
+              disabled={unavailable}
+              onPick={(text) => void controller.send(text, model, provider, effort)}
+            />
+          )
         ) : (
           <div
             ref={content}
@@ -598,6 +628,7 @@ export function ConversationView() {
                     <Message
                       key={`${item.kind}-${item.kind === 'user' ? item.seq : item.id}`}
                       item={item}
+                      identity={identity}
                       speaking={item.kind === 'assistant' && speakingMessageId === item.id}
                       onToggleSpeak={
                         item.kind === 'assistant'
@@ -641,7 +672,7 @@ export function ConversationView() {
                   return session ? <ToolCard key={item.id} item={item} cwd={session.cwd} /> : null;
               }
             })}
-            {thinking && <Thinking />}
+            {thinking && <Thinking label={identity?.thinkingLabel} />}
           </div>
         )}
       </div>

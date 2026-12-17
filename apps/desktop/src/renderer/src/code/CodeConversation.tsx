@@ -1,11 +1,17 @@
 import { Button, EffortBar, Select } from '@lumio/ui';
 import type { CheckpointInfo, Effort, Provider } from '@lumio/protocol';
 import { choiceOf, effortControl, groupModels } from '../chat/effort';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ConfirmDialog } from '../shell/ConfirmDialog';
 import { useStore } from 'zustand';
 import { ErrorCard } from '../chat/ErrorCards';
-import { MemoryPill, Message, Skeleton, Thinking } from '../chat/ConversationView';
+import {
+  MemoryPill,
+  Message,
+  Skeleton,
+  Thinking,
+  type ConversationIdentity,
+} from '../chat/ConversationView';
 import { useChat, useRuntime } from '../chat/runtime';
 import { buildTranscript, isThinking } from '../chat/transcript';
 import { useStickToBottom } from '../chat/useStickToBottom';
@@ -70,6 +76,12 @@ export interface CodeConversationProps {
   isActive?: boolean;
   /** En-tête et marges plus compacts quand plusieurs volets sont affichés côte à côte. */
   compact?: boolean;
+  /** Masque l'en-tête propre quand la vue est intégrée dans un conteneur qui a déjà son en-tête (ex. Lumy). */
+  embedded?: boolean;
+  /** Personnalise l'identité visuelle de l'assistant (nom, avatar, texte de réflexion). */
+  identity?: ConversationIdentity;
+  /** Contenu d'accueil personnalisé quand la session est vide. */
+  emptyState?: ReactNode;
 }
 
 export function CodeConversation({
@@ -77,6 +89,9 @@ export function CodeConversation({
   paneId,
   isActive = true,
   compact = false,
+  embedded = false,
+  identity,
+  emptyState,
 }: CodeConversationProps) {
   const { store, controller, browser, app } = useRuntime();
   const browserPresent = useStore(browser.store, (b) => b.state.available);
@@ -330,69 +345,72 @@ export function CodeConversation({
           </button>
         )}
       </span>
+      {embedded && <ContextMeter sessionId={session.id} provider={session.provider} />}
     </>
   );
 
   return (
     <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg" aria-label="Session de code">
-      <header
-        className={`flex shrink-0 items-center gap-2.5 border-b border-line/70 ${
-          compact ? 'h-9 px-3' : 'h-10 px-4'
-        }`}
-      >
-        <h1
-          className="min-w-0 flex-1 truncate text-[13px] font-medium tracking-tight text-fg"
-          data-testid="code-title"
+      {!embedded && (
+        <header
+          className={`flex shrink-0 items-center gap-2.5 border-b border-line/70 ${
+            compact ? 'h-9 px-3' : 'h-10 px-4'
+          }`}
         >
-          {session.title}
-        </h1>
-        {project && !compact && (
-          <span className="hidden truncate text-xs text-fg-2 xl:inline">{project.name}</span>
-        )}
-        {session.branch && (
-          <span
-            className="inline-flex shrink-0 items-center gap-1 rounded-md bg-panel-3/70 px-1.5 py-0.5 font-mono text-[11px] text-fg-2 [&_svg]:size-3"
-            data-testid="session-branch"
+          <h1
+            className="min-w-0 flex-1 truncate text-[13px] font-medium tracking-tight text-fg"
+            data-testid="code-title"
           >
-            <IconBranch />
-            <span className="max-w-[9rem] truncate">{session.branch}</span>
-          </span>
-        )}
-        <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            aria-pressed={orchOn}
-            data-testid="code-toggle-orchestrator"
-            title={
-              orchOn
-                ? `Mode Orchestrateur actif (${activeWorkerCount} modèle(s) ouvrier(s)) — cliquer pour configurer ou désactiver`
-                : 'Activer le mode Orchestrateur multi-modèles pour cette session'
-            }
-            onClick={() => setOrchestratorModalOpen(true)}
-            className={`inline-flex h-6.5 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition [&_svg]:size-3 ${
-              orchOn
-                ? 'border-accent/50 bg-accent/12 text-accent hover:bg-accent/20'
-                : 'border-transparent text-fg-2 hover:bg-panel-3 hover:text-fg'
-            }`}
-          >
-            {runningSubs > 0 ? (
-              <span aria-hidden className="thinking-dot size-1.5 rounded-full bg-accent" />
-            ) : (
-              <IconFlow />
-            )}
-            <span className={compact ? 'hidden sm:inline' : ''}>Orchestrateur</span>
-            {orchOn && (
-              <span className="font-mono text-[10px]">
-                {runningSubs > 0
-                  ? `${runningSubs} actif${runningSubs > 1 ? 's' : ''}`
-                  : activeWorkerCount}
-              </span>
-            )}
-          </button>
-          <McpIndicator sessionId={session.id} projectId={session.projectId} />
-          <ContextMeter sessionId={session.id} provider={session.provider} />
-        </div>
-      </header>
+            {session.title}
+          </h1>
+          {project && !compact && (
+            <span className="hidden truncate text-xs text-fg-2 xl:inline">{project.name}</span>
+          )}
+          {session.branch && (
+            <span
+              className="inline-flex shrink-0 items-center gap-1 rounded-md bg-panel-3/70 px-1.5 py-0.5 font-mono text-[11px] text-fg-2 [&_svg]:size-3"
+              data-testid="session-branch"
+            >
+              <IconBranch />
+              <span className="max-w-[9rem] truncate">{session.branch}</span>
+            </span>
+          )}
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              aria-pressed={orchOn}
+              data-testid="code-toggle-orchestrator"
+              title={
+                orchOn
+                  ? `Mode Orchestrateur actif (${activeWorkerCount} modèle(s) ouvrier(s)) — cliquer pour configurer ou désactiver`
+                  : 'Activer le mode Orchestrateur multi-modèles pour cette session'
+              }
+              onClick={() => setOrchestratorModalOpen(true)}
+              className={`inline-flex h-6.5 shrink-0 items-center gap-1.5 rounded-lg border px-2 text-[11px] font-medium transition [&_svg]:size-3 ${
+                orchOn
+                  ? 'border-accent/50 bg-accent/12 text-accent hover:bg-accent/20'
+                  : 'border-transparent text-fg-2 hover:bg-panel-3 hover:text-fg'
+              }`}
+            >
+              {runningSubs > 0 ? (
+                <span aria-hidden className="thinking-dot size-1.5 rounded-full bg-accent" />
+              ) : (
+                <IconFlow />
+              )}
+              <span className={compact ? 'hidden sm:inline' : ''}>Orchestrateur</span>
+              {orchOn && (
+                <span className="font-mono text-[10px]">
+                  {runningSubs > 0
+                    ? `${runningSubs} actif${runningSubs > 1 ? 's' : ''}`
+                    : activeWorkerCount}
+                </span>
+              )}
+            </button>
+            <McpIndicator sessionId={session.id} projectId={session.projectId} />
+            <ContextMeter sessionId={session.id} provider={session.provider} />
+          </div>
+        </header>
+      )}
       {capabilitiesOf(session.provider, providers).staticPermissionsOnly && (
         <DismissibleNotice
           id={`static-permissions-${session.provider}`}
@@ -409,50 +427,52 @@ export function CodeConversation({
           {!loaded ? (
             <Skeleton />
           ) : entries.length === 0 && !thinking ? (
-            <EmptyState
-              icon={<IconCode />}
-              title="Que doit faire Lumio ?"
-              text={
-                project
-                  ? `Décris la tâche à réaliser dans « ${project.name} », ou pars d’une suggestion.`
-                  : 'Décris la tâche à réaliser, ou pars d’une suggestion.'
-              }
-              action={
-                <div className="flex max-w-xl flex-col items-center gap-4">
-                  <div className="flex flex-wrap justify-center gap-2" data-testid="code-starters">
-                    {STARTERS.map((st) => (
-                      <button
-                        key={st.label}
-                        type="button"
-                        disabled={unavailable || archived}
-                        onClick={(e) => {
-                          const root = e.currentTarget.closest('section');
-                          store.actions.setCodeDraft(session.id, st.prompt);
-                          requestAnimationFrame(() =>
-                            root?.querySelector<HTMLTextAreaElement>('textarea')?.focus(),
-                          );
-                        }}
-                        className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line-strong/80 bg-panel px-3 text-xs text-fg-2 transition hover:border-accent/60 hover:bg-panel-3 hover:text-fg disabled:opacity-50 [&_svg]:size-3 [&_svg]:text-accent"
-                      >
-                        {st.label}
-                        <IconArrowRight />
-                      </button>
-                    ))}
+            emptyState ?? (
+              <EmptyState
+                icon={<IconCode />}
+                title="Que doit faire Lumio ?"
+                text={
+                  project
+                    ? `Décris la tâche à réaliser dans « ${project.name} », ou pars d’une suggestion.`
+                    : 'Décris la tâche à réaliser, ou pars d’une suggestion.'
+                }
+                action={
+                  <div className="flex max-w-xl flex-col items-center gap-4">
+                    <div className="flex flex-wrap justify-center gap-2" data-testid="code-starters">
+                      {STARTERS.map((st) => (
+                        <button
+                          key={st.label}
+                          type="button"
+                          disabled={unavailable || archived}
+                          onClick={(e) => {
+                            const root = e.currentTarget.closest('section');
+                            store.actions.setCodeDraft(session.id, st.prompt);
+                            requestAnimationFrame(() =>
+                              root?.querySelector<HTMLTextAreaElement>('textarea')?.focus(),
+                            );
+                          }}
+                          className="inline-flex h-8 items-center gap-1.5 rounded-full border border-line-strong/80 bg-panel px-3 text-xs text-fg-2 transition hover:border-accent/60 hover:bg-panel-3 hover:text-fg disabled:opacity-50 [&_svg]:size-3 [&_svg]:text-accent"
+                        >
+                          {st.label}
+                          <IconArrowRight />
+                        </button>
+                      ))}
+                    </div>
+                    <p className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[11px] text-fg-muted">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Kbd>@</Kbd> joindre un fichier
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Kbd>Maj+Tab</Kbd> changer de mode
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <Kbd>Échap</Kbd> interrompre
+                      </span>
+                    </p>
                   </div>
-                  <p className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 text-[11px] text-fg-muted">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Kbd>@</Kbd> joindre un fichier
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <Kbd>Maj+Tab</Kbd> changer de mode
-                    </span>
-                    <span className="inline-flex items-center gap-1.5">
-                      <Kbd>Échap</Kbd> interrompre
-                    </span>
-                  </p>
-                </div>
-              }
-            />
+                }
+              />
+            )
           ) : (
             <div
               ref={content}
@@ -487,7 +507,7 @@ export function CodeConversation({
                         key={`user-${item.seq}`}
                         className="group/msg flex flex-col items-end gap-1"
                       >
-                        <Message item={item} />
+                        <Message item={item} identity={identity} />
                         {cp && !working && !archived && (
                           <button
                             type="button"
@@ -503,7 +523,7 @@ export function CodeConversation({
                     );
                   }
                   case 'assistant':
-                    return <Message key={`assistant-${item.id}`} item={item} />;
+                    return <Message key={`assistant-${item.id}`} item={item} identity={identity} />;
                   case 'tool':
                     return <ToolCard key={item.id} item={item} cwd={cwd} />;
                   case 'permission':
@@ -536,7 +556,7 @@ export function CodeConversation({
                     return <MemoryPill key={`mem-${item.seq}`} item={item} />;
                 }
               })}
-              {thinking && !waitingPerm && <Thinking />}
+              {thinking && !waitingPerm && <Thinking label={identity?.thinkingLabel} />}
             </div>
           )}
         </div>

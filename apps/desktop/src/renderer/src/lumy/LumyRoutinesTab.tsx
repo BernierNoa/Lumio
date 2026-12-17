@@ -9,8 +9,10 @@ import { useLumy } from './hooks';
 import {
   Badge,
   CronPicker,
+  DOT_CLS,
   EmptyState,
   HEARTBEAT_PRESETS,
+  LumySwitch,
   Section,
   describeSchedule,
   errText,
@@ -52,14 +54,26 @@ function HeartbeatCard() {
 
   return (
     <section
-      className="rounded-xl border border-line bg-panel p-4"
+      className="rounded-xl border border-line bg-panel p-4 max-md:p-3.5"
       data-testid="lumy-heartbeat"
       aria-label="Heartbeat proactif"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="text-sm font-semibold text-fg">Heartbeat proactif</h2>
-          <p className="mt-0.5 max-w-xl text-xs text-fg-2">
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-sm font-semibold text-fg">Heartbeat proactif</h2>
+            <Badge
+              tone={profile.heartbeatEnabled ? 'ok' : 'neutral'}
+              testId="lumy-heartbeat-status"
+            >
+              <span
+                aria-hidden
+                className={`size-1.5 rounded-full ${profile.heartbeatEnabled ? DOT_CLS.ok : DOT_CLS.neutral}`}
+              />
+              {profile.heartbeatEnabled ? 'Actif' : 'Désactivé'}
+            </Badge>
+          </div>
+          <p className="mt-1 max-w-xl text-xs text-fg-2">
             À intervalles réguliers, Lumy fait le point toute seule : elle regarde tes tâches, tes
             routines et ce qui mérite ton attention, puis dépose un message dans ta boîte de
             réception.
@@ -70,6 +84,7 @@ function HeartbeatCard() {
           size="sm"
           disabled={launching}
           data-testid="lumy-heartbeat-run"
+          className="max-sm:w-full max-md:min-h-10"
           onClick={() => {
             setLaunching(true);
             setError(null);
@@ -81,10 +96,10 @@ function HeartbeatCard() {
           }}
         >
           <IconPlay />
-          Lancer un heartbeat maintenant
+          Lancer un heartbeat
         </Button>
       </div>
-      <div className="mt-3 space-y-3">
+      <div className="mt-4 space-y-3">
         <Toggle
           checked={profile.heartbeatEnabled}
           testId="lumy-heartbeat-enabled"
@@ -107,6 +122,7 @@ function HeartbeatCard() {
               <div className="flex justify-end">
                 <Button
                   size="sm"
+                  className="max-sm:w-full max-md:min-h-10"
                   disabled={!valid || value.trim() === ''}
                   onClick={() => void save({ heartbeatCron: value.trim() })}
                 >
@@ -116,14 +132,14 @@ function HeartbeatCard() {
             )}
           </>
         )}
-        <dl className="grid grid-cols-2 gap-3 text-xs max-sm:grid-cols-1">
-          <div>
+        <dl className="grid grid-cols-2 gap-2.5 text-xs max-sm:grid-cols-1">
+          <div className="rounded-lg border border-line/70 bg-panel-2 px-3 py-2">
             <dt className="text-fg-2">Dernier heartbeat</dt>
-            <dd className="mt-0.5 text-fg">{fmtDateTime(profile.lastHeartbeatAt)}</dd>
+            <dd className="mt-0.5 text-sm text-fg">{fmtDateTime(profile.lastHeartbeatAt)}</dd>
           </div>
-          <div>
+          <div className="rounded-lg border border-line/70 bg-panel-2 px-3 py-2">
             <dt className="text-fg-2">Prochain heartbeat</dt>
-            <dd className="mt-0.5 text-fg">
+            <dd className="mt-0.5 text-sm text-fg">
               {profile.heartbeatEnabled ? fmtDateTime(profile.nextHeartbeatAt) : 'Désactivé'}
             </dd>
           </div>
@@ -298,29 +314,26 @@ function RoutineCard({
   return (
     <article
       data-testid="lumy-routine"
-      className={`rounded-xl border border-line bg-panel p-4 ${routine.enabled ? '' : 'opacity-75'}`}
+      className={`rounded-xl border border-line bg-panel p-4 max-md:p-3.5 ${routine.enabled ? '' : 'opacity-75'}`}
     >
       <header className="flex flex-wrap items-center gap-2">
         <h3 className="min-w-0 flex-1 truncate text-sm font-semibold text-fg">{routine.name}</h3>
         {status && <Badge tone={status.tone}>{status.label}</Badge>}
-        <label className="flex cursor-pointer items-center gap-1.5 text-xs text-fg-2">
-          <input
-            type="checkbox"
-            className="accent-[var(--color-accent)]"
-            checked={routine.enabled}
-            aria-label={`Routine ${routine.name} active`}
-            onChange={(e) =>
-              void act(() => lumy.updateRoutine(routine.id, { enabled: e.target.checked }))
-            }
-          />
-          {routine.enabled ? 'Active' : 'En pause'}
-        </label>
+        <LumySwitch
+          compact
+          checked={routine.enabled}
+          ariaLabel={`Routine ${routine.name} active`}
+          label={routine.enabled ? 'Active' : 'En pause'}
+          onChange={(v) => void act(() => lumy.updateRoutine(routine.id, { enabled: v }))}
+        />
       </header>
       {routine.description && <p className="mt-1 text-xs text-fg-2">{routine.description}</p>}
-      <p className="mt-2 text-sm text-fg">
-        {describeSchedule(routine.schedule)}
-        <span className="ml-2 font-mono text-xs text-fg-2">{routine.schedule}</span>
-      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-fg">
+        <span>{describeSchedule(routine.schedule)}</span>
+        <span className="rounded-md border border-line bg-panel-2 px-1.5 py-0.5 font-mono text-[11px] text-fg-2">
+          {routine.schedule}
+        </span>
+      </div>
       <p className="mt-1 text-xs text-fg-2">
         {routine.runCount} exécution{routine.runCount > 1 ? 's' : ''}
         {routine.lastRunAt ? ` · dernière ${fmtRelative(routine.lastRunAt)}` : ''}
@@ -338,10 +351,11 @@ function RoutineCard({
         <p className="mt-2 text-xs text-danger">{routine.lastError}</p>
       )}
       {error && <p className="mt-2 text-xs text-danger">{error}</p>}
-      <footer className="mt-3 flex items-center gap-2">
+      <footer className="mt-3 flex flex-wrap items-center gap-2 max-sm:flex-wrap">
         <Button
           variant="ghost"
           size="sm"
+          className="max-md:min-h-9"
           disabled={running || routine.lastStatus === 'running'}
           data-testid="lumy-routine-run"
           onClick={() => {
@@ -352,7 +366,12 @@ function RoutineCard({
           <IconPlay />
           Exécuter
         </Button>
-        <Button variant="ghost" size="sm" onClick={() => onEdit(routine)}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="max-md:min-h-9"
+          onClick={() => onEdit(routine)}
+        >
           <IconPencil />
           Modifier
         </Button>
@@ -360,7 +379,7 @@ function RoutineCard({
           type="button"
           aria-label={`Supprimer la routine ${routine.name}`}
           onClick={() => setRemoving(true)}
-          className="ml-auto rounded-md p-1.5 text-fg-2 hover:text-danger"
+          className="ml-auto grid size-9 place-items-center rounded-md text-fg-2 hover:text-danger"
         >
           <IconTrash />
         </button>
@@ -391,7 +410,7 @@ export function LumyRoutinesTab() {
   );
   return (
     <div
-      className="mx-auto w-full max-w-3xl space-y-8 px-6 py-6 max-md:px-4"
+      className="mx-auto w-full max-w-3xl space-y-8 px-6 py-5 pb-8 max-md:px-3.5 max-md:py-4"
       data-testid="lumy-routines"
     >
       <HeartbeatCard />

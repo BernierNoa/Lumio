@@ -298,3 +298,79 @@
     font-size: 16px !important;
   }
 }
+
+/* ───────── Animations Lumy (orbe, bottom sheets) — désactivées si réduction des animations ───────── */
+/* Respiration douce de l'aura de LumyOrb. */
+@keyframes lumy-breathe {
+  0%,
+  100% {
+    transform: scale(0.96);
+    opacity: 0.22;
+  }
+  50% {
+    transform: scale(1.05);
+    opacity: 0.42;
+  }
+}
+.lumy-breathe {
+  animation: lumy-breathe 4s ease-in-out infinite;
+}
+
+/* Légère pulsation de l'orbe en mode « working ». */
+@keyframes lumy-float {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-2px) scale(1.02);
+  }
+}
+.lumy-float {
+  animation: lumy-float 3s ease-in-out infinite;
+}
+
+/* Rotation fluide continue (anneau orbital). */
+@keyframes lumy-orbit {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+.lumy-orbit {
+  animation: lumy-orbit 12s linear infinite;
+}
+
+/* Entrée douce des bottom sheets mobiles. */
+@keyframes lumy-sheet-in {
+  from {
+    transform: translateY(16px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+.lumy-sheet {
+  animation: lumy-sheet-in 0.26s var(--ease-out) both;
+}
+
+/* Masque les barres de défilement tout en gardant le défilement. */
+.no-scrollbar {
+  scrollbar-width: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lumy-breathe,
+  .lumy-float,
+  .lumy-orbit,
+  .lumy-sheet {
+    animation: none;
+  }
+}

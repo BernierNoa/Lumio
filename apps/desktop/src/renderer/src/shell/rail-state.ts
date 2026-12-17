@@ -35,19 +35,23 @@ export function useRailExpanded(): boolean {
 
 /**
  * Pastille d'activité d'une page : sessions qui attendent une réponse (prioritaire) ou qui travaillent. Les
- * conversations d'agents (`agentSessions`) comptent pour la page Agents, pas pour le Chat.
+ * conversations d'agents (`agentSessions`) comptent pour la page Agents, pas pour le Chat. Les conversations
+ * Lumy (`lumySessions`) sont suivies par leur propre pastille et exclues de Chat, Code et Agents.
  */
 export function activityOf(
   sessions: ReadonlyArray<{ id?: string; kind: string; status: string }>,
   route: string,
   agentSessions: ReadonlySet<string> = new Set(),
+  lumySessions: ReadonlySet<string> = new Set(),
 ): { waiting: number; working: number } {
   if (route !== 'chat' && route !== 'agents' && route !== 'code') return { waiting: 0, working: 0 };
   let waiting = 0;
   let working = 0;
   for (const s of sessions) {
+    const id = s.id ?? '';
+    if (lumySessions.has(id)) continue;
     // Une conversation d'agent (chat ou code) compte pour la page Agents, jamais pour le Chat ni le Code.
-    const isAgent = agentSessions.has(s.id ?? '');
+    const isAgent = agentSessions.has(id);
     if (route === 'agents' ? !isAgent : isAgent || s.kind !== route) continue;
     if (s.status === 'waiting') waiting += 1;
     else if (s.status === 'working') working += 1;

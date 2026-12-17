@@ -19,4 +19,5 @@ export * from './voice';
 export * from './push';
 export * from './kanban';
 export * from './orchestrator';
+export * from './lumy';
 export { z } from 'zod';

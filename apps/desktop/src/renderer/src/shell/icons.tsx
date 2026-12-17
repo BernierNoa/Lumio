@@ -295,3 +295,10 @@ export const IconPullRequest = () => (
     <path d="m14 4-2 2 2 2" />
   </Svg>
 );
+
+export const IconLumy = () => (
+  <Svg>
+    <circle cx="12" cy="12" r="8" />
+    <path d="M12 7.5 13.1 10.9 16.5 12 13.1 13.1 12 16.5 10.9 13.1 7.5 12 10.9 10.9Z" />
+  </Svg>
+);

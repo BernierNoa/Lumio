@@ -15,7 +15,7 @@ import {
   type SessionInfo,
 } from '@lumio/protocol';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { createServer, type IncomingMessage } from 'node:http';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -59,6 +59,8 @@ import { listDirs } from './fs-list';
 import { SkillsService } from './skills';
 import { ChatProjectService } from './chat-projects';
 import { AgentService } from './agents';
+import { LumyService } from './lumy';
+import { LUMY_MCP_NAME, LUMY_MCP_PATH, createLumyMcpHandler } from './lumy-mcp';
 import { MemoryService, agentScopeId, projectScopeId, type MemoryItem } from './memory';
 import { LocalEmbeddingService } from './memory-embeddings';
 import { consolidateMemories, extractMemoriesFromSession } from './memory-extract';
@@ -70,11 +72,7 @@ import {
 } from './memory-mcp';
 import { WorkflowService } from './workflows';
 import { createWorkflowWebhookHandler } from './workflows-webhook';
-import {
-  KanbanService,
-  type ExecToolResult,
-  type VerifyCommandResult,
-} from './kanban';
+import { KanbanService, type ExecToolResult, type VerifyCommandResult } from './kanban';
 import { createKanbanWebhookHandler } from './kanban-webhook';
 import { OrchestratorService } from './orchestrator';
 import {
@@ -259,6 +257,11 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     session: SessionInfo,
   ): { enabled: boolean; readOnly: boolean; agentId?: string } => {
     if (ref.workflows?.isWorkflowSession(session.id)) return { enabled: false, readOnly: true };
+    const lumyMode = ref.lumy?.memoryModeOf(session.id);
+    if (lumyMode) {
+      if (lumyMode === 'none') return { enabled: false, readOnly: true };
+      return { enabled: true, readOnly: lumyMode === 'read' };
+    }
     const ag = ref.agents?.ofSession(session.id);
     if (ag) {
       if (ag.memoryMode === 'none') return { enabled: false, readOnly: true, agentId: ag.id };
@@ -327,6 +330,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const ref: {
     mcp?: McpRegistry;
     agents?: AgentService;
+    lumy?: LumyService;
     workflows?: WorkflowService;
     kanban?: KanbanService;
     orchestrator?: OrchestratorService;
@@ -367,6 +371,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       contextOf: (id) => chatProjects.contextOf(id),
     },
     agents: { contextOf: (sessionId) => ref.agents?.contextOf(sessionId) },
+    lumy: { contextOf: (sessionId) => ref.lumy?.contextOf(sessionId) },
     orchestrator: {
       contextOf: (session) => ref.orchestrator?.contextOf(session),
       onInterrupt: (sessionId) =>
@@ -439,6 +444,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const bound: {
     url?: string;
     agentsUrl?: string;
+    lumyUrl?: string;
     workflowsUrl?: string;
     memoryUrl?: string;
     orchestratorUrl?: string;
@@ -457,7 +463,58 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       return out;
     };
     const agent = ref.agents?.mcpOf(session.id);
-    if (agent) {
+    const lumyAccess = ref.lumy?.mcpOf(session.id);
+    if (lumyAccess) {
+      // Lumy : MCP globaux selon son réglage, MCP `lumio_lumy` toujours présent, mémoire selon son mode.
+      if (!lumyAccess.mcp) {
+        launch.servers = {};
+        launch.statuses = [];
+        launch.secretValues = [];
+      }
+      const token = agentToken(agentsSecret, session.id);
+      if (bound.lumyUrl) {
+        launch.servers[LUMY_MCP_NAME] = {
+          type: 'http',
+          url: bound.lumyUrl,
+          headers: { Authorization: `Bearer ${token}`, [AGENTS_SESSION_HEADER]: session.id },
+        };
+        launch.statuses.push({ name: LUMY_MCP_NAME, status: 'pending' });
+        launch.secretValues.push(token);
+      }
+      if (lumyAccess.memoryMode !== 'none' && bound.memoryUrl && !launch.servers[MEMORY_MCP_NAME]) {
+        launch.servers[MEMORY_MCP_NAME] = {
+          type: 'http',
+          url: bound.memoryUrl,
+          headers: { Authorization: `Bearer ${token}`, [AGENTS_SESSION_HEADER]: session.id },
+        };
+        launch.statuses.push({ name: MEMORY_MCP_NAME, status: 'pending' });
+        launch.secretValues.push(token);
+      }
+      if (
+        lumyAccess.mcp &&
+        bound.agentsUrl &&
+        ref.agents?.list().length &&
+        !launch.servers[AGENTS_MCP_NAME]
+      ) {
+        launch.servers[AGENTS_MCP_NAME] = {
+          type: 'http',
+          url: bound.agentsUrl,
+          headers: { Authorization: `Bearer ${token}`, [AGENTS_SESSION_HEADER]: session.id },
+        };
+        launch.statuses.push({ name: AGENTS_MCP_NAME, status: 'pending' });
+        launch.secretValues.push(token);
+      }
+      if (lumyAccess.mcp && bound.workflowsUrl && !launch.servers[WORKFLOWS_MCP_NAME]) {
+        launch.servers[WORKFLOWS_MCP_NAME] = {
+          type: 'http',
+          url: bound.workflowsUrl,
+          headers: { Authorization: `Bearer ${token}`, [AGENTS_SESSION_HEADER]: session.id },
+        };
+        launch.statuses.push({ name: WORKFLOWS_MCP_NAME, status: 'pending' });
+        launch.secretValues.push(token);
+      }
+      if (!lumyAccess.mcp) return finish(launch);
+    } else if (agent) {
       // Agent : MCP globaux selon son réglage (indépendant de « Outils dans le Chat »), et le MCP des agents.
       if (!agent.mcp) {
         launch.servers = {};
@@ -654,6 +711,19 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       }),
   });
   ref.agents = agents;
+  const lumy = new LumyService(storage.db, manager, {
+    engineFor: (provider) => (adapters[provider] ? provider : 'fake'),
+    logger,
+    onNotify: (ev) => push.notify(ev),
+  });
+  ref.lumy = lumy;
+  const lumyMcpHandler = createLumyMcpHandler(lumy, agentsSecret, logger);
+  const lumyMcp = (req: IncomingMessage, res: ServerResponse): boolean => {
+    const path = new URL(req.url ?? '/', 'http://localhost').pathname;
+    if (path !== LUMY_MCP_PATH) return false;
+    void lumyMcpHandler(req, res);
+    return true;
+  };
   const agentsMcp = createAgentsMcpHandler({
     agents,
     secret: agentsSecret,
@@ -759,6 +829,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     if (
       browserMcp(req, res) ||
       agentsMcp(req, res) ||
+      lumyMcp(req, res) ||
       workflowsMcp(req, res) ||
       workflowWebhook(req, res) ||
       kanbanWebhook(req, res) ||
@@ -820,6 +891,9 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           : { type: 'project.removed', projectId: change.projectId },
       );
     }
+  });
+  const unsubscribeLumy = lumy.subscribe((snapshot) => {
+    for (const ws of wss.clients) send(ws, { type: 'lumy.updated', snapshot });
   });
   const unsubscribeAgents = agents.subscribe((change) => {
     for (const ws of wss.clients)
@@ -1014,6 +1088,114 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         });
         return { type: 'reply', id: m.id, command: m.type, data: { session } };
       }
+      case 'lumy.get':
+        return { type: 'reply', id: m.id, command: m.type, data: { snapshot: lumy.snapshot() } };
+      case 'lumy.updateProfile':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { profile: await lumy.updateProfile(m.patch) },
+        };
+      case 'lumy.session':
+        return { type: 'reply', id: m.id, command: m.type, data: lumy.ensureMainSession() };
+      case 'lumy.resetSession':
+        return { type: 'reply', id: m.id, command: m.type, data: await lumy.resetMainSession() };
+      case 'lumy.task.create':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { task: lumy.createTask(m.draft) },
+        };
+      case 'lumy.task.run':
+        return { type: 'reply', id: m.id, command: m.type, data: { task: lumy.runTask(m.taskId) } };
+      case 'lumy.task.steer':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { task: await lumy.steerTask(m.taskId, m.message) },
+        };
+      case 'lumy.task.cancel':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { task: await lumy.cancelTask(m.taskId) },
+        };
+      case 'lumy.task.promoteToRoutine':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { routine: lumy.promoteTaskToRoutine(m.taskId, m.name, m.schedule) },
+        };
+      case 'lumy.routine.create':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { routine: lumy.createRoutine(m.draft) },
+        };
+      case 'lumy.routine.update':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { routine: lumy.updateRoutine(m.routineId, m.patch) },
+        };
+      case 'lumy.approval.decide':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { approval: lumy.decideApproval(m.approvalId, m.decision, m.note) },
+        };
+      case 'lumy.inbox.update':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: {
+            item: lumy.updateInbox(m.itemId, {
+              ...(m.pinned !== undefined ? { pinned: m.pinned } : {}),
+              ...(m.archived !== undefined ? { archived: m.archived } : {}),
+            }),
+          },
+        };
+      case 'lumy.space.upsert':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { space: lumy.upsertSpace(m.space) },
+        };
+      case 'lumy.heartbeat.run':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { task: lumy.runHeartbeat('manual') },
+        };
+      case 'lumy.task.remove':
+        await lumy.removeTask(m.taskId);
+        return { type: 'reply', id: m.id, command: m.type, data: { ok: true } };
+      case 'lumy.routine.remove':
+        await lumy.removeRoutine(m.routineId);
+        return { type: 'reply', id: m.id, command: m.type, data: { ok: true } };
+      case 'lumy.routine.run': {
+        return { type: 'reply', id: m.id, command: m.type, data: lumy.runRoutine(m.routineId) };
+      }
+      case 'lumy.inbox.markRead':
+        lumy.markInboxRead(m.all ? undefined : m.itemId);
+        return { type: 'reply', id: m.id, command: m.type, data: { ok: true } };
+      case 'lumy.inbox.remove':
+        lumy.removeInbox(m.itemId);
+        return { type: 'reply', id: m.id, command: m.type, data: { ok: true } };
+      case 'lumy.space.remove':
+        lumy.removeSpace(m.spaceId);
+        return { type: 'reply', id: m.id, command: m.type, data: { ok: true } };
       case 'agent.list':
         return { type: 'reply', id: m.id, command: m.type, data: { agents: agents.list() } };
       case 'agent.create':
@@ -1526,7 +1708,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       }
       case 'worktree.discard': {
         const session = repo.getSession(m.sessionId);
-        if (!session) throw new ProtocolError('unknown_session', `Session inconnue : ${m.sessionId}`);
+        if (!session)
+          throw new ProtocolError('unknown_session', `Session inconnue : ${m.sessionId}`);
         if (session.projectId && session.worktreePath) {
           await wtGitOf(session.projectId).removeWorktree(
             session.worktreePath,
@@ -1555,7 +1738,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           throw new ProtocolError('invalid_message', 'Checkpoint introuvable');
         }
         const session = repo.getSession(m.sessionId);
-        if (!session) throw new ProtocolError('unknown_session', `Session inconnue : ${m.sessionId}`);
+        if (!session)
+          throw new ProtocolError('unknown_session', `Session inconnue : ${m.sessionId}`);
         if (session.kind === 'code' && existsSync(session.cwd)) {
           await new WorktreeGit(session.cwd).restoreSnapshot(cp.gitRef);
         }
@@ -1760,7 +1944,12 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         return { type: 'reply', id: m.id, command: m.type, data: { items: memoryItems(true) } };
       case 'memory.bulkRemove': {
         const removed = memory.bulkRemove(m.memoryIds);
-        return { type: 'reply', id: m.id, command: m.type, data: { removed, items: memoryItems() } };
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { removed, items: memoryItems() },
+        };
       }
       case 'memory.clear':
         memory.clear();
@@ -2240,12 +2429,14 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const shownHost = host === '::1' ? '[::1]' : host;
   bound.url = `http://${shownHost}:${port}${BROWSER_MCP_PATH}`;
   bound.agentsUrl = `http://${shownHost}:${port}${AGENTS_MCP_PATH}`;
+  bound.lumyUrl = `http://${shownHost}:${port}${LUMY_MCP_PATH}`;
   bound.workflowsUrl = `http://${shownHost}:${port}${WORKFLOWS_MCP_PATH}`;
   bound.memoryUrl = `http://${shownHost}:${port}${MEMORY_MCP_PATH}`;
   bound.orchestratorUrl = `http://${shownHost}:${port}${ORCHESTRATOR_MCP_PATH}`;
   // Exécutions planifiées des agents (cron, heure locale) ; désactivable pour les tests.
   if (!options.disableAgentScheduler) {
     agents.startScheduler();
+    lumy.startScheduler();
     workflows.startScheduler();
   }
   logger.info('core démarré', { host, port });
@@ -2268,6 +2459,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       unsubscribeChatProjects();
       unsubscribeVoiceProgress();
       unsubscribeAgents();
+      unsubscribeLumy();
       unsubscribeWorkflows();
       unsubscribeKanban();
       kanban.dispose();
@@ -2280,6 +2472,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       await embeddings.unload();
       workflows.stopScheduler();
       agents.stopScheduler();
+      lumy.stopScheduler();
       for (const ws of wss.clients) ws.terminate();
       wss.close();
       await new Promise<void>((resolve) => http.close(() => resolve()));

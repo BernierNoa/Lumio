@@ -18,6 +18,15 @@ import { VoiceDownloadProgress, VoiceStatus } from './voice';
 import { NotificationInfo } from './push';
 import { KanbanCiResult, KanbanQueueConfig, KanbanTaskInfo } from './kanban';
 import { OrchestratorSessionState } from './orchestrator';
+import {
+  LumyApproval,
+  LumyInboxItem,
+  LumyProfile,
+  LumyRoutine,
+  LumySnapshot,
+  LumySpace,
+  LumyTask,
+} from './lumy';
 import { SearchHit, UsageSummary } from './usage';
 import { DirListing, RemoteConnectResult, RemoteHostInfo, RemoteStatus } from './remote';
 import {
@@ -68,6 +77,10 @@ export const ErrorCode = z.enum([
   'unknown_agent',
   'unknown_workflow',
   'unknown_kanban_task',
+  'unknown_lumy_task',
+  'unknown_lumy_routine',
+  'unknown_lumy_approval',
+  'unknown_lumy_space',
   'capacity_exceeded',
   'unsupported_capability',
   'adapter_error',
@@ -341,6 +354,27 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('orchestrator.state', z.object({ state: OrchestratorSessionState })),
   reply('orchestrator.stopRun', z.object({ state: OrchestratorSessionState })),
   reply('orchestrator.clear', z.object({ state: OrchestratorSessionState })),
+  reply('lumy.get', z.object({ snapshot: LumySnapshot })),
+  reply('lumy.updateProfile', z.object({ profile: LumyProfile })),
+  reply('lumy.session', z.object({ session: SessionInfo, profile: LumyProfile })),
+  reply('lumy.resetSession', z.object({ session: SessionInfo, profile: LumyProfile })),
+  reply('lumy.task.create', z.object({ task: LumyTask })),
+  reply('lumy.task.run', z.object({ task: LumyTask })),
+  reply('lumy.task.steer', z.object({ task: LumyTask })),
+  reply('lumy.task.cancel', z.object({ task: LumyTask })),
+  reply('lumy.task.remove', z.object({ ok: z.literal(true) })),
+  reply('lumy.task.promoteToRoutine', z.object({ routine: LumyRoutine })),
+  reply('lumy.routine.create', z.object({ routine: LumyRoutine })),
+  reply('lumy.routine.update', z.object({ routine: LumyRoutine })),
+  reply('lumy.routine.remove', z.object({ ok: z.literal(true) })),
+  reply('lumy.routine.run', z.object({ routine: LumyRoutine, task: LumyTask })),
+  reply('lumy.approval.decide', z.object({ approval: LumyApproval })),
+  reply('lumy.inbox.markRead', z.object({ ok: z.literal(true) })),
+  reply('lumy.inbox.update', z.object({ item: LumyInboxItem })),
+  reply('lumy.inbox.remove', z.object({ ok: z.literal(true) })),
+  reply('lumy.space.upsert', z.object({ space: LumySpace })),
+  reply('lumy.space.remove', z.object({ ok: z.literal(true) })),
+  reply('lumy.heartbeat.run', z.object({ task: LumyTask })),
 ]);
 
 export const ServerMessageSchema = z.union([
@@ -387,6 +421,7 @@ export const ServerMessageSchema = z.union([
     type: z.literal('orchestrator.updated'),
     state: OrchestratorSessionState,
   }),
+  z.object({ type: z.literal('lumy.updated'), snapshot: LumySnapshot }),
 ]);
 export type ServerMessage =
   | { type: 'event'; event: AgentEvent }
@@ -422,4 +457,5 @@ export type ServerMessage =
       tasks: KanbanTaskInfo[];
       queue: KanbanQueueConfig;
     }
-  | { type: 'orchestrator.updated'; state: OrchestratorSessionState };
+  | { type: 'orchestrator.updated'; state: OrchestratorSessionState }
+  | { type: 'lumy.updated'; snapshot: LumySnapshot };

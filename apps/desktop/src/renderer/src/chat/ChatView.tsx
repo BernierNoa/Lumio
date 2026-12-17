@@ -2,6 +2,7 @@ import { ConversationList } from './ConversationList';
 import { ConversationView } from './ConversationView';
 import { useEffect } from 'react';
 import { useAgentSessionIds } from '../agents/hooks';
+import { useLumySessionIds } from '../lumy/hooks';
 import { useChat, useRuntime } from './runtime';
 import { paneClasses, useMobilePane, useOpenDetailOn } from '../shell/mobile';
 import { DailyWidget } from '../widget/DailyWidget';
@@ -71,8 +72,10 @@ export function ChatView() {
   const { controller } = useRuntime();
   const selectedId = useChat((s) => s.selectedId);
   const agentSessions = useAgentSessionIds();
-  // Une conversation d'agent reste dans la page Agents : le Chat repart sur un nouveau chat.
-  const agentSelected = !!selectedId && agentSessions.has(selectedId);
+  const lumySessions = useLumySessionIds();
+  // Une conversation d'agent ou de Lumy reste dans sa page : le Chat repart sur un nouveau chat.
+  const agentSelected =
+    !!selectedId && (agentSessions.has(selectedId) || lumySessions.has(selectedId));
   useEffect(() => {
     if (agentSelected) controller.newChat();
   }, [agentSelected, controller]);

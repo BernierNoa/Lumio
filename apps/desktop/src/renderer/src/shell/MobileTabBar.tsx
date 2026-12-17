@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useAgentSessionIds } from '../agents/hooks';
+import { useLumyBadge, useLumySessionIds } from '../lumy/hooks';
 import { useChat } from '../chat/runtime';
 import { isWeb } from '../host/web-host';
 import { navigate, type Route } from '../router';
@@ -13,7 +14,11 @@ const PRIMARY: Route[] = ['chat', 'code', 'projects', 'agents'];
 function Badge({ route }: { route: Route }) {
   const sessions = useChat((s) => s.sessions);
   const agentSessions = useAgentSessionIds();
-  const { waiting, working } = activityOf(Object.values(sessions), route, agentSessions);
+  const lumySessions = useLumySessionIds();
+  const lumyBadge = useLumyBadge();
+  const activity = activityOf(Object.values(sessions), route, agentSessions, lumySessions);
+  const waiting = route === 'lumy' ? lumyBadge.waiting : activity.waiting;
+  const working = route === 'lumy' ? (lumyBadge.working ? 1 : 0) : activity.working;
   if (waiting > 0)
     return (
       <span

@@ -365,3 +365,156 @@ export const orchestratorStates = sqliteTable('orchestrator_states', {
   runsJson: text('runs_json').notNull().default('[]'),
   updatedAt: integer('updated_at').notNull(),
 });
+
+/** Lumy : compagnon IA persistant (profil singleton `'default'`). */
+export const lumyProfiles = sqliteTable('lumy_profiles', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull().default('Lumy'),
+  handle: text('handle').notNull().default('@lumy'),
+  orbStyle: text('orb_style', { enum: ['orb', 'spark', 'prism', 'halo'] })
+    .notNull()
+    .default('orb'),
+  tagline: text('tagline').notNull().default(''),
+  personality: text('personality').notNull().default(''),
+  instructions: text('instructions').notNull().default(''),
+  rulesJson: text('rules_json').notNull().default('[]'),
+  autonomy: text('autonomy', { enum: ['supervised', 'balanced', 'autonomous'] })
+    .notNull()
+    .default('balanced'),
+  provider: text('provider', {
+    enum: ['claude', 'codex', 'agy', 'ollama', 'opencode', 'deepseek'],
+  })
+    .notNull()
+    .default('claude'),
+  model: text('model'),
+  effort: text('effort', { enum: ['low', 'medium', 'high', 'xhigh', 'max'] }),
+  projectId: text('project_id').references(() => projects.id, { onDelete: 'set null' }),
+  memoryMode: text('memory_mode', { enum: ['none', 'read', 'read_write'] })
+    .notNull()
+    .default('read_write'),
+  mcpEnabled: integer('mcp_enabled', { mode: 'boolean' }).notNull().default(true),
+  heartbeatEnabled: integer('heartbeat_enabled', { mode: 'boolean' }).notNull().default(false),
+  heartbeatCron: text('heartbeat_cron').notNull().default('0 8 * * *'),
+  mainSessionId: text('main_session_id').references(() => sessions.id, { onDelete: 'set null' }),
+  lastHeartbeatAt: integer('last_heartbeat_at'),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+/** Routines planifiées de Lumy (prompt + cron). */
+export const lumyRoutines = sqliteTable('lumy_routines', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  description: text('description').notNull().default(''),
+  prompt: text('prompt').notNull(),
+  schedule: text('schedule').notNull(),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+  freshSession: integer('fresh_session', { mode: 'boolean' }).notNull().default(true),
+  requireApproval: integer('require_approval', { mode: 'boolean' }).notNull().default(false),
+  sessionId: text('session_id').references(() => sessions.id, { onDelete: 'set null' }),
+  lastRunAt: integer('last_run_at'),
+  lastStatus: text('last_status', { enum: ['idle', 'running', 'ok', 'error'] })
+    .notNull()
+    .default('idle'),
+  lastError: text('last_error'),
+  runCount: integer('run_count').notNull().default(0),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});
+
+/** Tâches confiées à Lumy (file d'exécution, suivi de progression). */
+export const lumyTasks = sqliteTable(
+  'lumy_tasks',
+  {
+    id: text('id').primaryKey(),
+    title: text('title').notNull(),
+    prompt: text('prompt').notNull(),
+    status: text('status', {
+      enum: ['queued', 'running', 'waiting_approval', 'completed', 'failed', 'cancelled'],
+    })
+      .notNull()
+      .default('queued'),
+    priority: text('priority', { enum: ['low', 'medium', 'high'] }).notNull().default('medium'),
+    progress: integer('progress').notNull().default(0),
+    statusNote: text('status_note').notNull().default(''),
+    result: text('result').notNull().default(''),
+    source: text('source', { enum: ['user', 'routine', 'heartbeat', 'lumy'] })
+      .notNull()
+      .default('user'),
+    routineId: text('routine_id').references(() => lumyRoutines.id, { onDelete: 'set null' }),
+    sessionId: text('session_id').references(() => sessions.id, { onDelete: 'set null' }),
+    createdAt: integer('created_at').notNull(),
+    startedAt: integer('started_at'),
+    completedAt: integer('completed_at'),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [
+    index('lumy_tasks_status_idx').on(t.status, t.updatedAt),
+    index('lumy_tasks_session_idx').on(t.sessionId),
+  ],
+);
+
+/** Demandes d'approbation émises par Lumy avant une action sensible. */
+export const lumyApprovals = sqliteTable(
+  'lumy_approvals',
+  {
+    id: text('id').primaryKey(),
+    title: text('title').notNull(),
+    action: text('action').notNull(),
+    reason: text('reason').notNull().default(''),
+    riskLevel: text('risk_level', { enum: ['low', 'medium', 'high'] })
+      .notNull()
+      .default('medium'),
+    payload: text('payload').notNull().default(''),
+    status: text('status', { enum: ['pending', 'approved', 'rejected', 'expired'] })
+      .notNull()
+      .default('pending'),
+    taskId: text('task_id').references(() => lumyTasks.id, { onDelete: 'set null' }),
+    routineId: text('routine_id').references(() => lumyRoutines.id, { onDelete: 'set null' }),
+    sessionId: text('session_id').references(() => sessions.id, { onDelete: 'set null' }),
+    decisionNote: text('decision_note').notNull().default(''),
+    decidedAt: integer('decided_at'),
+    createdAt: integer('created_at').notNull(),
+    expiresAt: integer('expires_at'),
+  },
+  (t) => [index('lumy_approvals_status_idx').on(t.status, t.createdAt)],
+);
+
+/** Boîte de réception de Lumy (briefings, comptes rendus, alertes). */
+export const lumyInbox = sqliteTable(
+  'lumy_inbox',
+  {
+    id: text('id').primaryKey(),
+    kind: text('kind', {
+      enum: ['briefing', 'task_done', 'routine_report', 'alert', 'approval', 'insight'],
+    }).notNull(),
+    title: text('title').notNull(),
+    body: text('body').notNull().default(''),
+    unread: integer('unread', { mode: 'boolean' }).notNull().default(true),
+    pinned: integer('pinned', { mode: 'boolean' }).notNull().default(false),
+    archived: integer('archived', { mode: 'boolean' }).notNull().default(false),
+    taskId: text('task_id').references(() => lumyTasks.id, { onDelete: 'set null' }),
+    routineId: text('routine_id').references(() => lumyRoutines.id, { onDelete: 'set null' }),
+    approvalId: text('approval_id').references(() => lumyApprovals.id, { onDelete: 'set null' }),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('lumy_inbox_created_idx').on(t.archived, t.createdAt)],
+);
+
+/** Espaces de travail Lumy (pages de contenu réutilisables, slug unique). */
+export const lumySpaces = sqliteTable(
+  'lumy_spaces',
+  {
+    id: text('id').primaryKey(),
+    slug: text('slug').notNull(),
+    title: text('title').notNull(),
+    icon: text('icon').notNull().default('sparkles'),
+    description: text('description').notNull().default(''),
+    content: text('content').notNull().default(''),
+    itemsJson: text('items_json').notNull().default('[]'),
+    pinned: integer('pinned', { mode: 'boolean' }).notNull().default(false),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [uniqueIndex('lumy_spaces_slug_idx').on(t.slug)],
+);

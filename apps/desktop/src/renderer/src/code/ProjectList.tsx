@@ -9,6 +9,7 @@ import {
 import { useEffect, useMemo, useState } from 'react';
 import { useChat, useRuntime } from '../chat/runtime';
 import { useAgentSessionIds } from '../agents/hooks';
+import { useLumySessionIds } from '../lumy/hooks';
 import { ConfirmDialog } from '../shell/ConfirmDialog';
 import { openMobileDetail } from '../shell/mobile';
 import {
@@ -589,24 +590,30 @@ export function ProjectList({
     [projects],
   );
   const agentSessions = useAgentSessionIds();
+  const lumySessions = useLumySessionIds();
   const sessionCount = useMemo(
     () =>
       Object.values(sessions).filter(
         (s) =>
-          s.kind === 'code' && s.projectId && s.archivedAt === null && !agentSessions.has(s.id),
+          s.kind === 'code' &&
+          s.projectId &&
+          s.archivedAt === null &&
+          !agentSessions.has(s.id) &&
+          !lumySessions.has(s.id),
       ).length,
-    [sessions, agentSessions],
+    [sessions, agentSessions, lumySessions],
   );
   const byProject = useMemo(() => {
     const m = new Map<string, SessionInfo[]>();
     for (const s of Object.values(sessions)) {
-      // Les conversations des agents code vivent dans la page Agents, pas dans la liste des sessions du projet.
-      if (s.kind !== 'code' || !s.projectId || agentSessions.has(s.id)) continue;
+      // Les conversations des agents et de Lumy vivent dans leurs pages respectives, pas dans la liste du projet.
+      if (s.kind !== 'code' || !s.projectId || agentSessions.has(s.id) || lumySessions.has(s.id))
+        continue;
       m.set(s.projectId, [...(m.get(s.projectId) ?? []), s]);
     }
     for (const arr of m.values()) arr.sort((a, b) => b.updatedAt - a.updatedAt);
     return m;
-  }, [sessions, agentSessions]);
+  }, [sessions, agentSessions, lumySessions]);
 
   return (
     <section

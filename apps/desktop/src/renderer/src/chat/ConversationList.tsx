@@ -7,6 +7,7 @@ import { VirtualList } from '../shell/VirtualList';
 import { useChat, useRuntime } from './runtime';
 import { MoveToProject, ProjectChip } from '../projects/MoveToProject';
 import { useAgentSessionIds } from '../agents/hooks';
+import { useLumySessionIds } from '../lumy/hooks';
 import { openMobileDetail } from '../shell/mobile';
 
 function ConfirmDelete({
@@ -193,11 +194,12 @@ export function ConversationList({ className = '' }: { className?: string } = {}
   const search = useChat((s) => s.search);
   const listLoaded = useChat((s) => s.listLoaded);
   const now = useChat((s) => s.now);
-  // Les conversations d'agents vivent dans la page Agents.
+  // Les conversations d'agents et de Lumy vivent dans leurs pages respectives.
   const agentSessions = useAgentSessionIds();
+  const lumySessions = useLumySessionIds();
   const chats = useMemo(
-    () => Object.values(sessions).filter((s) => !agentSessions.has(s.id)),
-    [sessions, agentSessions],
+    () => Object.values(sessions).filter((s) => !agentSessions.has(s.id) && !lumySessions.has(s.id)),
+    [sessions, agentSessions, lumySessions],
   );
   const groups = useMemo(() => groupConversations(chats, now, search), [chats, search, now]);
   const total = chats.filter((s) => s.kind === 'chat').length;

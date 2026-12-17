@@ -95,3 +95,10 @@ export {
   createOrchestratorMcpHandler,
   createOrchestratorMcpServer,
 } from './orchestrator-mcp';
+export { LumyService, type LumyNotifyEvent, type LumyServiceOptions } from './lumy';
+export {
+  LUMY_MCP_NAME,
+  LUMY_MCP_PATH,
+  createLumyMcpHandler,
+  createLumyMcpServer,
+} from './lumy-mcp';

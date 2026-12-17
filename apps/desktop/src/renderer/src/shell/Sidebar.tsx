@@ -3,6 +3,7 @@ import { SidebarItem, Tooltip } from '@lumio/ui';
 import type { KeyboardEvent } from 'react';
 import { useChat } from '../chat/runtime';
 import { useAgentSessionIds } from '../agents/hooks';
+import { useLumyBadge, useLumySessionIds } from '../lumy/hooks';
 import { usePendingApprovals } from '../workflows/hooks';
 import { navigate, type Route } from '../router';
 import { activityOf, toggleRail, useRailExpanded } from './rail-state';
@@ -16,6 +17,7 @@ import {
   IconFolder,
   IconGauge,
   IconGlobe,
+  IconLumy,
   IconPlug,
   IconServer,
   IconBrain,
@@ -26,6 +28,7 @@ export const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> 
   { id: 'chat', label: 'Chat', icon: <IconChat /> },
   { id: 'projects', label: 'Projets', icon: <IconFolder /> },
   { id: 'code', label: 'Code', icon: <IconCode /> },
+  { id: 'lumy', label: 'Lumy', icon: <IconLumy /> },
   { id: 'agents', label: 'Agents', icon: <IconBot /> },
   { id: 'workflows', label: 'Workflows', icon: <IconFlow /> },
   { id: 'memory', label: 'Mémoire', icon: <IconBrain /> },
@@ -37,7 +40,7 @@ export const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> 
 ];
 
 const WORKSPACE_IDS = new Set<Route>(['chat', 'code', 'projects']);
-const TOOLS_IDS = new Set<Route>(['agents', 'workflows', 'memory', 'tools', 'browser']);
+const TOOLS_IDS = new Set<Route>(['lumy', 'agents', 'workflows', 'memory', 'tools', 'browser']);
 const SYSTEM_IDS = new Set<Route>(['usage', 'servers', 'settings']);
 
 /** Interface web : pas de navigateur intégré (vue native d'Electron) ni de gestion de serveurs. */
@@ -67,14 +70,20 @@ export function Sidebar({ route }: { route: Route }) {
   const sessions = useChat((s) => s.sessions);
   const list = Object.values(sessions);
   const agentSessions = useAgentSessionIds();
+  const lumySessions = useLumySessionIds();
+  const lumyBadge = useLumyBadge();
   const pendingApprovals = usePendingApprovals();
   const item = (it: (typeof ACTIVE)[number]) => {
     const keys = keysOfRoute(it.id);
     const hint = keys ? displayKeys(keys, window.lumio.platform) : '';
-    const activity = activityOf(list, it.id, agentSessions);
+    const activity = activityOf(list, it.id, agentSessions, lumySessions);
     // Workflows : les validations humaines en attente comptent comme des « en attente de ta réponse ».
-    const waiting = activity.waiting + (it.id === 'workflows' ? pendingApprovals : 0);
-    const { working } = activity;
+    // Lumy : approbations en attente + éléments non lus, et indicateur d'activité en cours.
+    const waiting =
+      it.id === 'lumy'
+        ? lumyBadge.waiting
+        : activity.waiting + (it.id === 'workflows' ? pendingApprovals : 0);
+    const working = it.id === 'lumy' ? (lumyBadge.working ? 1 : 0) : activity.working;
     const badge =
       waiting > 0 ? (
         <span

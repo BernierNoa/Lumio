@@ -36,6 +36,11 @@ export const NAV_PAGES: ReadonlyArray<{ route: Route; label: string; keywords?: 
     label: 'Mémoire',
     keywords: 'souvenirs faits préférences contexte export import',
   },
+  {
+    route: 'lumy',
+    label: 'Lumy',
+    keywords: 'compagnon agent persistant proactif missions routines approbations espaces heartbeat',
+  },
   { route: 'settings', label: 'Réglages', keywords: 'préférences options paramètres' },
 ];
 

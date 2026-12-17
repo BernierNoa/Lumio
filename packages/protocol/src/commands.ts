@@ -25,6 +25,14 @@ import {
   KanbanTaskPatch,
   KanbanTaskSource,
 } from './kanban';
+import { CronExpr } from './agents';
+import {
+  LumyProfilePatch,
+  LumyRoutineDraft,
+  LumyRoutinePatch,
+  LumySpaceDraft,
+  LumyTaskDraft,
+} from './lumy';
 import { WorkflowDraft, WorkflowPatch } from './workflows';
 import {
   MEMORY_IMPORT_MAX,
@@ -569,6 +577,40 @@ export const clientCommands = [
   cmd('orchestrator.state', sessionId),
   cmd('orchestrator.stopRun', { ...sessionId, runId: Id }),
   cmd('orchestrator.clear', sessionId),
+  /** Lumy : compagnon IA persistant (profil, conversation, tâches, routines, approbations, boîte de réception, espaces). */
+  cmd('lumy.get', {}),
+  cmd('lumy.updateProfile', { patch: LumyProfilePatch }),
+  cmd('lumy.session', {}),
+  cmd('lumy.resetSession', {}),
+  cmd('lumy.task.create', { draft: LumyTaskDraft }),
+  cmd('lumy.task.run', { taskId: Id }),
+  cmd('lumy.task.steer', { taskId: Id, message: z.string().trim().min(1).max(20_000) }),
+  cmd('lumy.task.cancel', { taskId: Id }),
+  cmd('lumy.task.remove', { taskId: Id }),
+  cmd('lumy.task.promoteToRoutine', {
+    taskId: Id,
+    name: z.string().trim().min(1).max(80),
+    schedule: CronExpr,
+  }),
+  cmd('lumy.routine.create', { draft: LumyRoutineDraft }),
+  cmd('lumy.routine.update', { routineId: Id, patch: LumyRoutinePatch }),
+  cmd('lumy.routine.remove', { routineId: Id }),
+  cmd('lumy.routine.run', { routineId: Id }),
+  cmd('lumy.approval.decide', {
+    approvalId: Id,
+    decision: z.enum(['approved', 'rejected']),
+    note: z.string().max(4_000).optional(),
+  }),
+  cmd('lumy.inbox.markRead', { itemId: Id.optional(), all: z.boolean().optional() }),
+  cmd('lumy.inbox.update', {
+    itemId: Id,
+    pinned: z.boolean().optional(),
+    archived: z.boolean().optional(),
+  }),
+  cmd('lumy.inbox.remove', { itemId: Id }),
+  cmd('lumy.space.upsert', { space: LumySpaceDraft }),
+  cmd('lumy.space.remove', { spaceId: Id }),
+  cmd('lumy.heartbeat.run', {}),
 ] as const;
 
 export const ClientMessageSchema = z

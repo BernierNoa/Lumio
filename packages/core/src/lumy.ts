@@ -1,0 +1,1464 @@
+import {
+  DEFAULT_LUMY_RULES,
+  LumyRoutineDraft,
+  ProtocolError,
+  cronMatches,
+  nextCronRun,
+  parseCron,
+  type AgentEvent,
+  type Engine,
+  type LumyApproval,
+  type LumyApprovalRisk,
+  type LumyInboxItem,
+  type LumyInboxKind,
+  type LumyProfile,
+  type LumyProfilePatch,
+  type LumyRoutine,
+  type LumyRoutineDraftInput,
+  type LumyRoutinePatch,
+  type LumySnapshot,
+  type LumySpace,
+  type LumySpaceDraftInput,
+  type LumySpaceItem,
+  type LumyStatusSummary,
+  type LumyTask,
+  type LumyTaskDraftInput,
+  type LumyTaskPriority,
+  type LumyTaskSource,
+  type PermissionMode,
+  type Provider,
+  type SessionInfo,
+} from '@lumio/protocol';
+import { and, desc, eq, inArray } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { silentLogger, type Logger } from './logger';
+import type { SessionManager } from './session-manager';
+import type { LumioDb } from './storage/db';
+import {
+  lumyApprovals,
+  lumyInbox,
+  lumyProfiles,
+  lumyRoutines,
+  lumySpaces,
+  lumyTasks,
+  projects,
+} from './storage/schema';
+
+type ProfileRow = typeof lumyProfiles.$inferSelect;
+type RoutineRow = typeof lumyRoutines.$inferSelect;
+type TaskRow = typeof lumyTasks.$inferSelect;
+type ApprovalRow = typeof lumyApprovals.$inferSelect;
+type InboxRow = typeof lumyInbox.$inferSelect;
+type SpaceRow = typeof lumySpaces.$inferSelect;
+
+export interface LumyNotifyEvent {
+  type: 'run_finished' | 'approval_pending' | 'cron_error';
+  dedupKey: string;
+  title: string;
+  body: string;
+  url: string;
+}
+
+export interface LumyServiceOptions {
+  /** Moteur à utiliser pour un fournisseur (adaptateur réel, ou `fake` en test). */
+  engineFor: (provider: Provider) => Engine;
+  logger?: Logger;
+  now?: () => number;
+  /** Notification (push) : fin de mission, approbation en attente, échec de planification. */
+  onNotify?: (event: LumyNotifyEvent) => void;
+  /** Durée de validité d'une approbation en attente (défaut : 30 min). */
+  approvalTimeoutMs?: number;
+}
+
+export interface RequestApprovalInput {
+  title: string;
+  action: string;
+  reason?: string;
+  riskLevel?: LumyApprovalRisk;
+  payload?: string;
+  taskId?: string | null;
+  routineId?: string | null;
+  sessionId?: string | null;
+}
+
+export interface PostInboxInput {
+  kind: LumyInboxKind;
+  title: string;
+  body?: string;
+  taskId?: string | null;
+  routineId?: string | null;
+  approvalId?: string | null;
+  /** Déclenche aussi une notification push. */
+  notify?: boolean;
+}
+
+export interface TaskMcpUpdate {
+  progress?: number | undefined;
+  statusNote?: string | undefined;
+  status?: 'running' | 'completed' | 'failed' | undefined;
+  result?: string | undefined;
+}
+
+const MAIN_ID = 'default';
+const URL_LUMY = '#/lumy';
+const DEFAULT_APPROVAL_TIMEOUT_MS = 30 * 60_000;
+const LIST_TASKS = 100;
+const LIST_APPROVALS = 100;
+const LIST_INBOX = 150;
+const ACTIVE_TASK: readonly TaskRow['status'][] = ['queued', 'running', 'waiting_approval'];
+
+const escapeTag = (s: string) =>
+  s.replace(/<\/?(lumy_[a-z_]+)>/gi, (m) => m.replace('<', '‹').replace('>', '›'));
+const fmtDate = (t: number) =>
+  new Date(t).toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' });
+const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+
+function slugify(s: string): string {
+  const base = s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+    .replace(/-+$/g, '');
+  return base || 'espace';
+}
+
+function normalizeHandle(h: string): string {
+  const t = h.trim().replace(/^@+/, '');
+  return `@${t}`;
+}
+
+function parseRules(json: string): string[] {
+  try {
+    const v: unknown = JSON.parse(json);
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+function parseItems(json: string): LumySpaceItem[] {
+  try {
+    const v: unknown = JSON.parse(json);
+    return Array.isArray(v) ? (v as LumySpaceItem[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Lumy : compagnon IA persistant et toujours actif. Un profil unique, une conversation principale persistante,
+ * des missions de fond, des routines planifiées, un battement de cœur (heartbeat) proactif, des approbations
+ * humaines (HITL), une boîte de réception et des espaces. Les outils MCP `lumio_lumy` (lumy-mcp.ts) lui
+ * permettent de piloter tout cela depuis ses propres conversations.
+ */
+export class LumyService {
+  private readonly logger: Logger;
+  private readonly now: () => number;
+  private readonly approvalTimeoutMs: number;
+  private readonly listeners = new Set<(snapshot: LumySnapshot) => void>();
+  /** Dernière minute déclenchée par routine (`heartbeat` pour le battement de cœur). */
+  private readonly fired = new Map<string, number>();
+  private readonly waiters = new Map<string, (approval: LumyApproval) => void>();
+  private readonly approvalTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Missions en cours d'exécution dans ce processus. */
+  private readonly running = new Set<string>();
+  /** Consignes reçues pendant qu'un tour est en cours, envoyées au tour suivant. */
+  private readonly steering = new Map<string, string[]>();
+  private timer: ReturnType<typeof setInterval> | null = null;
+
+  constructor(
+    private readonly db: LumioDb,
+    private readonly manager: SessionManager,
+    private readonly options: LumyServiceOptions,
+  ) {
+    this.logger = options.logger ?? silentLogger;
+    this.now = options.now ?? Date.now;
+    this.approvalTimeoutMs = options.approvalTimeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS;
+  }
+
+  // ---------- abonnement / instantané ----------
+
+  subscribe(listener: (snapshot: LumySnapshot) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private emit(): void {
+    if (this.listeners.size === 0) return;
+    let snapshot: LumySnapshot;
+    try {
+      snapshot = this.snapshot();
+    } catch (e) {
+      this.logger.warn('Lumy : instantané impossible', { error: errMsg(e) });
+      return;
+    }
+    for (const l of this.listeners) {
+      try {
+        l(snapshot);
+      } catch (e) {
+        this.logger.warn('Lumy : abonné en erreur', { error: errMsg(e) });
+      }
+    }
+  }
+
+  private notifyPush(event: LumyNotifyEvent): void {
+    try {
+      this.options.onNotify?.(event);
+    } catch (e) {
+      this.logger.warn('Lumy : notification en erreur', { error: errMsg(e) });
+    }
+  }
+
+  snapshot(): LumySnapshot {
+    const profile = this.getProfile();
+    const tasks = this.listTasks();
+    const approvals = this.listApprovals();
+    const inbox = this.listInbox();
+    const pendingApprovalsCount = this.db
+      .select({ id: lumyApprovals.id })
+      .from(lumyApprovals)
+      .where(eq(lumyApprovals.status, 'pending'))
+      .all().length;
+    const activeTasksCount = this.db
+      .select({ id: lumyTasks.id })
+      .from(lumyTasks)
+      .where(inArray(lumyTasks.status, [...ACTIVE_TASK]))
+      .all().length;
+    const unreadCount = this.db
+      .select({ id: lumyInbox.id })
+      .from(lumyInbox)
+      .where(and(eq(lumyInbox.unread, true), eq(lumyInbox.archived, false)))
+      .all().length;
+    const main = profile.mainSessionId
+      ? this.manager.list().find((s) => s.id === profile.mainSessionId)
+      : undefined;
+    const mainBusy = main?.status === 'working' || main?.status === 'waiting';
+    const status: LumyStatusSummary =
+      pendingApprovalsCount > 0
+        ? 'waiting_approval'
+        : activeTasksCount > 0 || mainBusy
+          ? 'working'
+          : 'idle';
+    return {
+      profile,
+      status,
+      unreadCount,
+      pendingApprovalsCount,
+      activeTasksCount,
+      sessionIds: this.allSessionIds(),
+      tasks,
+      routines: this.listRoutines(),
+      approvals,
+      inbox,
+      spaces: this.listSpaces(),
+    };
+  }
+
+  // ---------- profil ----------
+
+  private profileRow(): ProfileRow {
+    const existing = this.db
+      .select()
+      .from(lumyProfiles)
+      .where(eq(lumyProfiles.id, MAIN_ID))
+      .get();
+    if (existing) return existing;
+    const now = this.now();
+    const row: ProfileRow = {
+      id: MAIN_ID,
+      name: 'Lumy',
+      handle: '@lumy',
+      orbStyle: 'orb',
+      tagline: 'Compagnon IA persistant, proactif et toujours disponible',
+      personality:
+        'Chaleureuse, concise, structurée et proactive. Va droit au but, propose des actions concrètes et résume clairement ses avancées.',
+      instructions: '',
+      rulesJson: JSON.stringify(DEFAULT_LUMY_RULES),
+      autonomy: 'balanced',
+      provider: 'claude',
+      model: null,
+      effort: null,
+      projectId: null,
+      memoryMode: 'read_write',
+      mcpEnabled: true,
+      heartbeatEnabled: false,
+      heartbeatCron: '0 8 * * *',
+      mainSessionId: null,
+      lastHeartbeatAt: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.db.insert(lumyProfiles).values(row).run();
+    return row;
+  }
+
+  private toProfile(r: ProfileRow): LumyProfile {
+    const { rulesJson, ...rest } = r;
+    const nextHeartbeatAt =
+      r.heartbeatEnabled && r.heartbeatCron
+        ? nextCronRun(r.heartbeatCron, new Date(this.now()))
+        : null;
+    return { ...rest, rules: parseRules(rulesJson), nextHeartbeatAt };
+  }
+
+  ensureProfile(): LumyProfile {
+    return this.toProfile(this.profileRow());
+  }
+
+  getProfile(): LumyProfile {
+    return this.ensureProfile();
+  }
+
+  async updateProfile(patch: LumyProfilePatch): Promise<LumyProfile> {
+    const current = this.profileRow();
+    if (patch.projectId) {
+      const p = this.db.select().from(projects).where(eq(projects.id, patch.projectId)).get();
+      if (!p) throw new ProtocolError('unknown_project', `Projet inconnu : ${patch.projectId}`);
+    }
+    const { rules, handle, ...plain } = patch;
+    const set: Partial<ProfileRow> = { ...plain };
+    if (rules !== undefined) set.rulesJson = JSON.stringify(rules);
+    if (handle !== undefined) set.handle = normalizeHandle(handle);
+    if (patch.name !== undefined) set.name = patch.name.trim();
+    this.db
+      .update(lumyProfiles)
+      .set({ ...set, updatedAt: this.now() })
+      .where(eq(lumyProfiles.id, MAIN_ID))
+      .run();
+    const sid = current.mainSessionId;
+    if (sid && this.manager.list().some((s) => s.id === sid)) {
+      const projectChanged = patch.projectId !== undefined && patch.projectId !== current.projectId;
+      const providerChanged = patch.provider !== undefined && patch.provider !== current.provider;
+      if (projectChanged || providerChanged) {
+        await this.manager.delete(sid);
+        this.db
+          .update(lumyProfiles)
+          .set({ mainSessionId: null })
+          .where(eq(lumyProfiles.id, MAIN_ID))
+          .run();
+        this.ensureMainSession();
+      } else {
+        if (patch.model) await this.manager.setModel(sid, patch.model).catch(() => undefined);
+        if (patch.effort !== undefined) await this.manager.setEffort(sid, patch.effort);
+        if (patch.name !== undefined) this.manager.rename(sid, this.sessionTitle());
+        if (patch.autonomy !== undefined || patch.projectId !== undefined) {
+          const mode = this.mainMode(this.getProfile());
+          await this.manager.setMode(sid, mode).catch(() => undefined);
+        }
+        await this.manager.refreshContext(sid);
+      }
+    }
+    const profile = this.getProfile();
+    this.emit();
+    return profile;
+  }
+
+  // ---------- conversation principale ----------
+
+  private sessionTitle(): string {
+    return this.profileRow().name;
+  }
+
+  private mainMode(p: LumyProfile): PermissionMode {
+    if (p.autonomy === 'supervised') return 'default';
+    if (p.autonomy === 'balanced') return p.projectId ? 'acceptEdits' : 'auto';
+    return 'auto';
+  }
+
+  private liveSession(id: string | null | undefined): SessionInfo | undefined {
+    return id ? this.manager.list().find((s) => s.id === id) : undefined;
+  }
+
+  private createSession(title: string, p: LumyProfile, permissionMode: PermissionMode): SessionInfo {
+    return this.manager.create({
+      kind: p.projectId ? 'code' : 'chat',
+      ...(p.projectId ? { projectId: p.projectId } : {}),
+      provider: p.provider,
+      engine: this.options.engineFor(p.provider),
+      title,
+      model: p.model ?? undefined,
+      effort: p.effort ?? undefined,
+      permissionMode,
+    });
+  }
+
+  ensureMainSession(): { session: SessionInfo; profile: LumyProfile } {
+    const profile = this.getProfile();
+    const existing = this.liveSession(profile.mainSessionId);
+    if (existing) return { session: existing, profile };
+    const session = this.createSession(profile.name, profile, this.mainMode(profile));
+    this.db
+      .update(lumyProfiles)
+      .set({ mainSessionId: session.id, updatedAt: this.now() })
+      .where(eq(lumyProfiles.id, MAIN_ID))
+      .run();
+    const updated = this.getProfile();
+    this.emit();
+    return { session, profile: updated };
+  }
+
+  async resetMainSession(): Promise<{ session: SessionInfo; profile: LumyProfile }> {
+    const profile = this.getProfile();
+    if (profile.mainSessionId && this.liveSession(profile.mainSessionId))
+      await this.manager.delete(profile.mainSessionId);
+    this.db
+      .update(lumyProfiles)
+      .set({ mainSessionId: null, updatedAt: this.now() })
+      .where(eq(lumyProfiles.id, MAIN_ID))
+      .run();
+    return this.ensureMainSession();
+  }
+
+  // ---------- appartenance des sessions / contexte ----------
+
+  allSessionIds(): string[] {
+    const ids = new Set<string>();
+    const main = this.profileRow().mainSessionId;
+    if (main) ids.add(main);
+    for (const t of this.db.select({ s: lumyTasks.sessionId }).from(lumyTasks).all())
+      if (t.s) ids.add(t.s);
+    for (const r of this.db.select({ s: lumyRoutines.sessionId }).from(lumyRoutines).all())
+      if (r.s) ids.add(r.s);
+    return [...ids];
+  }
+
+  isLumySession(sessionId: string): boolean {
+    if (!sessionId) return false;
+    if (this.profileRow().mainSessionId === sessionId) return true;
+    if (this.db.select({ id: lumyTasks.id }).from(lumyTasks).where(eq(lumyTasks.sessionId, sessionId)).get())
+      return true;
+    return !!this.db
+      .select({ id: lumyRoutines.id })
+      .from(lumyRoutines)
+      .where(eq(lumyRoutines.sessionId, sessionId))
+      .get();
+  }
+
+  /** Accès MCP globaux et mémoire de cette session Lumy (undefined : pas une session de Lumy). */
+  mcpOf(sessionId: string): { mcp: boolean; memoryMode: LumyProfile['memoryMode'] } | undefined {
+    if (!this.isLumySession(sessionId)) return undefined;
+    const p = this.profileRow();
+    return { mcp: p.mcpEnabled, memoryMode: p.memoryMode };
+  }
+
+  memoryModeOf(sessionId: string): LumyProfile['memoryMode'] | undefined {
+    return this.mcpOf(sessionId)?.memoryMode;
+  }
+
+  /** Mission de fond (en cours) dont c'est la conversation. */
+  taskOfSession(sessionId: string): LumyTask | undefined {
+    const r = this.db
+      .select()
+      .from(lumyTasks)
+      .where(eq(lumyTasks.sessionId, sessionId))
+      .orderBy(desc(lumyTasks.updatedAt))
+      .all();
+    const row = r.find((t) => ACTIVE_TASK.includes(t.status)) ?? r[0];
+    return row ? this.toTask(row) : undefined;
+  }
+
+  contextOf(sessionId: string): string | undefined {
+    if (!this.isLumySession(sessionId)) return undefined;
+    const p = this.getProfile();
+    const parts: string[] = [
+      `Tu es « ${p.name} » (${p.handle}), le compagnon IA persistant de Lumio : toujours actif, avec une mémoire de conversation continue. ` +
+        'Tu travailles pour l’utilisateur même quand il n’est pas devant l’écran (missions de fond, routines planifiées, battement de cœur), ' +
+        'et tu rends compte brièvement, clairement et en français.',
+      `<lumy_identity>\nNom : ${escapeTag(p.name)}\nIdentifiant : ${escapeTag(p.handle)}\nPrésentation : ${escapeTag(p.tagline)}\nPersonnalité : ${escapeTag(p.personality)}`,
+    ];
+    if (p.instructions.trim()) parts.push(`Instructions :\n${escapeTag(p.instructions.trim())}`);
+    parts.push('</lumy_identity>');
+
+    const autonomyText =
+      p.autonomy === 'supervised'
+        ? 'SUPERVISÉE : appelle TOUJOURS `lumy_request_approval` avant toute action qui modifie quelque chose (fichier, commande, envoi, création, suppression). Seules les lectures sont libres.'
+        : p.autonomy === 'balanced'
+          ? 'ÉQUILIBRÉE : agis librement pour les lectures et les actions réversibles à faible risque ; appelle `lumy_request_approval` avant toute action sensible, externe, coûteuse ou irréversible.'
+          : 'AUTONOME : agis sans demander, sauf pour ce que couvrent explicitement tes règles ci-dessous ; reste transparente sur ce que tu fais.';
+    parts.push(`<lumy_autonomy>\n${autonomyText}\n</lumy_autonomy>`);
+
+    parts.push(
+      '<lumy_rules>',
+      p.rules.length ? p.rules.map((r) => `- ${escapeTag(r)}`).join('\n') : '(aucune règle explicite)',
+      'Tu dois TOUJOURS appeler `lumy_request_approval` avant toute action couverte par ces règles ou, si l’autonomie est « supervisée », avant toute action qui modifie quelque chose. Si la demande est refusée ou expire, n’exécute pas l’action et dis-le.',
+      '</lumy_rules>',
+    );
+
+    parts.push(
+      '<lumy_capabilities>',
+      'Serveur MCP `lumio_lumy` (outils `mcp__lumio_lumy__*`) :',
+      '- `lumy_get_state` : état courant (profil, missions, routines, approbations, espaces).',
+      '- `lumy_create_task` / `lumy_update_task` : déléguer une mission de fond, ou rapporter progression et livrable.',
+      '- `lumy_list_routines` / `lumy_create_routine` / `lumy_update_routine` : routines récurrentes (cron à 5 champs).',
+      '- `lumy_post_inbox` : publier un briefing, une alerte ou un constat dans ta boîte de réception.',
+      '- `lumy_request_approval` : demander confirmation à l’utilisateur (bloque jusqu’à sa décision).',
+      '- `lumy_list_spaces` / `lumy_upsert_space` : tenir des espaces (tableaux de bord et suivis vivants).',
+      p.memoryMode === 'none'
+        ? '- Mémoire désactivée.'
+        : `- \`lumio_memory\` : mémoire durable (${p.memoryMode === 'read' ? 'lecture seule' : 'lecture et écriture'}).`,
+      '</lumy_capabilities>',
+    );
+
+    const tasks = this.db
+      .select()
+      .from(lumyTasks)
+      .where(inArray(lumyTasks.status, [...ACTIVE_TASK]))
+      .orderBy(desc(lumyTasks.updatedAt))
+      .all()
+      .slice(0, 15);
+    parts.push(
+      '<lumy_active_tasks>',
+      tasks.length
+        ? tasks
+            .map(
+              (t) =>
+                `- [${t.id}] ${escapeTag(t.title)} — ${t.status}, ${t.progress}%${t.statusNote ? ` (${escapeTag(clip(t.statusNote, 120))})` : ''}`,
+            )
+            .join('\n')
+        : '(aucune)',
+      '</lumy_active_tasks>',
+    );
+
+    const routines = this.listRoutines().slice(0, 20);
+    parts.push(
+      '<lumy_routines>',
+      routines.length
+        ? routines
+            .map(
+              (r) =>
+                `- [${r.id}] ${escapeTag(r.name)} — ${r.schedule} (${r.enabled ? 'active' : 'en pause'})`,
+            )
+            .join('\n')
+        : '(aucune)',
+      '</lumy_routines>',
+    );
+
+    const spaces = this.listSpaces().slice(0, 20);
+    parts.push(
+      '<lumy_spaces>',
+      spaces.length
+        ? spaces.map((s) => `- [${s.slug}] ${escapeTag(s.title)}`).join('\n')
+        : '(aucun)',
+      '</lumy_spaces>',
+    );
+
+    const task = this.taskOfSession(sessionId);
+    if (task && this.isBackgroundSession(sessionId)) {
+      parts.push(
+        `<lumy_current_task id="${task.id}" source="${task.source}">`,
+        `Titre : ${escapeTag(task.title)}`,
+        'Tu exécutes cette mission en arrière-plan : rapporte ta progression avec `lumy_update_task` (taskId ci-dessus), sois autonome, et termine par un compte rendu court avec le livrable.',
+        '</lumy_current_task>',
+      );
+    }
+    parts.push(`Nous sommes le ${fmtDate(this.now())}.`);
+    return parts.join('\n');
+  }
+
+  private isBackgroundSession(sessionId: string): boolean {
+    return this.profileRow().mainSessionId !== sessionId;
+  }
+
+  // ---------- lecture ----------
+
+  private toTask(r: TaskRow): LumyTask {
+    return { ...r };
+  }
+
+  private toRoutine(r: RoutineRow): LumyRoutine {
+    const nextRunAt = r.enabled ? nextCronRun(r.schedule, new Date(this.now())) : null;
+    return { ...r, nextRunAt };
+  }
+
+  private toApproval(r: ApprovalRow): LumyApproval {
+    return { ...r };
+  }
+
+  private toInbox(r: InboxRow): LumyInboxItem {
+    return { ...r, unread: r.unread };
+  }
+
+  private toSpace(r: SpaceRow): LumySpace {
+    const { itemsJson, ...rest } = r;
+    return { ...rest, items: parseItems(itemsJson) };
+  }
+
+  listTasks(): LumyTask[] {
+    return this.db
+      .select()
+      .from(lumyTasks)
+      .orderBy(desc(lumyTasks.createdAt))
+      .limit(LIST_TASKS)
+      .all()
+      .map((r) => this.toTask(r));
+  }
+
+  getTask(id: string): LumyTask {
+    return this.toTask(this.taskRow(id));
+  }
+
+  private taskRow(id: string): TaskRow {
+    const r = this.db.select().from(lumyTasks).where(eq(lumyTasks.id, id)).get();
+    if (!r) throw new ProtocolError('unknown_lumy_task', `Tâche Lumy inconnue : ${id}`);
+    return r;
+  }
+
+  listRoutines(): LumyRoutine[] {
+    return this.db
+      .select()
+      .from(lumyRoutines)
+      .orderBy(desc(lumyRoutines.createdAt))
+      .all()
+      .map((r) => this.toRoutine(r));
+  }
+
+  getRoutine(id: string): LumyRoutine {
+    return this.toRoutine(this.routineRow(id));
+  }
+
+  private routineRow(id: string): RoutineRow {
+    const r = this.db.select().from(lumyRoutines).where(eq(lumyRoutines.id, id)).get();
+    if (!r) throw new ProtocolError('unknown_lumy_routine', `Routine Lumy inconnue : ${id}`);
+    return r;
+  }
+
+  listApprovals(): LumyApproval[] {
+    return this.db
+      .select()
+      .from(lumyApprovals)
+      .orderBy(desc(lumyApprovals.createdAt))
+      .limit(LIST_APPROVALS)
+      .all()
+      .map((r) => this.toApproval(r));
+  }
+
+  getApproval(id: string): LumyApproval {
+    return this.toApproval(this.approvalRow(id));
+  }
+
+  private approvalRow(id: string): ApprovalRow {
+    const r = this.db.select().from(lumyApprovals).where(eq(lumyApprovals.id, id)).get();
+    if (!r) throw new ProtocolError('unknown_lumy_approval', `Approbation inconnue : ${id}`);
+    return r;
+  }
+
+  listInbox(): LumyInboxItem[] {
+    return this.db
+      .select()
+      .from(lumyInbox)
+      .orderBy(desc(lumyInbox.createdAt))
+      .limit(LIST_INBOX)
+      .all()
+      .map((r) => this.toInbox(r));
+  }
+
+  listSpaces(): LumySpace[] {
+    return this.db
+      .select()
+      .from(lumySpaces)
+      .orderBy(desc(lumySpaces.pinned), desc(lumySpaces.updatedAt))
+      .all()
+      .map((r) => this.toSpace(r));
+  }
+
+  // ---------- missions ----------
+
+  private patchTask(id: string, set: Partial<TaskRow>, emit = true): LumyTask {
+    this.db
+      .update(lumyTasks)
+      .set({ ...set, updatedAt: this.now() })
+      .where(eq(lumyTasks.id, id))
+      .run();
+    if (emit) this.emit();
+    return this.getTask(id);
+  }
+
+  createTask(
+    draft: LumyTaskDraftInput,
+    opts: { source?: LumyTaskSource; routineId?: string | null } = {},
+  ): LumyTask {
+    const now = this.now();
+    const row: TaskRow = {
+      id: randomUUID(),
+      title: draft.title.trim(),
+      prompt: draft.prompt,
+      status: 'queued',
+      priority: (draft.priority ?? 'medium') as LumyTaskPriority,
+      progress: 0,
+      statusNote: '',
+      result: '',
+      source: opts.source ?? 'user',
+      routineId: opts.routineId ?? null,
+      sessionId: null,
+      createdAt: now,
+      startedAt: null,
+      completedAt: null,
+      updatedAt: now,
+    };
+    this.db.insert(lumyTasks).values(row).run();
+    const task = this.toTask(row);
+    this.emit();
+    if (draft.startNow !== false) void this.executeTask(task.id);
+    return task;
+  }
+
+  /** (Re)lance une mission en file, échouée ou annulée. */
+  runTask(taskId: string): LumyTask {
+    const t = this.taskRow(taskId);
+    if (this.running.has(taskId) || t.status === 'running' || t.status === 'waiting_approval')
+      return this.toTask(t);
+    const task = this.patchTask(taskId, {
+      status: 'queued',
+      progress: 0,
+      statusNote: '',
+      completedAt: null,
+    });
+    void this.executeTask(taskId);
+    return task;
+  }
+
+  private buildTaskPrompt(task: TaskRow, routine: RoutineRow | undefined): string {
+    const lines = [
+      `[Mission de fond — ${fmtDate(this.now())}]`,
+      `Identifiant de mission : ${task.id} (pour \`lumy_update_task\`).`,
+      `Titre : ${task.title}`,
+      `Priorité : ${task.priority}`,
+      '',
+      task.prompt,
+      '',
+      'Rapporte ta progression avec `lumy_update_task` et termine par un compte rendu court (résultat, livrables, points à surveiller).',
+    ];
+    if (routine?.requireApproval)
+      lines.push(
+        'Cette routine exige une validation : appelle `lumy_request_approval` AVANT toute action externe ou d’écriture (envoi, modification, suppression, publication) et respecte la réponse.',
+      );
+    return lines.join('\n');
+  }
+
+  /** Conversation dédiée de la mission (créée ou réutilisée selon la routine). */
+  private async sessionForTask(task: TaskRow, routine: RoutineRow | undefined): Promise<SessionInfo> {
+    const reuse = task.sessionId ? this.liveSession(task.sessionId) : undefined;
+    if (reuse) return reuse;
+    const p = this.getProfile();
+    if (routine && !routine.freshSession) {
+      const rs = this.liveSession(routine.sessionId);
+      if (rs) {
+        this.patchTask(task.id, { sessionId: rs.id }, false);
+        return rs;
+      }
+    }
+    if (routine?.sessionId && routine.freshSession) {
+      const old = this.liveSession(routine.sessionId);
+      if (old && old.status !== 'working' && old.status !== 'waiting')
+        await this.manager.delete(old.id).catch(() => undefined);
+    }
+    const session = this.createSession(`Lumy · ${task.title}`, p, 'auto');
+    this.patchTask(task.id, { sessionId: session.id }, false);
+    if (routine)
+      this.db
+        .update(lumyRoutines)
+        .set({ sessionId: session.id })
+        .where(eq(lumyRoutines.id, routine.id))
+        .run();
+    return session;
+  }
+
+  /** Envoie un message et attend la fin du tour ; renvoie le dernier message de l'assistant. */
+  private runTurn(sessionId: string, message: string): Promise<string> {
+    return new Promise<string>((resolve, reject) => {
+      const texts: string[] = [];
+      const unsubscribe = this.manager.subscribe((e: AgentEvent) => {
+        if (e.sessionId !== sessionId) return;
+        if (e.type === 'message.completed') texts.push(e.text);
+        else if (e.type === 'turn.completed') {
+          unsubscribe();
+          resolve(texts.at(-1) ?? '');
+        } else if (e.type === 'error') {
+          unsubscribe();
+          reject(new Error(e.message));
+        }
+      });
+      this.manager.prepareMcp(sessionId).then(
+        () =>
+          this.manager.prepareMemory(sessionId, message).then(
+            () => {
+              try {
+                this.manager.send(sessionId, message);
+              } catch (err) {
+                unsubscribe();
+                reject(err);
+              }
+            },
+            (err) => {
+              unsubscribe();
+              reject(err);
+            },
+          ),
+        (err) => {
+          unsubscribe();
+          reject(err);
+        },
+      );
+    });
+  }
+
+  private async executeTask(taskId: string): Promise<void> {
+    if (this.running.has(taskId)) return;
+    let row: TaskRow;
+    try {
+      row = this.taskRow(taskId);
+    } catch {
+      return;
+    }
+    if (row.status === 'cancelled') return;
+    this.running.add(taskId);
+    const routine = row.routineId
+      ? this.db.select().from(lumyRoutines).where(eq(lumyRoutines.id, row.routineId)).get()
+      : undefined;
+    try {
+      this.patchTask(taskId, {
+        status: 'running',
+        startedAt: this.now(),
+        completedAt: null,
+        progress: 10,
+        statusNote: 'Démarrage de la mission…',
+      });
+      const session = await this.sessionForTask(this.taskRow(taskId), routine);
+      let text = await this.runTurn(session.id, this.buildTaskPrompt(this.taskRow(taskId), routine));
+      // Consignes reçues pendant le tour : une conversation de plus pour chacune.
+      for (let q = this.steering.get(taskId); q?.length; q = this.steering.get(taskId)) {
+        this.steering.delete(taskId);
+        if (this.taskRow(taskId).status === 'cancelled') break;
+        text = (await this.runTurn(session.id, q.join('\n\n'))) || text;
+      }
+      this.finishTask(taskId, text, routine);
+    } catch (e) {
+      this.failTask(taskId, errMsg(e), routine);
+    } finally {
+      this.running.delete(taskId);
+      this.steering.delete(taskId);
+    }
+  }
+
+  private finishTask(taskId: string, text: string, routine: RoutineRow | undefined): void {
+    const cur = this.taskRow(taskId);
+    if (cur.status === 'cancelled') return;
+    const alreadyDone = cur.status === 'completed';
+    const result = alreadyDone && cur.result.trim() ? cur.result : text.trim() || cur.result;
+    const task = this.patchTask(
+      taskId,
+      {
+        status: 'completed',
+        progress: 100,
+        result,
+        statusNote: alreadyDone ? cur.statusNote : 'Mission terminée',
+        completedAt: cur.completedAt ?? this.now(),
+      },
+      false,
+    );
+    if (routine)
+      this.db
+        .update(lumyRoutines)
+        .set({ lastStatus: 'ok', lastError: null, updatedAt: this.now() })
+        .where(eq(lumyRoutines.id, routine.id))
+        .run();
+    const kind: LumyInboxKind =
+      task.source === 'routine' ? 'routine_report' : task.source === 'heartbeat' ? 'briefing' : 'task_done';
+    const alreadyPosted =
+      task.source === 'heartbeat' &&
+      !!this.db.select({ id: lumyInbox.id }).from(lumyInbox).where(eq(lumyInbox.taskId, taskId)).get();
+    if (!alreadyPosted) {
+      this.postInbox({
+        kind,
+        title: task.title,
+        body: result || 'Mission terminée.',
+        taskId,
+        routineId: task.routineId,
+      });
+    }
+    this.notifyPush({
+      type: 'run_finished',
+      dedupKey: `lumy-task:${taskId}`,
+      title: `Lumy · ${task.title}`,
+      body: clip(result || 'Mission terminée.', 200),
+      url: URL_LUMY,
+    });
+    this.emit();
+  }
+
+  private failTask(taskId: string, message: string, routine: RoutineRow | undefined): void {
+    let cur: TaskRow;
+    try {
+      cur = this.taskRow(taskId);
+    } catch {
+      return;
+    }
+    if (cur.status === 'cancelled') return;
+    this.logger.warn('Lumy : mission en échec', { task: cur.title, error: message });
+    this.patchTask(
+      taskId,
+      { status: 'failed', statusNote: message, completedAt: this.now() },
+      false,
+    );
+    this.rejectApprovalsOf(taskId, 'Mission en échec');
+    if (routine)
+      this.db
+        .update(lumyRoutines)
+        .set({ lastStatus: 'error', lastError: message, updatedAt: this.now() })
+        .where(eq(lumyRoutines.id, routine.id))
+        .run();
+    this.postInbox({
+      kind: 'alert',
+      title: `Échec : ${cur.title}`,
+      body: message,
+      taskId,
+      routineId: cur.routineId,
+    });
+    this.notifyPush({
+      type: cur.source === 'routine' || cur.source === 'heartbeat' ? 'cron_error' : 'run_finished',
+      dedupKey: `lumy-task:${taskId}`,
+      title: `Lumy · échec : ${cur.title}`,
+      body: clip(message, 200),
+      url: URL_LUMY,
+    });
+    this.emit();
+  }
+
+  async steerTask(taskId: string, message: string): Promise<LumyTask> {
+    const t = this.taskRow(taskId);
+    if (t.status !== 'running' && t.status !== 'queued' && t.status !== 'waiting_approval')
+      throw new ProtocolError('invalid_message', 'Seule une mission en cours peut être orientée');
+    const note = `Consigne : ${clip(message, 120)}`;
+    const live = this.liveSession(t.sessionId);
+    if (!live) {
+      // Pas encore de conversation : la consigne complète le prompt de départ.
+      return this.patchTask(taskId, {
+        prompt: `${t.prompt}\n\nConsigne de l’utilisateur : ${message}`,
+        statusNote: note,
+      });
+    }
+    const text = `[Consigne de l’utilisateur pour la mission en cours]\n${message}`;
+    if (live.status === 'working' || live.status === 'waiting') {
+      const q = this.steering.get(taskId) ?? [];
+      q.push(text);
+      this.steering.set(taskId, q);
+    } else {
+      try {
+        this.manager.send(live.id, text);
+      } catch {
+        const q = this.steering.get(taskId) ?? [];
+        q.push(text);
+        this.steering.set(taskId, q);
+      }
+    }
+    return this.patchTask(taskId, { statusNote: note });
+  }
+
+  async cancelTask(taskId: string): Promise<LumyTask> {
+    const t = this.taskRow(taskId);
+    if (t.status === 'completed' || t.status === 'failed' || t.status === 'cancelled')
+      return this.toTask(t);
+    this.patchTask(
+      taskId,
+      { status: 'cancelled', statusNote: 'Annulée par l’utilisateur', completedAt: this.now() },
+      false,
+    );
+    this.steering.delete(taskId);
+    this.rejectApprovalsOf(taskId, 'Mission annulée');
+    const live = this.liveSession(t.sessionId);
+    if (live && (live.status === 'working' || live.status === 'waiting'))
+      await this.manager.interrupt(live.id).catch(() => undefined);
+    if (t.routineId)
+      this.db
+        .update(lumyRoutines)
+        .set({ lastStatus: 'idle' })
+        .where(and(eq(lumyRoutines.id, t.routineId), eq(lumyRoutines.lastStatus, 'running')))
+        .run();
+    this.emit();
+    return this.getTask(taskId);
+  }
+
+  async removeTask(taskId: string): Promise<void> {
+    const t = this.taskRow(taskId);
+    if (ACTIVE_TASK.includes(t.status)) await this.cancelTask(taskId);
+    this.db.delete(lumyTasks).where(eq(lumyTasks.id, taskId)).run();
+    const sid = t.sessionId;
+    const shared = sid
+      ? this.db.select({ id: lumyRoutines.id }).from(lumyRoutines).where(eq(lumyRoutines.sessionId, sid)).get()
+      : undefined;
+    if (sid && !shared && this.liveSession(sid) && this.profileRow().mainSessionId !== sid)
+      await this.manager.delete(sid).catch(() => undefined);
+    this.emit();
+  }
+
+  /** Mise à jour depuis le MCP (la mission rapporte sa progression ou son livrable). */
+  updateTaskFromMcp(taskId: string, u: TaskMcpUpdate): LumyTask {
+    const t = this.taskRow(taskId);
+    if (t.status === 'cancelled') return this.toTask(t);
+    const set: Partial<TaskRow> = {};
+    if (u.progress !== undefined) set.progress = Math.max(0, Math.min(100, Math.round(u.progress)));
+    if (u.statusNote !== undefined) set.statusNote = clip(u.statusNote, 500);
+    if (u.result !== undefined) set.result = u.result;
+    if (u.status) {
+      set.status = u.status;
+      if (u.status === 'completed') {
+        set.progress = 100;
+        set.completedAt = this.now();
+      } else if (u.status === 'failed') set.completedAt = this.now();
+    }
+    return this.patchTask(taskId, set);
+  }
+
+  promoteTaskToRoutine(taskId: string, name: string, schedule: string): LumyRoutine {
+    const t = this.taskRow(taskId);
+    return this.createRoutine({
+      name,
+      description: `Issue de la mission « ${t.title} »`,
+      prompt: t.prompt,
+      schedule,
+    });
+  }
+
+  // ---------- routines ----------
+
+  createRoutine(draft: LumyRoutineDraftInput): LumyRoutine {
+    const d = LumyRoutineDraft.parse(draft);
+    const now = this.now();
+    const row: RoutineRow = {
+      id: randomUUID(),
+      ...d,
+      name: d.name.trim(),
+      sessionId: null,
+      lastRunAt: null,
+      lastStatus: 'idle',
+      lastError: null,
+      runCount: 0,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.db.insert(lumyRoutines).values(row).run();
+    this.emit();
+    return this.toRoutine(row);
+  }
+
+  updateRoutine(routineId: string, patch: LumyRoutinePatch): LumyRoutine {
+    this.routineRow(routineId);
+    const set: Partial<RoutineRow> = { ...patch };
+    if (patch.name !== undefined) set.name = patch.name.trim();
+    this.db
+      .update(lumyRoutines)
+      .set({ ...set, updatedAt: this.now() })
+      .where(eq(lumyRoutines.id, routineId))
+      .run();
+    this.emit();
+    return this.getRoutine(routineId);
+  }
+
+  async removeRoutine(routineId: string): Promise<void> {
+    const r = this.routineRow(routineId);
+    this.db.delete(lumyRoutines).where(eq(lumyRoutines.id, routineId)).run();
+    this.fired.delete(routineId);
+    if (r.sessionId && this.liveSession(r.sessionId))
+      await this.manager.delete(r.sessionId).catch(() => undefined);
+    this.emit();
+  }
+
+  runRoutine(
+    routineId: string,
+    trigger: 'manual' | 'schedule' = 'manual',
+  ): { routine: LumyRoutine; task: LumyTask } {
+    const r = this.routineRow(routineId);
+    const busy = this.db
+      .select({ id: lumyTasks.id })
+      .from(lumyTasks)
+      .where(
+        and(eq(lumyTasks.routineId, routineId), inArray(lumyTasks.status, [...ACTIVE_TASK])),
+      )
+      .get();
+    if (busy) throw new ProtocolError('session_busy', `« ${r.name} » est déjà en cours d'exécution`);
+    this.db
+      .update(lumyRoutines)
+      .set({
+        lastRunAt: this.now(),
+        lastStatus: 'running',
+        lastError: null,
+        runCount: r.runCount + 1,
+        updatedAt: this.now(),
+      })
+      .where(eq(lumyRoutines.id, routineId))
+      .run();
+    const head = trigger === 'schedule' ? 'Exécution planifiée' : 'Exécution demandée';
+    const task = this.createTask(
+      { title: r.name, prompt: `${head} de la routine « ${r.name} ».\n\n${r.prompt}` },
+      { source: 'routine', routineId },
+    );
+    return { routine: this.getRoutine(routineId), task };
+  }
+
+  runHeartbeat(trigger: 'manual' | 'schedule' = 'manual'): LumyTask {
+    this.db
+      .update(lumyProfiles)
+      .set({ lastHeartbeatAt: this.now(), updatedAt: this.now() })
+      .where(eq(lumyProfiles.id, MAIN_ID))
+      .run();
+    this.getProfile();
+    const prompt = [
+      trigger === 'schedule'
+        ? 'Battement de cœur planifié : fais le point de façon proactive.'
+        : 'Battement de cœur demandé : fais le point de façon proactive.',
+      'Passe en revue : tes missions actives (`lumy_get_state`), tes espaces, tes routines et ta mémoire.',
+      'Repère ce qui avance, ce qui bloque et ce qui mérite l’attention de l’utilisateur ; mets à jour les espaces utiles.',
+      'Publie un briefing concis (quelques puces, actions proposées) dans la boîte de réception avec `lumy_post_inbox` (kind « briefing »). S’il n’y a rien de notable, dis-le en une phrase.',
+    ].join('\n');
+    return this.createTask({ title: 'Briefing proactif', prompt }, { source: 'heartbeat' });
+  }
+
+  // ---------- planification ----------
+
+  async tick(at: Date = new Date(this.now())): Promise<string[]> {
+    const minute = Math.floor(at.getTime() / 60_000);
+    const launched: string[] = [];
+    this.expireApprovals();
+    for (const r of this.listRoutines()) {
+      if (!r.enabled) continue;
+      const fields = parseCron(r.schedule);
+      if (!fields || !cronMatches(fields, at) || this.fired.get(r.id) === minute) continue;
+      if (r.lastRunAt !== null && Math.floor(r.lastRunAt / 60_000) === minute) continue;
+      this.fired.set(r.id, minute);
+      try {
+        this.runRoutine(r.id, 'schedule');
+        launched.push(r.id);
+      } catch (e) {
+        const message = errMsg(e);
+        this.logger.warn('routine Lumy ignorée', { routine: r.name, error: message });
+        this.notifyPush({
+          type: 'cron_error',
+          dedupKey: `lumy-routine:${r.id}:${minute}`,
+          title: `Lumy · routine « ${r.name} » ignorée`,
+          body: clip(message, 200),
+          url: URL_LUMY,
+        });
+      }
+    }
+    const p = this.profileRow();
+    if (p.heartbeatEnabled && p.heartbeatCron) {
+      const fields = parseCron(p.heartbeatCron);
+      if (
+        fields &&
+        cronMatches(fields, at) &&
+        this.fired.get('heartbeat') !== minute &&
+        !(p.lastHeartbeatAt !== null && Math.floor(p.lastHeartbeatAt / 60_000) === minute)
+      ) {
+        this.fired.set('heartbeat', minute);
+        try {
+          this.runHeartbeat('schedule');
+          launched.push('heartbeat');
+        } catch (e) {
+          const message = errMsg(e);
+          this.logger.warn('heartbeat Lumy ignoré', { error: message });
+          this.notifyPush({
+            type: 'cron_error',
+            dedupKey: `lumy-heartbeat:${minute}`,
+            title: 'Lumy · briefing proactif ignoré',
+            body: clip(message, 200),
+            url: URL_LUMY,
+          });
+        }
+      }
+    }
+    return launched;
+  }
+
+  startScheduler(): void {
+    if (this.timer) return;
+    this.timer = setInterval(() => void this.tick(), 20_000);
+    this.timer.unref?.();
+  }
+
+  stopScheduler(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    for (const t of this.approvalTimers.values()) clearTimeout(t);
+    this.approvalTimers.clear();
+  }
+
+  // ---------- approbations (HITL) ----------
+
+  requestApproval(input: RequestApprovalInput): LumyApproval {
+    const now = this.now();
+    const sessionId = input.sessionId ?? null;
+    const linked = input.taskId
+      ? this.db.select().from(lumyTasks).where(eq(lumyTasks.id, input.taskId)).get()
+      : sessionId
+        ? (() => {
+            const t = this.taskOfSession(sessionId);
+            return t && ACTIVE_TASK.includes(t.status) ? this.db.select().from(lumyTasks).where(eq(lumyTasks.id, t.id)).get() : undefined;
+          })()
+        : undefined;
+    const row: ApprovalRow = {
+      id: randomUUID(),
+      title: input.title.trim(),
+      action: input.action,
+      reason: input.reason ?? '',
+      riskLevel: input.riskLevel ?? 'medium',
+      payload: input.payload ?? '',
+      status: 'pending',
+      taskId: linked?.id ?? null,
+      routineId: input.routineId ?? linked?.routineId ?? null,
+      sessionId,
+      decisionNote: '',
+      decidedAt: null,
+      createdAt: now,
+      expiresAt: now + this.approvalTimeoutMs,
+    };
+    this.db.insert(lumyApprovals).values(row).run();
+    if (linked && (linked.status === 'running' || linked.status === 'queued'))
+      this.patchTask(linked.id, { status: 'waiting_approval', statusNote: `En attente : ${clip(row.title, 100)}` }, false);
+    this.postInbox({
+      kind: 'approval',
+      title: row.title,
+      body: row.action,
+      taskId: row.taskId,
+      routineId: row.routineId,
+      approvalId: row.id,
+    });
+    this.notifyPush({
+      type: 'approval_pending',
+      dedupKey: `lumy-approval:${row.id}`,
+      title: `Lumy demande confirmation : ${row.title}`,
+      body: clip(row.action, 200),
+      url: URL_LUMY,
+    });
+    this.emit();
+    return this.toApproval(row);
+  }
+
+  /** Attend la décision ; expire (statut `expired`) après `timeoutMs`. */
+  waitForApproval(approvalId: string, timeoutMs?: number): Promise<LumyApproval> {
+    const current = this.approvalRow(approvalId);
+    if (current.status !== 'pending') return Promise.resolve(this.toApproval(current));
+    return new Promise<LumyApproval>((resolve) => {
+      this.waiters.set(approvalId, resolve);
+      const remaining =
+        timeoutMs ?? Math.max(0, (current.expiresAt ?? this.now() + this.approvalTimeoutMs) - this.now());
+      const timer = setTimeout(() => this.expireApproval(approvalId), remaining);
+      timer.unref?.();
+      this.approvalTimers.set(approvalId, timer);
+    });
+  }
+
+  private settle(approvalId: string, status: 'approved' | 'rejected' | 'expired', note: string): LumyApproval | null {
+    const cur = this.db.select().from(lumyApprovals).where(eq(lumyApprovals.id, approvalId)).get();
+    if (!cur || cur.status !== 'pending') return null;
+    this.db
+      .update(lumyApprovals)
+      .set({ status, decisionNote: note, decidedAt: this.now() })
+      .where(eq(lumyApprovals.id, approvalId))
+      .run();
+    const timer = this.approvalTimers.get(approvalId);
+    if (timer) clearTimeout(timer);
+    this.approvalTimers.delete(approvalId);
+    this.db
+      .update(lumyInbox)
+      .set({ unread: false })
+      .where(eq(lumyInbox.approvalId, approvalId))
+      .run();
+    // La mission reprend si plus rien ne l'attend.
+    if (cur.taskId) {
+      const stillPending = this.db
+        .select({ id: lumyApprovals.id })
+        .from(lumyApprovals)
+        .where(and(eq(lumyApprovals.taskId, cur.taskId), eq(lumyApprovals.status, 'pending')))
+        .get();
+      const task = this.db.select().from(lumyTasks).where(eq(lumyTasks.id, cur.taskId)).get();
+      if (!stillPending && task?.status === 'waiting_approval')
+        this.patchTask(cur.taskId, { status: 'running', statusNote: 'Reprise après décision' }, false);
+    }
+    return this.getApproval(approvalId);
+  }
+
+  private resolveWaiter(approval: LumyApproval): boolean {
+    const w = this.waiters.get(approval.id);
+    if (!w) return false;
+    this.waiters.delete(approval.id);
+    w(approval);
+    return true;
+  }
+
+  decideApproval(
+    approvalId: string,
+    decision: 'approved' | 'rejected',
+    note = '',
+  ): LumyApproval {
+    const current = this.approvalRow(approvalId);
+    if (current.status !== 'pending')
+      throw new ProtocolError('invalid_message', 'Cette approbation a déjà été traitée');
+    const approval = this.settle(approvalId, decision, note) ?? this.getApproval(approvalId);
+    const waited = this.resolveWaiter(approval);
+    // Plus d'attente en mémoire (redémarrage…) : la décision est transmise à la conversation concernée.
+    if (!waited && approval.sessionId) {
+      const live = this.liveSession(approval.sessionId);
+      if (live && live.status !== 'working' && live.status !== 'waiting') {
+        const verdict = decision === 'approved' ? 'APPROUVÉE' : 'REFUSÉE';
+        try {
+          this.manager.send(
+            live.id,
+            `[Décision de l’utilisateur] La demande « ${approval.title} » est ${verdict}.${note ? ` Note : ${note}` : ''}\n${decision === 'approved' ? 'Tu peux poursuivre l’action.' : 'N’exécute pas l’action.'}`,
+          );
+        } catch (e) {
+          this.logger.warn('Lumy : décision non transmise', { error: errMsg(e) });
+        }
+      }
+    }
+    this.emit();
+    return approval;
+  }
+
+  private expireApproval(approvalId: string): void {
+    const a = this.settle(approvalId, 'expired', 'Délai dépassé sans réponse');
+    if (!a) return;
+    this.resolveWaiter(a);
+    this.emit();
+  }
+
+  private expireApprovals(): void {
+    const now = this.now();
+    const pending = this.db
+      .select()
+      .from(lumyApprovals)
+      .where(eq(lumyApprovals.status, 'pending'))
+      .all();
+    for (const a of pending) if (a.expiresAt !== null && a.expiresAt <= now) this.expireApproval(a.id);
+  }
+
+  private rejectApprovalsOf(taskId: string, note: string): void {
+    const pending = this.db
+      .select()
+      .from(lumyApprovals)
+      .where(and(eq(lumyApprovals.taskId, taskId), eq(lumyApprovals.status, 'pending')))
+      .all();
+    for (const a of pending) {
+      const done = this.settle(a.id, 'rejected', note);
+      if (done) this.resolveWaiter(done);
+    }
+  }
+
+  // ---------- boîte de réception ----------
+
+  postInbox(input: PostInboxInput): LumyInboxItem {
+    const row: InboxRow = {
+      id: randomUUID(),
+      kind: input.kind,
+      title: input.title.trim(),
+      body: input.body ?? '',
+      unread: true,
+      pinned: false,
+      archived: false,
+      taskId: input.taskId ?? null,
+      routineId: input.routineId ?? null,
+      approvalId: input.approvalId ?? null,
+      createdAt: this.now(),
+    };
+    this.db.insert(lumyInbox).values(row).run();
+    if (input.notify)
+      this.notifyPush({
+        type: 'run_finished',
+        dedupKey: `lumy-inbox:${row.id}`,
+        title: `Lumy · ${row.title}`,
+        body: clip(row.body, 200),
+        url: URL_LUMY,
+      });
+    this.emit();
+    return this.toInbox(row);
+  }
+
+  /** Marque lu un élément, ou toute la boîte si `itemId` est omis. */
+  markInboxRead(itemId?: string): void {
+    const q = this.db.update(lumyInbox).set({ unread: false });
+    if (itemId) q.where(eq(lumyInbox.id, itemId)).run();
+    else q.run();
+    this.emit();
+  }
+
+  updateInbox(itemId: string, patch: { pinned?: boolean; archived?: boolean; unread?: boolean }): LumyInboxItem {
+    const set: Partial<InboxRow> = {};
+    if (patch.pinned !== undefined) set.pinned = patch.pinned;
+    if (patch.archived !== undefined) set.archived = patch.archived;
+    if (patch.unread !== undefined) set.unread = patch.unread;
+    if (Object.keys(set).length)
+      this.db.update(lumyInbox).set(set).where(eq(lumyInbox.id, itemId)).run();
+    const r = this.db.select().from(lumyInbox).where(eq(lumyInbox.id, itemId)).get();
+    if (!r) throw new ProtocolError('invalid_message', `Élément de la boîte inconnu : ${itemId}`);
+    this.emit();
+    return this.toInbox(r);
+  }
+
+  removeInbox(itemId: string): void {
+    this.db.delete(lumyInbox).where(eq(lumyInbox.id, itemId)).run();
+    this.emit();
+  }
+
+  // ---------- espaces ----------
+
+  private uniqueSlug(base: string, exceptId?: string): string {
+    let slug = base;
+    for (let i = 2; ; i++) {
+      const hit = this.db.select().from(lumySpaces).where(eq(lumySpaces.slug, slug)).get();
+      if (!hit || hit.id === exceptId) return slug;
+      slug = `${base}-${i}`;
+    }
+  }
+
+  /** Crée ou met à jour un espace (par `id` ou `slug`) ; seuls les champs fournis écrasent l'existant. */
+  upsertSpace(draft: LumySpaceDraftInput): LumySpace {
+    const now = this.now();
+    const byId = draft.id
+      ? this.db.select().from(lumySpaces).where(eq(lumySpaces.id, draft.id)).get()
+      : undefined;
+    const bySlug =
+      !byId && draft.slug
+        ? this.db.select().from(lumySpaces).where(eq(lumySpaces.slug, slugify(draft.slug))).get()
+        : undefined;
+    const existing = byId ?? bySlug;
+    if (existing) {
+      const set: Partial<SpaceRow> = { updatedAt: now };
+      if (draft.title !== undefined) set.title = draft.title.trim();
+      if (draft.icon !== undefined) set.icon = draft.icon;
+      if (draft.description !== undefined) set.description = draft.description;
+      if (draft.content !== undefined) set.content = draft.content;
+      if (draft.items !== undefined) set.itemsJson = JSON.stringify(draft.items);
+      if (draft.pinned !== undefined) set.pinned = draft.pinned;
+      if (byId && draft.slug)
+        set.slug = this.uniqueSlug(slugify(draft.slug), existing.id);
+      this.db.update(lumySpaces).set(set).where(eq(lumySpaces.id, existing.id)).run();
+      this.emit();
+      return this.toSpace(this.db.select().from(lumySpaces).where(eq(lumySpaces.id, existing.id)).get()!);
+    }
+    const row: SpaceRow = {
+      id: draft.id ?? randomUUID(),
+      slug: this.uniqueSlug(slugify(draft.slug ?? draft.title)),
+      title: draft.title.trim(),
+      icon: draft.icon ?? 'sparkles',
+      description: draft.description ?? '',
+      content: draft.content ?? '',
+      itemsJson: JSON.stringify(draft.items ?? []),
+      pinned: draft.pinned ?? false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.db.insert(lumySpaces).values(row).run();
+    this.emit();
+    return this.toSpace(row);
+  }
+
+  removeSpace(spaceId: string): void {
+    const r = this.db.select().from(lumySpaces).where(eq(lumySpaces.id, spaceId)).get();
+    if (!r) throw new ProtocolError('unknown_lumy_space', `Espace inconnu : ${spaceId}`);
+    this.db.delete(lumySpaces).where(eq(lumySpaces.id, spaceId)).run();
+    this.emit();
+  }
+}

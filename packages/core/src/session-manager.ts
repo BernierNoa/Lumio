@@ -117,6 +117,8 @@ export class SessionManager {
       };
       /** Agents : contexte (rôle, instructions, mission, connaissances, équipe) de la conversation d'un agent. */
       agents?: { contextOf: (sessionId: string) => string | undefined };
+      /** Lumy : contexte système de ses conversations. */
+      lumy?: { contextOf(sessionId: string): string | undefined };
       /** Orchestrateur multi-modèles (sessions Code) : contexte système et arrêt des sous-agents. */
       orchestrator?: {
         contextOf: (session: SessionInfo) => string | undefined;
@@ -298,13 +300,15 @@ export class SessionManager {
     // Projet du Chat / Agent + éventuel résumé de compaction synthétique (avant la création d'engineSessionId).
     // Agent : contexte propre à l'agent, qu'il soit « chat » ou « code » (agent attaché à un projet).
     const agentContext = this.options.agents?.contextOf(session.id);
+    const lumyContext = this.options.lumy?.contextOf(session.id);
     const baseContext =
+      lumyContext ??
       agentContext ??
       (session.kind === 'chat'
         ? this.options.chatProjects?.contextOf(session.chatProjectId)
         : undefined);
     const chatAgentsHint =
-      session.kind === 'chat' && !agentContext && mcp?.servers[AGENTS_MCP_NAME]
+      session.kind === 'chat' && !agentContext && !lumyContext && mcp?.servers[AGENTS_MCP_NAME]
         ? CHAT_AGENTS_HINT
         : undefined;
     const resumeSummary = !session.engineSessionId

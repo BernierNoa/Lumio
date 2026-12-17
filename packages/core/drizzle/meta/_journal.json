@@ -141,6 +141,13 @@
       "when": 1797200000000,
       "tag": "0019_orchestrator",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1797300000000,
+      "tag": "0020_lumy",
+      "breakpoints": true
     }
   ]
 }

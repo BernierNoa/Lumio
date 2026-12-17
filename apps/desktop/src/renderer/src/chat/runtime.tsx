@@ -29,6 +29,7 @@ import { MemoryController } from '../memory/memory-controller';
 import { SkillsController } from '../skills/skills-controller';
 import { ProjectsController } from '../projects/projects-controller';
 import { AgentsController } from '../agents/agents-controller';
+import { LumyController } from '../lumy/lumy-controller';
 import { WorkflowsController } from '../workflows/workflows-controller';
 import { UsageController } from '../usage/usage-controller';
 import { LIMIT_WARN, limitAlertKey, windowLabel } from '../usage/usage-logic';
@@ -55,6 +56,7 @@ export interface Runtime {
   /** Projets du Chat (instructions + connaissances). */
   projects: ProjectsController;
   agents: AgentsController;
+  lumy: LumyController;
   workflows: WorkflowsController;
   /** Quotas et recherche globale de la machine affichée. */
   usage: UsageController;
@@ -153,6 +155,7 @@ export function createRuntime(): Runtime {
     memory: new MemoryController(client),
     projects: new ProjectsController(client, store, getEngine),
     agents: new AgentsController(client, store, (id) => controller.select(id)),
+    lumy: new LumyController(client, store, (id) => controller.select(id)),
     workflows: new WorkflowsController(client, store),
     usage: new UsageController(client),
     voice: new VoiceController(client, store, controller),
@@ -181,6 +184,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
     const stopBrowser = runtime.browser.start();
     const stopProjects = runtime.projects.start();
     const stopAgents = runtime.agents.start();
+    const stopLumy = runtime.lumy.start();
     const stopWorkflows = runtime.workflows.start();
 
     // Une session de code non affichée qui attend ta réponse : pastille dans la liste + notification système.
@@ -261,6 +265,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
       stopBrowser();
       stopProjects();
       stopAgents();
+      stopLumy();
       stopWorkflows();
       clearInterval(clock);
       stopRemote();

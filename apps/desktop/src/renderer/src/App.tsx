@@ -18,6 +18,7 @@ import { UsageView } from './usage/UsageView';
 import { RemoteFolderPicker } from './remote/RemoteFolderPicker';
 import { ProjectsView } from './projects/ProjectsView';
 import { AgentsView } from './agents/AgentsView';
+import { LumyView } from './lumy/LumyView';
 import { MemoryView } from './memory/MemoryView';
 import { WorkflowsView } from './workflows/WorkflowsView';
 import { NotificationToasts } from './app/NotificationToasts';
@@ -30,6 +31,7 @@ const DesignPage = import.meta.env.DEV ? lazy(() => import('./pages/Design')) : 
 const ACCENT: Record<Route, 'chat' | 'code'> = {
   chat: 'chat',
   projects: 'chat',
+  lumy: 'chat',
   agents: 'chat',
   code: 'code',
   browser: 'code',
@@ -104,6 +106,7 @@ export function App() {
             </main>
           )}
           {route === 'projects' && <ProjectsView />}
+          {route === 'lumy' && <LumyView />}
           {route === 'agents' && <AgentsView />}
           {route === 'workflows' && <WorkflowsView />}
           {route === 'memory' && <MemoryView />}

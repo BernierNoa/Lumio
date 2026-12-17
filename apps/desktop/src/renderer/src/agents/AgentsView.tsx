@@ -221,10 +221,10 @@ export function Toggle({
         <span className="block text-sm text-fg">{label}</span>
         <span className="block text-xs text-fg-2">{hint}</span>
       </span>
-      <span className="relative inline-flex shrink-0 items-center">
+      <span className="relative inline-flex h-5.5 w-10 shrink-0 items-center">
         <input
           type="checkbox"
-          className="sr-only peer"
+          className="peer absolute inset-0 z-10 m-0 size-full cursor-pointer opacity-0 disabled:cursor-not-allowed"
           checked={checked}
           disabled={disabled}
           data-testid={testId}
@@ -232,7 +232,7 @@ export function Toggle({
         />
         <span
           aria-hidden
-          className="inline-flex h-5.5 w-10 shrink-0 items-center rounded-full border border-line-strong bg-panel-3 transition-colors peer-checked:border-accent-btn peer-checked:bg-accent-btn peer-focus-visible:ring-2 peer-focus-visible:ring-accent/35 peer-checked:[&>span]:translate-x-5 peer-checked:[&>span]:bg-bg"
+          className="pointer-events-none inline-flex h-5.5 w-10 shrink-0 items-center rounded-full border border-line-strong bg-panel-3 transition-colors peer-checked:border-accent-btn peer-checked:bg-accent-btn peer-focus-visible:ring-2 peer-focus-visible:ring-accent/35 peer-checked:[&>span]:translate-x-5 peer-checked:[&>span]:bg-ink"
         >
           <span className="size-4 translate-x-0.5 rounded-full bg-fg-2 transition-transform" />
         </span>
@@ -399,7 +399,7 @@ function AgentConfig({ agent }: { agent: AgentInfo }) {
 
   return (
     <form
-      className="mx-auto w-full max-w-3xl space-y-6 px-8 py-6 max-md:px-4 max-md:py-4"
+      className="mx-auto w-full max-w-3xl space-y-6 px-8 pt-6 pb-24 max-md:px-4 max-md:pt-4 max-md:pb-20"
       data-testid="agent-config"
       onSubmit={(e) => {
         e.preventDefault();

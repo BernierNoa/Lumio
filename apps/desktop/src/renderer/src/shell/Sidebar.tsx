@@ -14,6 +14,7 @@ import {
   IconChevron,
   IconCode,
   IconFlow,
+  IconFileText,
   IconFolder,
   IconGauge,
   IconGlobe,
@@ -31,6 +32,7 @@ export const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> 
   { id: 'lumy', label: 'Lumy', icon: <IconLumy /> },
   { id: 'agents', label: 'Agents', icon: <IconBot /> },
   { id: 'workflows', label: 'Workflows', icon: <IconFlow /> },
+  { id: 'artifacts', label: 'Artéfacts', icon: <IconFileText /> },
   { id: 'memory', label: 'Mémoire', icon: <IconBrain /> },
   { id: 'tools', label: 'MCP & Skills', icon: <IconPlug /> },
   { id: 'browser', label: 'Navigateur', icon: <IconGlobe /> },
@@ -40,7 +42,15 @@ export const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> 
 ];
 
 const WORKSPACE_IDS = new Set<Route>(['chat', 'code', 'projects']);
-const TOOLS_IDS = new Set<Route>(['lumy', 'agents', 'workflows', 'memory', 'tools', 'browser']);
+const TOOLS_IDS = new Set<Route>([
+  'lumy',
+  'agents',
+  'workflows',
+  'artifacts',
+  'memory',
+  'tools',
+  'browser',
+]);
 const SYSTEM_IDS = new Set<Route>(['usage', 'servers', 'settings']);
 
 /** Interface web : pas de navigateur intégré (vue native d'Electron) ni de gestion de serveurs. */

@@ -32,6 +32,11 @@ export const NAV_PAGES: ReadonlyArray<{ route: Route; label: string; keywords?: 
     keywords: 'automatisation déclencheur étapes n8n flux cron',
   },
   {
+    route: 'artifacts',
+    label: 'Artéfacts',
+    keywords: 'artefact artifact page html markdown svg partage lien aperçu',
+  },
+  {
     route: 'memory',
     label: 'Mémoire',
     keywords: 'souvenirs faits préférences contexte export import',

@@ -20,4 +20,5 @@ export * from './push';
 export * from './kanban';
 export * from './orchestrator';
 export * from './lumy';
+export * from './artifacts';
 export { z } from 'zod';

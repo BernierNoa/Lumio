@@ -29,7 +29,17 @@ import { ProviderSetup, type SetupFetch } from './provider-setup';
 import { ClaudeAdapter } from './adapters/claude';
 import { CodexAdapter } from './adapters/codex';
 import { OllamaAdapter } from './adapters/ollama';
-import { ArtifactStore, createArtifactHandler } from './artifacts';
+import {
+  ArtifactService,
+  ArtifactStore,
+  createArtifactHandler,
+  createSharedArtifactHandler,
+} from './artifacts';
+import {
+  ARTIFACTS_MCP_NAME,
+  ARTIFACTS_MCP_PATH,
+  createArtifactsMcpHandler,
+} from './artifacts-mcp';
 import { MediaStore, createMediaHandler, decodeBase64Strict } from './media';
 import { createWebHandler, type WebOptions } from './web';
 import { extractPdf } from './pdf';
@@ -190,6 +200,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const storage = openStorage(options.dataDir);
   const repo = new Repo(storage.db);
   repo.resetStaleStatuses();
+  const artifactService = new ArtifactService(storage.db);
   const isFakeOnly = Boolean(options.adapters?.fake && !options.adapters?.claude);
   const codexHome = process.env['CODEX_HOME'] || join(options.homeDir ?? homedir(), '.codex');
   // Installation des fournisseurs (OpenCode, DeepSeek) et clés API : sur la machine de ce cœur (PC ou serveur distant).
@@ -448,6 +459,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     workflowsUrl?: string;
     memoryUrl?: string;
     orchestratorUrl?: string;
+    artifactsUrl?: string;
   } = {};
   /**
    * Ajoute le navigateur intégré (MCP `lumio_browser`, HTTP local + jeton) aux serveurs d'une session de code, si
@@ -464,6 +476,19 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     };
     const agent = ref.agents?.mcpOf(session.id);
     const lumyAccess = ref.lumy?.mcpOf(session.id);
+    /** Ajoute le MCP des artéfacts si les outils de la session sont actifs (jamais depuis une étape de workflow). */
+    const addArtifacts = (): void => {
+      if (!bound.artifactsUrl || launch.servers[ARTIFACTS_MCP_NAME]) return;
+      if (ref.workflows?.isWorkflowSession(session.id)) return;
+      const token = agentToken(agentsSecret, session.id);
+      launch.servers[ARTIFACTS_MCP_NAME] = {
+        type: 'http',
+        url: bound.artifactsUrl,
+        headers: { Authorization: `Bearer ${token}`, [AGENTS_SESSION_HEADER]: session.id },
+      };
+      launch.statuses.push({ name: ARTIFACTS_MCP_NAME, status: 'pending' });
+      launch.secretValues.push(token);
+    };
     if (lumyAccess) {
       // Lumy : MCP globaux selon son réglage, MCP `lumio_lumy` toujours présent, mémoire selon son mode.
       if (!lumyAccess.mcp) {
@@ -513,6 +538,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         launch.statuses.push({ name: WORKFLOWS_MCP_NAME, status: 'pending' });
         launch.secretValues.push(token);
       }
+      if (lumyAccess.mcp) addArtifacts();
       if (!lumyAccess.mcp) return finish(launch);
     } else if (agent) {
       // Agent : MCP globaux selon son réglage (indépendant de « Outils dans le Chat »), et le MCP des agents.
@@ -541,6 +567,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         launch.statuses.push({ name: MEMORY_MCP_NAME, status: 'pending' });
         launch.secretValues.push(token);
       }
+      if (agent.mcp) addArtifacts();
       if (!agent.mcp) return finish(launch);
     } else {
       const s = settings.get();
@@ -551,6 +578,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         launch.statuses = [];
         launch.secretValues = [];
       }
+      if (toolsOn) addArtifacts();
       // Chat classique : accès au MCP `lumio_agents` (lecture et modification des agents créés) si des agents existent.
       if (
         toolsOn &&
@@ -815,8 +843,22 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const workflowWebhook = createWorkflowWebhookHandler({ workflows, logger });
   const kanbanWebhook = createKanbanWebhookHandler({ kanban, logger });
   const browserMcp = createBrowserMcpHandler({ backend: browser, token: browserToken, logger });
-  const artifacts = new ArtifactStore();
-  const artifactPage = createArtifactHandler(artifacts);
+  const artifactPreviews = new ArtifactStore();
+  const artifactPage = createArtifactHandler(artifactPreviews);
+  const sharedArtifactPage = createSharedArtifactHandler(artifactService);
+  const artifactsMcp = createArtifactsMcpHandler({
+    artifacts: artifactService,
+    secret: agentsSecret,
+    logger,
+    isEligibleSession: (sid) => Boolean(repo.getSession(sid)),
+    onEvent: (ev) => {
+      manager.emitSyntheticEvent(ev.sessionId, {
+        type: 'artifact.updated',
+        action: ev.action,
+        artifact: ev.artifact,
+      });
+    },
+  });
   const mediaPage = createMediaHandler(media);
   const web = options.web
     ? createWebHandler({ ...options.web, dataDir: options.dataDir, logger })
@@ -835,6 +877,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       kanbanWebhook(req, res) ||
       memoryMcp(req, res) ||
       orchestratorMcp(req, res) ||
+      artifactsMcp(req, res) ||
+      sharedArtifactPage(req, res) ||
       artifactPage(req, res) ||
       mediaPage(req, res) ||
       pushHttp(req, res) ||
@@ -913,6 +957,15 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           : change.type === 'removed'
             ? { type: 'workflow.removed', workflowId: change.workflowId }
             : { type: 'workflow.run.updated', run: change.run },
+      );
+  });
+  const unsubscribeArtifacts = artifactService.subscribe((change) => {
+    for (const ws of wss.clients)
+      send(
+        ws,
+        change.type === 'updated'
+          ? { type: 'artifact.updated', artifact: change.artifact }
+          : { type: 'artifact.removed', artifactId: change.artifactId },
       );
   });
   const unsubscribeKanban = kanban.subscribe((change) => {
@@ -1410,7 +1463,51 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         await manager.setModel(m.sessionId, m.model);
         return { type: 'reply', id: m.id, command: m.type, data: {} };
       case 'artifact.put':
-        return { type: 'reply', id: m.id, command: m.type, data: { path: artifacts.put(m.html) } };
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { path: artifactPreviews.put(m.html) },
+        };
+      case 'artifact.list':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { artifacts: artifactService.list() },
+        };
+      case 'artifact.get':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { artifact: artifactService.get(m.artifactId) },
+        };
+      case 'artifact.delete': {
+        const removed = artifactService.remove(m.artifactId);
+        if (removed.sessionId) {
+          manager.emitSyntheticEvent(removed.sessionId, {
+            type: 'artifact.updated',
+            action: 'deleted',
+            artifact: removed,
+          });
+        }
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      }
+      case 'artifact.share':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { artifact: artifactService.share(m.artifactId) },
+        };
+      case 'artifact.unshare':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { artifact: artifactService.unshare(m.artifactId) },
+        };
       case 'media.upload':
         return {
           type: 'reply',
@@ -2433,6 +2530,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   bound.workflowsUrl = `http://${shownHost}:${port}${WORKFLOWS_MCP_PATH}`;
   bound.memoryUrl = `http://${shownHost}:${port}${MEMORY_MCP_PATH}`;
   bound.orchestratorUrl = `http://${shownHost}:${port}${ORCHESTRATOR_MCP_PATH}`;
+  bound.artifactsUrl = `http://${shownHost}:${port}${ARTIFACTS_MCP_PATH}`;
   // Exécutions planifiées des agents (cron, heure locale) ; désactivable pour les tests.
   if (!options.disableAgentScheduler) {
     agents.startScheduler();
@@ -2461,6 +2559,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       unsubscribeAgents();
       unsubscribeLumy();
       unsubscribeWorkflows();
+      unsubscribeArtifacts();
       unsubscribeKanban();
       kanban.dispose();
       unsubscribeOrchestrator();

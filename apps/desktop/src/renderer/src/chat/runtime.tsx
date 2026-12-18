@@ -31,6 +31,7 @@ import { ProjectsController } from '../projects/projects-controller';
 import { AgentsController } from '../agents/agents-controller';
 import { LumyController } from '../lumy/lumy-controller';
 import { WorkflowsController } from '../workflows/workflows-controller';
+import { ArtifactsController } from '../artifacts/artifacts-controller';
 import { UsageController } from '../usage/usage-controller';
 import { LIMIT_WARN, limitAlertKey, windowLabel } from '../usage/usage-logic';
 import { CONNECT_TIMEOUT_MS, RemoteController } from '../remote/remote-controller';
@@ -58,6 +59,8 @@ export interface Runtime {
   agents: AgentsController;
   lumy: LumyController;
   workflows: WorkflowsController;
+  /** Artéfacts persistants (pages, documents, SVG) et partage par lien. */
+  artifacts: ArtifactsController;
   /** Quotas et recherche globale de la machine affichée. */
   usage: UsageController;
   /** Voix locale (multi-voix Piper/système + Chat vocal Whisper). */
@@ -157,6 +160,7 @@ export function createRuntime(): Runtime {
     agents: new AgentsController(client, store, (id) => controller.select(id)),
     lumy: new LumyController(client, store, (id) => controller.select(id)),
     workflows: new WorkflowsController(client, store),
+    artifacts: new ArtifactsController(client, store),
     usage: new UsageController(client),
     voice: new VoiceController(client, store, controller),
     engine: getEngine,
@@ -186,6 +190,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
     const stopAgents = runtime.agents.start();
     const stopLumy = runtime.lumy.start();
     const stopWorkflows = runtime.workflows.start();
+    const stopArtifacts = runtime.artifacts.start();
 
     // Une session de code non affichée qui attend ta réponse : pastille dans la liste + notification système.
     const stopWatch = runtime.store.subscribe((state, prev) => {
@@ -267,6 +272,7 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
       stopAgents();
       stopLumy();
       stopWorkflows();
+      stopArtifacts();
       clearInterval(clock);
       stopRemote();
       stopRemoteRefresh();

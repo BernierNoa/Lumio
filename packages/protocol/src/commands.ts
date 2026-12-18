@@ -479,6 +479,15 @@ export const clientCommands = [
     reason: z.string().max(2_000).optional(),
   }),
   cmd('artifact.put', { html: z.string().min(1).max(2_000_000) }),
+  /**
+   * Artéfacts persistants (pages HTML, documents Markdown, images SVG) : lisibles dans l'onglet Artéfacts et la
+   * conversation, partageables par lien public. L'IA les crée et les modifie via le serveur MCP `lumio_artifacts`.
+   */
+  cmd('artifact.list', {}),
+  cmd('artifact.get', { artifactId: Id }),
+  cmd('artifact.delete', { artifactId: Id }),
+  cmd('artifact.share', { artifactId: Id }),
+  cmd('artifact.unshare', { artifactId: Id }),
   /** Dépose une image ou un PDF auprès du cœur ; renvoie une référence légère (`MediaRef`) pour `session.send`. */
   cmd('media.upload', {
     name: MediaName,

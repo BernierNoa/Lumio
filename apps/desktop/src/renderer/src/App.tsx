@@ -21,6 +21,7 @@ import { AgentsView } from './agents/AgentsView';
 import { LumyView } from './lumy/LumyView';
 import { MemoryView } from './memory/MemoryView';
 import { WorkflowsView } from './workflows/WorkflowsView';
+import { ArtifactsView } from './artifacts/ArtifactsView';
 import { NotificationToasts } from './app/NotificationToasts';
 import { WorktreeMergeModal } from './code/WorktreeMergeModal';
 
@@ -39,6 +40,7 @@ const ACCENT: Record<Route, 'chat' | 'code'> = {
   usage: 'code',
   servers: 'code',
   workflows: 'chat',
+  artifacts: 'code',
   memory: 'chat',
   settings: 'chat',
   design: 'chat',
@@ -109,6 +111,7 @@ export function App() {
           {route === 'lumy' && <LumyView />}
           {route === 'agents' && <AgentsView />}
           {route === 'workflows' && <WorkflowsView />}
+          {route === 'artifacts' && <ArtifactsView />}
           {route === 'memory' && <MemoryView />}
           {route === 'tools' && <McpSkillsView />}
           {route === 'usage' && <UsageView />}

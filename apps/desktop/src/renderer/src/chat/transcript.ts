@@ -1,5 +1,6 @@
 import type {
   AgentEvent,
+  ArtifactInfo,
   MediaRef,
   MemoryCategory,
   PermissionDecision,
@@ -48,6 +49,12 @@ export type TranscriptItem =
       kind: 'memory';
       seq: number;
       entries: MemoryTranscriptEntry[];
+    }
+  | {
+      kind: 'artifact';
+      seq: number;
+      action: 'created' | 'updated' | 'deleted';
+      artifact: ArtifactInfo;
     };
 
 export function buildTranscript(events: readonly AgentEvent[]): TranscriptItem[] {
@@ -156,7 +163,29 @@ export function buildTranscript(events: readonly AgentEvent[]): TranscriptItem[]
         }
         break;
       }
+      case 'artifact.updated': {
+        // Un même artéfact itéré plusieurs fois reste sur une seule carte, mise à jour sur place.
+        const existing = items.find(
+          (i): i is Extract<TranscriptItem, { kind: 'artifact' }> =>
+            i.kind === 'artifact' && i.artifact.id === e.artifact.id,
+        );
+        if (e.action === 'deleted') {
+          if (existing) items.splice(items.indexOf(existing), 1);
+          break;
+        }
+        if (existing) {
+          existing.artifact = e.artifact;
+          existing.action = e.action;
+        } else {
+          items.push({
+            kind: 'artifact',
+            seq: e.seq,
+            action: e.action,
+            artifact: e.artifact,
+          });
+        }
         break;
+      }
       default:
         break; // session.status, plan.update : pas d'élément de conversation
     }

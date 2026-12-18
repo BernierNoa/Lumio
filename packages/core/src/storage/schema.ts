@@ -518,3 +518,25 @@ export const lumySpaces = sqliteTable(
   },
   (t) => [uniqueIndex('lumy_spaces_slug_idx').on(t.slug)],
 );
+
+/** Artéfacts persistants (pages HTML, documents Markdown, images SVG) créés depuis une conversation. */
+export const artifacts = sqliteTable(
+  'artifacts',
+  {
+    id: text('id').primaryKey(),
+    sessionId: text('session_id').references(() => sessions.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    kind: text('kind', { enum: ['html', 'markdown', 'svg'] }).notNull(),
+    content: text('content').notNull(),
+    version: integer('version').notNull().default(1),
+    /** Jeton du lien public (`/a/<jeton>`) ; null tant que l'artéfact n'est pas partagé. */
+    shareToken: text('share_token'),
+    sharedAt: integer('shared_at'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [
+    index('artifacts_session_idx').on(t.sessionId),
+    uniqueIndex('artifacts_share_token_idx').on(t.shareToken),
+  ],
+);

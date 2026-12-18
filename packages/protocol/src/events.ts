@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ArtifactInfo } from './artifacts';
 import { Id, McpServerStatusName, PermissionDecision, SessionStatus, TurnReason } from './common';
 import { MEDIA_MAX_PER_MESSAGE, MediaRef } from './media';
 import { MemoryCategory } from './memory';
@@ -97,6 +98,11 @@ export const eventPayloads = {
     category: MemoryCategory.optional(),
     source: z.enum(['mcp', 'auto_extract']),
     previousContent: z.string().optional(),
+  }),
+  /** Artéfact créé, mis à jour ou supprimé pendant la session (carte cliquable dans le fil de conversation). */
+  'artifact.updated': z.object({
+    action: z.enum(['created', 'updated', 'deleted']),
+    artifact: ArtifactInfo,
   }),
   error: z.object({ code: z.string(), message: z.string() }),
 } as const;

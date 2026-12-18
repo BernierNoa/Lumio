@@ -16,6 +16,7 @@ import { Composer } from './Composer';
 import { choiceOf, effortControl, groupModels } from './effort';
 import { CompactedDivider, ContextMeter } from './ContextMeter';
 import { ErrorCard, PermissionCard } from './ErrorCards';
+import { ArtifactCard } from '../artifacts/ArtifactCard';
 import { Markdown } from './Markdown';
 import { MessageMedia } from './MediaTray';
 import { useChat, useRuntime, useVoice } from './runtime';
@@ -668,6 +669,8 @@ export function ConversationView({
                   return <CompactedDivider key={`c-${item.seq}`} item={item} />;
                 case 'memory':
                   return <MemoryPill key={`mem-${item.seq}`} item={item} />;
+                case 'artifact':
+                  return <ArtifactCard key={`art-${item.artifact.id}`} item={item} />;
                 case 'tool':
                   return session ? <ToolCard key={item.id} item={item} cwd={session.cwd} /> : null;
               }

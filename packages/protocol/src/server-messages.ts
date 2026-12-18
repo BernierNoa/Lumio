@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { type AgentEvent, AgentEventSchema } from './events';
 import { BrowserState } from './browser';
+import { ArtifactDetail, ArtifactInfo } from './artifacts';
 import { SkillDraft, SkillImportItem, SkillInfo } from './skills';
 import { ChatProjectDocInfo, ChatProjectInfo } from './chat-projects';
 import { AgentInfo } from './agents';
@@ -76,6 +77,7 @@ export const ErrorCode = z.enum([
   'unknown_chat_project',
   'unknown_agent',
   'unknown_workflow',
+  'unknown_artifact',
   'unknown_kanban_task',
   'unknown_lumy_task',
   'unknown_lumy_routine',
@@ -167,6 +169,11 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('workflow.webhook.rotate', z.object({ workflow: WorkflowInfo, secret: z.string() })),
   reply('workflow.approval.resolve', z.object({ run: WorkflowRun })),
   reply('artifact.put', z.object({ path: z.string() })),
+  reply('artifact.list', z.object({ artifacts: z.array(ArtifactInfo) })),
+  reply('artifact.get', z.object({ artifact: ArtifactDetail })),
+  reply('artifact.delete', z.object({})),
+  reply('artifact.share', z.object({ artifact: ArtifactDetail })),
+  reply('artifact.unshare', z.object({ artifact: ArtifactDetail })),
   reply('media.upload', z.object({ media: MediaRef })),
   reply('usage.summary', z.object({ summary: UsageSummary })),
   reply('search.query', z.object({ hits: z.array(SearchHit) })),
@@ -402,6 +409,8 @@ export const ServerMessageSchema = z.union([
   z.object({ type: z.literal('workflow.updated'), workflow: WorkflowInfo }),
   z.object({ type: z.literal('workflow.removed'), workflowId: Id }),
   z.object({ type: z.literal('workflow.run.updated'), run: WorkflowRun }),
+  z.object({ type: z.literal('artifact.updated'), artifact: ArtifactInfo }),
+  z.object({ type: z.literal('artifact.removed'), artifactId: Id }),
   z.object({ type: z.literal('voice.downloadProgress'), progress: VoiceDownloadProgress }),
   z.object({ type: z.literal('providers.setup'), progress: ProviderSetupProgress }),
   z.object({ type: z.literal('notification'), notification: NotificationInfo }),
@@ -446,6 +455,8 @@ export type ServerMessage =
   | { type: 'workflow.updated'; workflow: WorkflowInfo }
   | { type: 'workflow.removed'; workflowId: string }
   | { type: 'workflow.run.updated'; run: WorkflowRun }
+  | { type: 'artifact.updated'; artifact: z.infer<typeof ArtifactInfo> }
+  | { type: 'artifact.removed'; artifactId: string }
   | { type: 'voice.downloadProgress'; progress: VoiceDownloadProgress }
   | { type: 'providers.setup'; progress: ProviderSetupProgress }
   | { type: 'notification'; notification: NotificationInfo }

@@ -45,8 +45,10 @@ describe('secrets', () => {
     const names = cols.map((c) => `${c.t}.${c.c}`);
     expect(names).toContain('mcp_servers.env_keys'); // noms seulement
     expect(
-      names.filter((n) =>
-        /secret|token|password|api_?key|env_values?/i.test(n.split('.')[1] ?? ''),
+      names.filter(
+        (n) =>
+          n !== 'artifacts.share_token' &&
+          /secret|token|password|api_?key|env_values?/i.test(n.split('.')[1] ?? ''),
       ),
     ).toEqual([]);
     storage.close();

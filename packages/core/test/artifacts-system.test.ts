@@ -231,8 +231,8 @@ describe('MCP lumio_artifacts et commandes de l’interface', () => {
     });
     let seq = 0;
     const call = (type: string, body: Record<string, unknown> = {}) =>
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       new Promise<Record<string, any>>((resolve, reject) => {
-        // eslint-disable-line @typescript-eslint/no-explicit-any
         const id = `r-${++seq}`;
         const on = (raw: WebSocket.RawData) => {
           const m = JSON.parse(String(raw)) as Record<string, unknown>;

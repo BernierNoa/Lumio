@@ -1,14 +1,26 @@
-import { Button, Input, Select } from '@lumio/ui';
+import { Button, EffortBar, Input, Select } from '@lumio/ui';
 import {
   CHAT_PROJECT_CAPACITY_TOKENS,
+  type AppSettings,
   type ChatProjectDocInfo,
   type ChatProjectInfo,
+  type Effort,
+  type Provider,
+  type ProviderStatus,
+  type SessionInfo,
 } from '@lumio/protocol';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useStore } from 'zustand';
 import { navigate } from '../router';
 import { useChat, useRuntime } from '../chat/runtime';
 import { formatWhen } from '../chat/groups';
+import { EFFORT_LABEL, choiceOf, effortControl, groupModels } from '../chat/effort';
+import {
+  PROVIDER_INFO,
+  enabledProviderList,
+  modelSelectOptions,
+  modelsForProvider,
+} from '../app/providers-ui';
 import { ConfirmDialog } from '../shell/ConfirmDialog';
 import {
   IconArchive,
@@ -81,6 +93,26 @@ function Modal({
 const textareaCls =
   'w-full resize-none rounded-lg border border-line bg-panel-2 px-3 py-2 text-sm text-fg placeholder:text-fg-2 focus:border-accent focus:outline-none';
 
+const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
+
+function formatDate(ts: number): string {
+  return new Date(ts).toLocaleDateString('fr-FR', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+function DetailStat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="min-w-0 rounded-lg border border-line bg-panel px-3 py-2">
+      <div className="text-[10px] font-medium tracking-wide text-fg-2 uppercase">{label}</div>
+      <div className="mt-0.5 truncate text-sm font-semibold text-fg">{value}</div>
+      {hint && <div className="mt-0.5 truncate text-[11px] text-fg-2">{hint}</div>}
+    </div>
+  );
+}
+
 function ProjectForm({
   initial,
   submitLabel,
@@ -146,29 +178,78 @@ function ProjectForm({
 
 type Sort = 'recent' | 'name' | 'created';
 
-function ProjectCard({ p, now }: { p: ChatProjectInfo; now: number }) {
+function ProjectCard({
+  p,
+  now,
+  chatCount,
+}: {
+  p: ChatProjectInfo;
+  now: number;
+  chatCount: number;
+}) {
   const { projects } = useRuntime();
+  const pct = Math.min(100, Math.round((p.knowledgeTokens / CHAT_PROJECT_CAPACITY_TOKENS) * 100));
+  const hasInstructions = p.instructions.trim().length > 0;
   return (
     <div className="group relative">
       <button
         type="button"
         data-testid="project-card"
         onClick={() => void projects.open(p.id)}
-        className="flex h-full w-full flex-col gap-2 rounded-xl border border-line/80 bg-panel/80 p-4 text-left transition hover:border-line-strong hover:bg-panel hover:shadow-[var(--shadow-card)]"
+        className="flex h-full w-full flex-col gap-3 rounded-xl border border-line/80 bg-panel/80 p-4 text-left transition hover:border-line-strong hover:bg-panel hover:shadow-[var(--shadow-card)]"
       >
-        <span className="flex items-center gap-2 pr-7">
-          <span className="truncate text-sm font-semibold text-fg">{p.name}</span>
-          {p.archivedAt && (
-            <span className="shrink-0 rounded bg-panel-3 px-1.5 py-0.5 text-[10px] text-fg-2">
-              Archivé
+        <span className="flex items-start justify-between gap-2 pr-7">
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-2">
+              <span className="truncate text-sm font-semibold text-fg">{p.name}</span>
+              {p.archivedAt && (
+                <span className="shrink-0 rounded bg-panel-3 px-1.5 py-0.5 text-[10px] text-fg-2">
+                  Archivé
+                </span>
+              )}
             </span>
-          )}
+            <span className="mt-0.5 block text-[11px] text-fg-2">
+              Créé le {formatDate(p.createdAt)}
+            </span>
+          </span>
         </span>
         <span className="line-clamp-2 min-h-[2.5em] text-xs text-fg-2">
           {p.description || 'Aucune description'}
         </span>
-        <span className="mt-auto text-[11px] text-fg-2">
-          Mis à jour {formatWhen(p.updatedAt, now)}
+        <span className="grid grid-cols-2 gap-1.5 text-[11px] text-fg-2">
+          <span className="rounded-md border border-line/70 bg-panel-2 px-2 py-1">
+            <strong className="font-semibold text-fg">{chatCount}</strong>{' '}
+            {chatCount > 1 ? 'conversations' : 'conversation'}
+          </span>
+          <span className="rounded-md border border-line/70 bg-panel-2 px-2 py-1">
+            <strong className="font-semibold text-fg">{p.docCount}</strong>{' '}
+            {p.docCount > 1 ? 'documents' : 'document'}
+          </span>
+        </span>
+        <span className="space-y-1">
+          <span className="flex items-center justify-between gap-2 text-[11px] text-fg-2">
+            <span className="truncate">
+              {hasInstructions ? 'Instructions définies' : 'Sans instructions'}
+            </span>
+            <span className="shrink-0">{pct} % connaissances</span>
+          </span>
+          <span className="block h-1 overflow-hidden rounded-full bg-panel-3">
+            <span
+              className={`block h-full rounded-full ${pct >= 90 ? 'bg-danger' : 'bg-accent'}`}
+              style={{ width: `${pct}%` }}
+            />
+          </span>
+        </span>
+        <span className="mt-auto flex items-center justify-between gap-2 text-[11px] text-fg-2">
+          <span>Mis à jour {formatWhen(p.updatedAt, now)}</span>
+          <span className="flex items-center gap-1.5">
+            {p.starred && <span className="text-warn">Favori</span>}
+            {hasInstructions && (
+              <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[10px] text-accent">
+                Instructions
+              </span>
+            )}
+          </span>
         </span>
       </button>
       <button
@@ -191,6 +272,16 @@ function ProjectList() {
   const all = useProjects((s) => s.projects);
   const loaded = useProjects((s) => s.loaded);
   const now = useChat((s) => s.now);
+  const sessions = useChat((s) => s.sessions);
+  const chatCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const s of Object.values(sessions)) {
+      if (s.kind === 'chat' && s.chatProjectId) {
+        counts[s.chatProjectId] = (counts[s.chatProjectId] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }, [sessions]);
   const [query, setQuery] = useState('');
   const [sort, setSort] = useState<Sort>('recent');
   const [archived, setArchived] = useState(false);
@@ -277,7 +368,7 @@ function ProjectList() {
       ) : (
         <div className="mt-6 grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3">
           {list.map((p) => (
-            <ProjectCard key={p.id} p={p} now={now} />
+            <ProjectCard key={p.id} p={p} now={now} chatCount={chatCounts[p.id] ?? 0} />
           ))}
         </div>
       )}
@@ -537,7 +628,9 @@ function Knowledge({ project }: { project: ChatProjectInfo }) {
           />
         </div>
         <p className="mt-1.5 text-xs text-fg-2" data-testid="knowledge-capacity">
-          {importing ? 'Importation en cours…' : `${pct} % de la capacité du projet utilisée`}
+          {importing
+            ? 'Importation en cours…'
+            : `${pct} % de la capacité du projet utilisée (${project.knowledgeTokens.toLocaleString('fr-FR')} / ${CHAT_PROJECT_CAPACITY_TOKENS.toLocaleString('fr-FR')} tokens)`}
         </p>
       </div>
       {message && <p className="mt-2 text-xs text-warn">{message}</p>}
@@ -556,7 +649,9 @@ function Knowledge({ project }: { project: ChatProjectInfo }) {
                 className="flex h-24 w-full flex-col justify-between rounded-lg border border-line bg-panel-2 p-2.5 text-left hover:border-line-strong"
               >
                 <span className="line-clamp-2 text-xs font-medium break-all text-fg">{d.name}</span>
-                <span className="text-[11px] text-fg-2">{d.lines} lignes</span>
+                <span className="text-[11px] text-fg-2">
+                  {d.lines} lignes · ~{d.tokens.toLocaleString('fr-FR')} tokens
+                </span>
               </button>
               <button
                 type="button"
@@ -589,10 +684,52 @@ function Knowledge({ project }: { project: ChatProjectInfo }) {
   );
 }
 
+function describeSessionModel(
+  s: SessionInfo,
+  providers: readonly ProviderStatus[],
+  settings: AppSettings,
+): string {
+  const models = modelsForProvider(s.provider, providers, settings);
+  const modelLabel = models.find((m) => m.id === s.model)?.label ?? s.model;
+  const parts = [PROVIDER_INFO[s.provider].name];
+  if (modelLabel) parts.push(modelLabel);
+  if (s.effort) parts.push(`puissance ${EFFORT_LABEL[s.effort]}`);
+  return parts.join(' · ');
+}
+
 function ProjectPage({ project }: { project: ChatProjectInfo }) {
-  const { projects, controller } = useRuntime();
+  const { projects, controller, store } = useRuntime();
   const sessions = useChat((s) => s.sessions);
   const now = useChat((s) => s.now);
+  const settings = useChat((s) => s.settings);
+  const providers = useChat((s) => s.providers);
+  const enabledProviders = useMemo(
+    () => enabledProviderList(settings, providers),
+    [settings, providers],
+  );
+  const pickedProvider = useChat((s) => s.draftChatProvider);
+  const provider: Provider =
+    pickedProvider && enabledProviders.includes(pickedProvider)
+      ? pickedProvider
+      : enabledProviders.includes(settings.defaultChatProvider)
+        ? settings.defaultChatProvider
+        : enabledProviders[0]!;
+  const availableModels = useMemo(
+    () => modelsForProvider(provider, providers, settings),
+    [provider, providers, settings],
+  );
+  const pickedModel = useChat((s) => s.draftChatModel);
+  const fallbackModel =
+    (provider === settings.defaultChatProvider ? settings.defaultChatModel : undefined) ??
+    availableModels[0]?.id ??
+    settings.defaultModel;
+  const model =
+    pickedModel && availableModels.some((m) => m.id === pickedModel) ? pickedModel : fallbackModel;
+  const choices = useMemo(() => groupModels(availableModels), [availableModels]);
+  const modelChoice = choiceOf(choices, model);
+  const draftEffort = useChat((s) => s.draftChatEffort);
+  const effort = draftEffort ?? settings.defaultChatEffort;
+  const effortCtl = effortControl(choices, model, effort);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -611,6 +748,10 @@ function ProjectPage({ project }: { project: ChatProjectInfo }) {
         .sort((a, b) => b.updatedAt - a.updatedAt),
     [sessions, project.id],
   );
+  const capacityPct = Math.min(
+    100,
+    Math.round((project.knowledgeTokens / CHAT_PROJECT_CAPACITY_TOKENS) * 100),
+  );
 
   const canSend = !sending && !media.uploading && (Boolean(text.trim()) || media.hasReady);
 
@@ -619,7 +760,11 @@ function ProjectPage({ project }: { project: ChatProjectInfo }) {
     setSending(true);
     setError(null);
     try {
-      await projects.startChat(project.id, text.trim(), media.readyIds);
+      await projects.startChat(project.id, text.trim(), media.readyIds, {
+        provider,
+        model,
+        effort,
+      });
       setText('');
       media.clear();
       navigate('chat');
@@ -644,9 +789,16 @@ function ProjectPage({ project }: { project: ChatProjectInfo }) {
         </button>
         <div className="mt-4 flex items-start gap-3">
           <div className="min-w-0 flex-1">
-            <h1 className="truncate text-xl font-semibold" data-testid="project-title">
-              {project.name}
-            </h1>
+            <div className="flex items-center gap-2">
+              <h1 className="truncate text-xl font-semibold" data-testid="project-title">
+                {project.name}
+              </h1>
+              {project.archivedAt && (
+                <span className="shrink-0 rounded bg-panel-3 px-1.5 py-0.5 text-[10px] text-fg-2">
+                  Archivé
+                </span>
+              )}
+            </div>
             {project.description && (
               <p className="mt-1 text-sm whitespace-pre-wrap text-fg-2">{project.description}</p>
             )}
@@ -695,6 +847,36 @@ function ProjectPage({ project }: { project: ChatProjectInfo }) {
             </button>
           </div>
         </div>
+        <div className="mt-4 grid grid-cols-2 gap-2 lg:grid-cols-4" data-testid="project-details">
+          <DetailStat
+            label="Conversations"
+            value={plural(chats.length, 'conversation', 'conversations')}
+            hint={
+              chats.length
+                ? `Dernière ${formatWhen(chats[0]!.updatedAt, now)}`
+                : 'Aucune pour l’instant'
+            }
+          />
+          <DetailStat
+            label="Connaissances"
+            value={plural(project.docCount, 'document', 'documents')}
+            hint={`${capacityPct} % · ${project.knowledgeTokens.toLocaleString('fr-FR')} tokens`}
+          />
+          <DetailStat
+            label="Instructions"
+            value={project.instructions.trim() ? 'Définies' : 'Aucune'}
+            hint={
+              project.instructions.trim()
+                ? `${project.instructions.trim().length.toLocaleString('fr-FR')} caractères`
+                : 'Comportement par défaut'
+            }
+          />
+          <DetailStat
+            label="Dates"
+            value={`Créé le ${formatDate(project.createdAt)}`}
+            hint={`Mis à jour ${formatWhen(project.updatedAt, now)}`}
+          />
+        </div>
 
         <div
           onDragOver={media.onDragOver}
@@ -721,28 +903,81 @@ function ProjectPage({ project }: { project: ChatProjectInfo }) {
               }
             }}
           />
-          <div className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={() => mediaFileRef.current?.click()}
-              aria-label="Joindre une image ou un PDF"
-              title="Joindre une image ou un PDF"
-              className="flex size-8 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg"
-            >
-              <IconPaperclip />
-            </button>
-            <input
-              ref={mediaFileRef}
-              type="file"
-              multiple
-              hidden
-              accept={MEDIA_ACCEPT}
-              onChange={(e) => {
-                const files = [...(e.target.files ?? [])];
-                e.target.value = '';
-                media.addFiles(files);
-              }}
-            />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+              <button
+                type="button"
+                onClick={() => mediaFileRef.current?.click()}
+                aria-label="Joindre une image ou un PDF"
+                title="Joindre une image ou un PDF"
+                className="flex size-8 shrink-0 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg"
+              >
+                <IconPaperclip />
+              </button>
+              <input
+                ref={mediaFileRef}
+                type="file"
+                multiple
+                hidden
+                accept={MEDIA_ACCEPT}
+                onChange={(e) => {
+                  const files = [...(e.target.files ?? [])];
+                  e.target.value = '';
+                  media.addFiles(files);
+                }}
+              />
+              <Select
+                variant="ghost"
+                placement="top"
+                value={provider}
+                ariaLabel="Fournisseur"
+                testId="project-provider-select"
+                title="Choisir le fournisseur pour la nouvelle conversation"
+                leading={
+                  <span
+                    aria-hidden
+                    className={`size-2 rounded-full ${PROVIDER_INFO[provider].dotClass}`}
+                  />
+                }
+                options={enabledProviders.map((p) => ({
+                  value: p,
+                  label: PROVIDER_INFO[p].name,
+                  hint: PROVIDER_INFO[p].vendor,
+                }))}
+                onChange={(v) => {
+                  const nextP = v as Provider;
+                  store.actions.setDraftChatProvider(nextP);
+                  const nextModels = modelsForProvider(nextP, providers, settings);
+                  store.actions.setDraftChatModel(nextModels[0]?.id ?? null);
+                }}
+              />
+              <Select
+                variant="ghost"
+                placement="top"
+                value={modelChoice?.id ?? model}
+                ariaLabel="Modèle"
+                testId="project-model-select"
+                title="Choisir le modèle de la nouvelle conversation"
+                options={modelSelectOptions(choices)}
+                searchPlaceholder="Rechercher un modèle…"
+                onChange={(v) => store.actions.setDraftChatModel(v)}
+                className="max-w-[11rem]"
+              />
+              {effortCtl && (
+                <EffortBar
+                  stops={effortCtl.stops}
+                  value={effortCtl.current}
+                  testId="project-effort"
+                  ariaLabel="Puissance du modèle"
+                  title="Puissance du modèle : de faible (rapide) à élevé (approfondi)"
+                  onChange={(v) => {
+                    const r = effortCtl.apply(v as Effort);
+                    if ('model' in r) store.actions.setDraftChatModel(r.model);
+                    else store.actions.setDraftChatEffort(r.effort);
+                  }}
+                />
+              )}
+            </div>
             <Button
               size="sm"
               aria-label="Démarrer la conversation"
@@ -751,9 +986,28 @@ function ProjectPage({ project }: { project: ChatProjectInfo }) {
               data-testid="project-send"
             >
               <IconSend />
+              Démarrer
             </Button>
           </div>
         </div>
+        <p
+          className="mt-1.5 flex flex-wrap items-center gap-x-1.5 px-1 text-[11px] text-fg-2"
+          data-testid="project-model-summary"
+        >
+          <span>Nouvelle conversation :</span>
+          <span className="font-medium text-fg">{PROVIDER_INFO[provider].name}</span>
+          <span>·</span>
+          <span className="font-medium text-fg">{modelChoice?.label ?? model}</span>
+          {effortCtl && (
+            <>
+              <span>·</span>
+              <span>
+                puissance{' '}
+                <span className="font-medium text-fg">{EFFORT_LABEL[effortCtl.current]}</span>
+              </span>
+            </>
+          )}
+        </p>
         {error && <p className="mt-2 text-sm text-danger">{error}</p>}
 
         <h2 className="mt-8 mb-2 text-sm font-semibold">Conversations</h2>
@@ -777,8 +1031,10 @@ function ProjectPage({ project }: { project: ChatProjectInfo }) {
                   }}
                 >
                   <span className="truncate text-sm font-medium text-fg">{s.title}</span>
-                  <span className="text-xs text-fg-2">
-                    Dernier message {formatWhen(s.updatedAt, now)}
+                  <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-fg-2">
+                    <span>Dernier message {formatWhen(s.updatedAt, now)}</span>
+                    <span aria-hidden>·</span>
+                    <span>{describeSessionModel(s, providers, settings)}</span>
                   </span>
                 </button>
               </li>

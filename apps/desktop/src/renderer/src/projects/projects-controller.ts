@@ -4,6 +4,8 @@ import {
   type ChatProjectInfo,
   type ChatProjectPatch,
   type CoreConnection,
+  type Effort,
+  type Provider,
   type SessionInfo,
 } from '@lumio/protocol';
 import { createStore, type StoreApi } from 'zustand/vanilla';
@@ -274,10 +276,13 @@ export class ProjectsController {
     chatProjectId: string,
     text: string,
     mediaIds: string[] = [],
+    choice?: { provider?: Provider; model?: string; effort?: Effort | null },
   ): Promise<SessionInfo> {
     const { settings } = this.chat.getState();
-    const provider = settings.defaultChatProvider ?? 'claude';
-    const model = settings.defaultChatModel;
+    const provider = choice?.provider ?? settings.defaultChatProvider ?? 'claude';
+    const model = choice?.model ?? settings.defaultChatModel;
+    const effort =
+      choice?.effort !== undefined ? choice.effort : (settings.defaultChatEffort ?? null);
     const r = await this.client.request({
       type: 'session.create',
       kind: 'chat',
@@ -285,6 +290,7 @@ export class ProjectsController {
       engine: this.engine() === 'fake' ? 'fake' : provider,
       permissionMode: 'default',
       model,
+      ...(effort ? { effort } : {}),
       chatProjectId,
     });
     if (r.command !== 'session.create') throw new Error('Réponse inattendue');

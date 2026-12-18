@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { launch, newUserData } from './helpers';
+import { launch, newUserData, pick } from './helpers';
 
 test('projets : créer, instructions, connaissances, conversation rattachée', async () => {
   const { app, page, errors } = await launch(newUserData());
@@ -27,11 +27,19 @@ test('projets : créer, instructions, connaissances, conversation rattachée', a
   await expect(page.getByTestId('knowledge-list')).toContainText('plan.md');
   await expect(page.getByTestId('knowledge-capacity')).toContainText('% de la capacité');
 
+  // Modèle et puissance choisis avant de démarrer la conversation du projet.
+  await pick(page, 'project-model-select', 'claude-opus-5-5');
+  await expect(page.getByTestId('project-model-summary')).toContainText('Opus 5.5');
+  await page.getByTestId('project-effort').locator('[data-stop="high"]').click();
+  await expect(page.getByTestId('project-effort')).toHaveAttribute('data-value', 'high');
+  await expect(page.getByTestId('project-model-summary')).toContainText('Élevé');
+
   // Premier message depuis la page du projet : la conversation s'ouvre dans Chat, rangée dans le projet.
   await page.getByTestId('project-composer').fill('Bonjour');
   await page.getByTestId('project-send').click();
   await expect(page.locator('[data-testid="msg-assistant"][data-streaming="false"]')).toBeVisible();
   await expect(page.getByTestId('chat-project-chip').first()).toHaveText('Thèse');
+  await expect(page.getByTestId('chat-effort')).toHaveAttribute('data-value', 'high');
 
   // Retour au projet via la pastille : la conversation y est listée.
   await page.getByTestId('chat-project-chip').first().click();

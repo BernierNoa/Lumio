@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { managedClaudeBinary } from './claude-cli';
 
 const require_ = createRequire(import.meta.url);
 
@@ -11,6 +12,8 @@ export function findClaudeBinary(
   platform: NodeJS.Platform = process.platform,
   arch: string = process.arch,
 ): string {
+  const managed = managedClaudeBinary(platform);
+  if (managed) return managed;
   const exe = platform === 'win32' ? 'claude.exe' : 'claude';
   // Le paquet natif est une dépendance du SDK (pas du cœur) : on le résout depuis l'emplacement du SDK.
   let fromSdk = require_;

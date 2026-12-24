@@ -1,4 +1,5 @@
 import {
+  customModelsFor,
   DEFAULT_MODELS_BY_PROVIDER,
   DEFAULT_SETTINGS,
   type AdapterCapabilities,
@@ -247,8 +248,8 @@ export function modelsForProvider(
   if (status && status.capabilities.dynamicModels && status.models.length > 0) {
     return status.models;
   }
-  const custom = settings.customModels?.[provider];
-  if (custom && custom.length > 0) {
+  const custom = customModelsFor(provider, settings);
+  if (custom) {
     const defaults = new Map(DEFAULT_MODELS_BY_PROVIDER[provider].map((m) => [m.id, m]));
     return custom.map((id) => defaults.get(id) ?? { id, label: id });
   }

@@ -14,22 +14,7 @@ import type { ChatStore } from '../store';
 import { visibleCodeSessionIds } from '../code/workspace-logic';
 import { fileToBase64 } from './media';
 
-export const MODELS = [
-  { id: 'claude-sonnet-5-5', label: 'Sonnet 5.5' },
-  { id: 'claude-opus-5-5', label: 'Opus 5.5' },
-  { id: 'claude-haiku-5-5', label: 'Haiku 5.5' },
-] as const;
-export const DEFAULT_MODEL: string = MODELS[0].id;
-
 const MODEL_KEY = 'lumio.chat.model';
-export function loadModel(): string {
-  try {
-    const m = localStorage.getItem(MODEL_KEY);
-    return MODELS.some((x) => x.id === m) ? (m as string) : DEFAULT_MODEL;
-  } catch {
-    return DEFAULT_MODEL;
-  }
-}
 export function saveModel(model: string): void {
   try {
     localStorage.setItem(MODEL_KEY, model);

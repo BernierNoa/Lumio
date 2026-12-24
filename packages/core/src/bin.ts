@@ -24,6 +24,7 @@ import {
   OLLAMA_CAPABILITIES,
 } from './adapter';
 import { preloadClaudeSdk } from './adapters/claude';
+import { configureClaudeCli, startCliAutoUpdate } from './claude-cli';
 import { FakeAdapter } from './adapters/fake';
 import { CORE_SHUTDOWN, DEFAULT_MODELS_BY_PROVIDER } from '@lumio/protocol';
 import {
@@ -402,6 +403,12 @@ console.log(
 
 // Réchauffe le SDK Claude (lourd) en arrière-plan : le premier message ne l'attend plus.
 if (!isFake) preloadClaudeSdk();
+// CLI des fournisseurs tenus à jour (désactivable avec LUMIO_CLI_AUTOUPDATE=0).
+if (!isFake) {
+  configureClaudeCli(dataDir);
+  if (process.env['LUMIO_CLI_AUTOUPDATE'] !== '0')
+    startCliAutoUpdate((message) => console.error(message));
+}
 
 if (values['state-file'])
   writeFileSync(values['state-file'], JSON.stringify({ pid: process.pid, port: core.port }), {

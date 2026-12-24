@@ -44,7 +44,7 @@ export function opencodePlatformPackage(
   return `opencode-${os}-${cpu}${os === 'linux' && musl ? '-musl' : ''}`;
 }
 
-function isMusl(platform: NodeJS.Platform): boolean {
+export function isMusl(platform: NodeJS.Platform): boolean {
   if (platform !== 'linux') return false;
   try {
     const header = (

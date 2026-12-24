@@ -9,7 +9,6 @@ import {
 } from './providers-ui';
 import { ProviderSetupPanel } from './ProviderSetupPanel';
 import { useEffect, useState } from 'react';
-import { MODELS } from '../chat/controller';
 import { useChat, useRuntime } from '../chat/runtime';
 import { modeLabel } from '../code/permissions';
 import type { AppInfo } from '../env';
@@ -125,6 +124,10 @@ export function SettingsView() {
     setOllamaUrlError(null);
   }
 
+  const claudeModels = modelsForProvider('claude', providers, settings);
+  const defaultModelChoices = claudeModels.some((m) => m.id === settings.defaultModel)
+    ? claudeModels
+    : [...claudeModels, { id: settings.defaultModel, label: settings.defaultModel }];
   const visibleProviders = availableProviders(providers);
   const effectiveChatProvider = visibleProviders.includes(settings.defaultChatProvider)
     ? settings.defaultChatProvider
@@ -571,8 +574,15 @@ export function SettingsView() {
                           <input
                             type="text"
                             data-testid={`custom-models-${pr}`}
-                            defaultValue={(settings.customModels?.[pr] ?? []).join(', ')}
+                            key={modelsForProvider(pr, providers, settings)
+                              .map((m) => m.id)
+                              .join()}
+                            defaultValue={modelsForProvider(pr, providers, settings)
+                              .map((m) => m.id)
+                              .join(', ')}
                             onBlur={(e) => {
+                              // Sans modification, la liste détectée ne doit pas être figée.
+                              if (e.target.value === e.target.defaultValue) return;
                               const next = e.target.value
                                 .split(/[,\n]/)
                                 .map((s) => s.trim())
@@ -609,7 +619,7 @@ export function SettingsView() {
                     onChange={(e) => void app.updateSettings({ defaultModel: e.target.value })}
                     className={selectCls}
                   >
-                    {MODELS.map((m) => (
+                    {defaultModelChoices.map((m) => (
                       <option key={m.id} value={m.id}>
                         {m.label}
                       </option>

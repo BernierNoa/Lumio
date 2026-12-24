@@ -140,6 +140,21 @@ export const DEFAULT_MODELS_BY_PROVIDER: Record<Provider, readonly ProviderModel
   ],
 };
 
+/** Liste saisie par l'utilisateur ; l'ancienne liste Claude par défaut ne compte pas (la détection prime). */
+export function customModelsFor(
+  provider: keyof typeof DEFAULT_MODELS_BY_PROVIDER,
+  settings?: { customModels?: Partial<Record<string, readonly string[]>> | undefined },
+): readonly string[] | undefined {
+  const custom = settings?.customModels?.[provider];
+  if (!custom?.length) return undefined;
+  if (provider === 'claude') {
+    const defaults = DEFAULT_MODELS_BY_PROVIDER.claude.map((m) => m.id);
+    if (custom.length === defaults.length && defaults.every((id) => custom.includes(id)))
+      return undefined;
+  }
+  return custom;
+}
+
 export const PermissionMode = z.enum(['default', 'acceptEdits', 'plan', 'auto']);
 export type PermissionMode = z.infer<typeof PermissionMode>;
 

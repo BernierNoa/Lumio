@@ -6,6 +6,7 @@ import type {
   Query,
   SDKUserMessage,
 } from '@anthropic-ai/claude-agent-sdk';
+import { managedClaudeBinary } from '../claude-cli';
 import type {
   Effort,
   Engine,
@@ -125,6 +126,7 @@ class ClaudeSession implements AdapterSession {
         this.sink.emit({ type: 'permission.request', requestId, tool, input, suggestions });
       });
 
+    const executable = opts.pathToClaudeCodeExecutable ?? managedClaudeBinary();
     const options: Options = {
       cwd: start.cwd,
       env,
@@ -161,9 +163,7 @@ class ClaudeSession implements AdapterSession {
       ...(start.model ? { model: start.model } : {}),
       ...(start.effort ? { effort: start.effort } : {}),
       ...(start.resume ? { resume: start.resume } : {}),
-      ...(opts.pathToClaudeCodeExecutable
-        ? { pathToClaudeCodeExecutable: opts.pathToClaudeCodeExecutable }
-        : {}),
+      ...(executable ? { pathToClaudeCodeExecutable: executable } : {}),
     };
 
     this.q = (opts.queryFn ? Promise.resolve(opts.queryFn) : loadQuery()).then((query) =>

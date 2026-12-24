@@ -1,4 +1,5 @@
 import {
+  customModelsFor,
   DEFAULT_MODELS_BY_PROVIDER,
   EFFORT_ORDER,
   type AppSettings,
@@ -61,8 +62,8 @@ export function parseAgyModels(stdout: string): ProviderModelInfo[] {
 }
 
 export function staticModelsFor(provider: Provider, settings?: AppSettings): ProviderModelInfo[] {
-  const configured = settings?.customModels?.[provider];
-  if (configured && configured.length > 0) {
+  const configured = customModelsFor(provider, settings);
+  if (configured) {
     const defaults = new Map(DEFAULT_MODELS_BY_PROVIDER[provider].map((m) => [m.id, m.label]));
     return configured.map((id) => ({ id, label: defaults.get(id) ?? id }));
   }
@@ -110,6 +111,8 @@ export interface ProviderCheckOptions {
     version?: string;
     message?: string;
   }>;
+  /** Liste des modèles annoncés par le CLI Claude (absente : liste statique). */
+  claudeModels?: () => Promise<ProviderModelInfo[]>;
   codexBinary?: string;
   agyBinary?: string;
   /** Binaire OpenCode (défaut : installation gérée par Lumio, sinon `opencode` du PATH). */
@@ -343,7 +346,10 @@ function cleanOpencodeLabel(name: string, tier: ModelTier): string {
   return out;
 }
 
-function extractBalancedJson(lines: readonly string[], startIndex: number): {
+function extractBalancedJson(
+  lines: readonly string[],
+  startIndex: number,
+): {
   parsed: Record<string, unknown> | null;
   nextIndex: number;
 } {
@@ -407,7 +413,8 @@ function inferOpencodeTier(
 
 function extractOpencodeEfforts(meta: Record<string, unknown> | null): Effort[] | undefined {
   const variants = meta?.['variants'];
-  if (typeof variants !== 'object' || variants === null || Array.isArray(variants)) return undefined;
+  if (typeof variants !== 'object' || variants === null || Array.isArray(variants))
+    return undefined;
   const keys = Object.keys(variants).filter((k): k is Effort => EFFORT_SET.has(k));
   if (keys.length < 2) return undefined;
   return keys.sort((a, b) => EFFORT_ORDER.indexOf(a) - EFFORT_ORDER.indexOf(b));
@@ -444,7 +451,9 @@ export function parseOpencodeModels(stdout: string): ProviderModelInfo[] {
     const slug = id.slice(slash + 1);
     const tier = inferOpencodeTier(prefix, slug, meta);
     const rawName = typeof meta?.['name'] === 'string' && meta['name'].trim() ? meta['name'] : '';
-    const label = rawName ? cleanOpencodeLabel(rawName, tier) : humanizeModelSlug(slug, tier === 'free');
+    const label = rawName
+      ? cleanOpencodeLabel(rawName, tier)
+      : humanizeModelSlug(slug, tier === 'free');
     const efforts = extractOpencodeEfforts(meta);
 
     const group =
@@ -589,6 +598,14 @@ export async function checkDeepseek(opts: ProviderCheckOptions = {}): Promise<Pr
   };
 }
 
+async function claudeModelList(opts: ProviderCheckOptions): Promise<ProviderModelInfo[]> {
+  if (!customModelsFor('claude', opts.settings)) {
+    const detected = await opts.claudeModels?.();
+    if (detected?.length) return detected;
+  }
+  return staticModelsFor('claude', opts.settings);
+}
+
 export async function checkAllProviders(
   opts: ProviderCheckOptions = {},
 ): Promise<ProviderStatus[]> {
@@ -612,7 +629,7 @@ export async function checkAllProviders(
     canInstall: false,
     needsKey: false,
     hasKey: false,
-    models: staticModelsFor('claude', opts.settings),
+    models: await claudeModelList(opts),
   };
   const all = ollama ? [claude, codex, agy, ollama] : [claude, codex, agy];
   return [...all, opencode, deepseek];
@@ -634,5 +651,7 @@ export async function listProviderModels(
     const status = await (provider === 'opencode' ? checkOpencode(opts) : checkDeepseek(opts));
     return { models: status.models, dynamic: status.state === 'ok' };
   }
+  if (provider === 'claude')
+    return { models: await claudeModelList(opts), dynamic: Boolean(opts.claudeModels) };
   return { models: staticModelsFor(provider, opts.settings), dynamic: false };
 }

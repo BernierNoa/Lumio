@@ -35,11 +35,7 @@ import {
   createArtifactHandler,
   createSharedArtifactHandler,
 } from './artifacts';
-import {
-  ARTIFACTS_MCP_NAME,
-  ARTIFACTS_MCP_PATH,
-  createArtifactsMcpHandler,
-} from './artifacts-mcp';
+import { ARTIFACTS_MCP_NAME, ARTIFACTS_MCP_PATH, createArtifactsMcpHandler } from './artifacts-mcp';
 import { MediaStore, createMediaHandler, decodeBase64Strict } from './media';
 import { createWebHandler, type WebOptions } from './web';
 import { extractPdf } from './pdf';
@@ -52,6 +48,7 @@ import { ProjectGit } from './git';
 import { WorktreeGit } from './git-worktree';
 import { McpRegistry, type McpLaunch } from './mcp/registry';
 import { checkClaude } from './claude-check';
+import { listClaudeModels } from './claude-cli';
 import { checkAllProviders, listProviderModels } from './providers-check';
 import { SettingsService } from './settings';
 import { CORE_VERSION } from './version';
@@ -2221,7 +2218,9 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
               opencodeEnv: providerSetup.envFor('opencode'),
               hasDeepseekKey: providerSetup.hasKey('deepseek'),
               deepseekEnv: providerSetup.envFor('deepseek'),
-              ...(options.claudeCheck ? { claudeCheck: options.claudeCheck } : {}),
+              ...(options.claudeCheck
+                ? { claudeCheck: options.claudeCheck }
+                : { claudeModels: () => listClaudeModels() }),
             }));
         return {
           type: 'reply',
@@ -2246,6 +2245,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           command: m.type,
           data: await listProviderModels(m.provider, {
             settings: settings.get(),
+            ...(options.claudeCheck ? {} : { claudeModels: () => listClaudeModels() }),
             opencodeBinary: providerSetup.binary(),
             hasOpencodeKey: providerSetup.hasKey('opencode'),
             opencodeEnv: providerSetup.envFor('opencode'),

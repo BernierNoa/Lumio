@@ -4,8 +4,10 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  Menu,
   Notification,
   safeStorage,
+  screen,
   session,
   shell,
   utilityProcess,
@@ -35,7 +37,10 @@ import { sanitizeEnv } from './env';
 import { runSelfTest } from './self-test';
 import { checkForUpdateNow, installUpdateNow, startAutoUpdate, updateState } from './updater';
 import { RotatingLog } from './log-file';
-import { windowOptions } from './window-options';
+import { installApplicationMenu } from './menu';
+import { createAppTray, destroyAppTray } from './tray';
+import { TITLE_BAR_HEIGHT, windowOptions } from './window-options';
+import { loadWindowState, saveWindowState } from './window-state';
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -191,9 +196,23 @@ function trusted(url: string | undefined): boolean {
 
 function createWindow(): void {
   const icon = join(app.getAppPath(), 'build/icon.png');
+  const userDataDir = app.getPath('userData');
+  const isFirstWindow = BrowserWindow.getAllWindows().length === 0;
+  const savedState = isFirstWindow
+    ? loadWindowState(
+        userDataDir,
+        screen.getAllDisplays().map((d) => d.workArea),
+      )
+    : null;
   const win = new BrowserWindow(
-    windowOptions(join(here, '../preload/index.cjs'), existsSync(icon) ? icon : undefined),
+    windowOptions(
+      join(here, '../preload/index.cjs'),
+      existsSync(icon) ? icon : undefined,
+      savedState,
+    ),
   );
+  if (savedState?.isMaximized) win.maximize();
+  if (savedState?.isFullScreen) win.setFullScreen(true);
   // Permission micro (audio uniquement) pour le Chat vocal sur l'origine fiable de l'interface.
   win.webContents.session.setPermissionRequestHandler((wc, permission, callback, details) => {
     if (permission === 'media' && trusted(wc.getURL())) {
@@ -212,8 +231,28 @@ function createWindow(): void {
     }
     return false;
   });
+  // Menu contextuel natif (Couper / Copier / Coller / Tout sélectionner) dans les champs et textes sélectionnés.
+  win.webContents.on('context-menu', (_event, params) => {
+    const items: Electron.MenuItemConstructorOptions[] = [];
+    if (params.isEditable) {
+      items.push(
+        { role: 'undo', label: 'Annuler', enabled: params.editFlags.canUndo },
+        { role: 'redo', label: 'Rétablir', enabled: params.editFlags.canRedo },
+        { type: 'separator' },
+        { role: 'cut', label: 'Couper', enabled: params.editFlags.canCut },
+        { role: 'copy', label: 'Copier', enabled: params.editFlags.canCopy },
+        { role: 'paste', label: 'Coller', enabled: params.editFlags.canPaste },
+        { type: 'separator' },
+        { role: 'selectAll', label: 'Tout sélectionner', enabled: params.editFlags.canSelectAll },
+      );
+    } else if (params.selectionText.trim().length > 0) {
+      items.push({ role: 'copy', label: 'Copier' });
+    }
+    if (items.length > 0) Menu.buildFromTemplate(items).popup({ window: win });
+  });
   win.once('ready-to-show', () => win.show());
   win.on('close', () => {
+    saveWindowState(userDataDir, win);
     if (browserOwner === win && browserView) {
       try {
         win.contentView.removeChildView(browserView);
@@ -302,7 +341,31 @@ void app.whenReady().then(async () => {
   });
   ipcMain.on('lumio:new-window', (e) => {
     if (!trusted(e.senderFrame?.url)) return;
-    createWindow();
+    installApplicationMenu({
+    onNewWindow: () => createWindow(),
+    onOpenDataDir: () => void shell.openPath(app.getPath('userData')),
+    onCheckUpdate: () => checkForUpdateNow(),
+  });
+
+  if (process.env['LUMIO_E2E_HOOKS'] !== '1') {
+    createAppTray({
+      iconPath: join(app.getAppPath(), 'build/icon.png'),
+      onShow: () => {
+        const w = BrowserWindow.getAllWindows()[0];
+        if (!w) {
+          createWindow();
+          return;
+        }
+        if (w.isMinimized()) w.restore();
+        w.show();
+        w.focus();
+      },
+      onNewWindow: () => createWindow(),
+      onQuit: () => app.quit(),
+    });
+  }
+
+  createWindow();
   });
   ipcMain.on('lumio:browser-open-external', (e) => {
     if (!trusted(e.senderFrame?.url)) return;
@@ -398,7 +461,7 @@ void app.whenReady().then(async () => {
       w.setTitleBarOverlay?.({
         color: p.titleBarColor,
         symbolColor: p.symbolColor,
-        height: 40,
+        height: TITLE_BAR_HEIGHT,
       });
     } catch {
       /* titleBarOverlay non pris en charge sur cette plateforme (ex. macOS) */
@@ -430,6 +493,30 @@ void app.whenReady().then(async () => {
     n.show();
   });
 
+  installApplicationMenu({
+    onNewWindow: () => createWindow(),
+    onOpenDataDir: () => void shell.openPath(app.getPath('userData')),
+    onCheckUpdate: () => checkForUpdateNow(),
+  });
+
+  if (process.env['LUMIO_E2E_HOOKS'] !== '1') {
+    createAppTray({
+      iconPath: join(app.getAppPath(), 'build/icon.png'),
+      onShow: () => {
+        const w = BrowserWindow.getAllWindows()[0];
+        if (!w) {
+          createWindow();
+          return;
+        }
+        if (w.isMinimized()) w.restore();
+        w.show();
+        w.focus();
+      },
+      onNewWindow: () => createWindow(),
+      onQuit: () => app.quit(),
+    });
+  }
+
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -451,6 +538,7 @@ void app.whenReady().then(async () => {
 
 // Arrêt propre du core avant de quitter.
 app.on('before-quit', (e) => {
+  destroyAppTray();
   if (quitting || !supervisor) return;
   e.preventDefault();
   quitting = true;

@@ -23,7 +23,7 @@ export class UsageController {
   }));
 
   constructor(private readonly client: CoreClient) {
-    this.client.subscribe((m) => {
+    this.client.subscribe?.((m) => {
       if (m.type !== 'usage.limitsUpdated') return;
       const cur = this.store.getState().summary;
       if (cur) this.store.setState({ summary: { ...cur, limits: m.limits }, probing: false });

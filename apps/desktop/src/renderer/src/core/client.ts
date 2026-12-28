@@ -112,9 +112,10 @@ export class CoreClient {
       return this.scheduleReconnect();
     }
     this.httpBase = connection.url.replace(/^ws/, 'http');
-    const url = `${connection.url}/?token=${encodeURIComponent(connection.token)}&caps=push-refresh`;
+    const url = `${connection.url}/?token=${encodeURIComponent(connection.token)}`;
     const socket = (
-      this.o.createSocket ?? ((u: string) => new WebSocket(u) as unknown as SocketLike)
+      this.o.createSocket ??
+      ((u: string) => new WebSocket(`${u}&caps=push-refresh`) as unknown as SocketLike)
     )(url);
     this.socket = socket;
 
@@ -193,22 +194,28 @@ export class CoreClient {
     this.o.store.actions.pushEvents(batch);
   }
 
-  /** Après (re)connexion : listes en parallèle, puis rattrapage des sessions ouvertes. */
+  /** Après (re)connexion : listes en parallèle (mises à jour dès réception), puis rattrapage des sessions ouvertes. */
   private async resync(): Promise<void> {
     const { store } = this.o;
     try {
-      const [list, projects, settings, mcp] = await Promise.all([
-        this.request({ type: 'session.list' }),
-        this.request({ type: 'project.list' }),
-        this.request({ type: 'settings.get' }),
-        this.request({ type: 'mcp.list' }),
+      await Promise.all([
+        this.request({ type: 'session.list' }).then((r) => {
+          if (r.command === 'session.list') store.actions.setSessions(r.data.sessions);
+        }),
+        this.request({ type: 'project.list' }).then((r) => {
+          if (r.command === 'project.list') store.actions.setProjects(r.data.projects);
+        }),
       ]);
-      if (list.command === 'session.list') store.actions.setSessions(list.data.sessions);
-      if (projects.command === 'project.list') store.actions.setProjects(projects.data.projects);
-      if (settings.command === 'settings.get') store.actions.setSettings(settings.data.settings);
-      if (mcp.command === 'mcp.list') store.actions.setMcpServers(mcp.data.servers);
       const s = store.getState();
-      await Promise.all(Object.keys(s.loaded).map((id) => this.loadHistory(id)));
+      await Promise.all([
+        ...Object.keys(s.loaded).map((id) => this.loadHistory(id)),
+        this.request({ type: 'settings.get' }).then((r) => {
+          if (r.command === 'settings.get') store.actions.setSettings(r.data.settings);
+        }),
+        this.request({ type: 'mcp.list' }).then((r) => {
+          if (r.command === 'mcp.list') store.actions.setMcpServers(r.data.servers);
+        }),
+      ]);
     } catch {
       /* la perte du lien relancera resync à la reconnexion */
     }

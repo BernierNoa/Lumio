@@ -11,7 +11,7 @@ export interface EffectiveClaude {
 /** Réglages globaux (base SQLite) et résolution des surcharges par projet. */
 export class SettingsService {
   private readonly listeners = new Set<(s: AppSettings) => void>();
-  private cache: AppSettings | null = null;
+  private cache: { version: number; value: AppSettings } | null = null;
   constructor(private readonly repo: Repo) {}
 
   subscribe(l: (s: AppSettings) => void): () => void {
@@ -20,7 +20,9 @@ export class SettingsService {
   }
 
   get(): AppSettings {
-    if (this.cache) return { ...this.cache };
+    if (this.cache && this.cache.version === this.repo.settingsVersion) {
+      return { ...this.cache.value };
+    }
     const stored = this.repo.listSettings();
     // Une valeur invalide en base ne casse jamais l'app : le défaut du champ s'applique.
     const out: Record<string, unknown> = { ...DEFAULT_SETTINGS };
@@ -29,8 +31,8 @@ export class SettingsService {
       const parsed = field?.safeParse(v);
       if (parsed?.success) out[k] = parsed.data;
     }
-    this.cache = out as AppSettings;
-    return { ...this.cache };
+    this.cache = { version: this.repo.settingsVersion, value: out as AppSettings };
+    return { ...this.cache.value };
   }
 
   update(patch: Partial<AppSettings>): AppSettings {

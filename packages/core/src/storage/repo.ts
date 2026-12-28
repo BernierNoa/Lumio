@@ -43,6 +43,8 @@ function toInfo(r: SessionRow): SessionInfo {
 export class Repo {
   /** Prochain `seq` par session (cache : le cœur est le seul écrivain). */
   private nextSeq = new Map<string, number>();
+  /** Compteur monotone incrémenté à chaque écriture dans `settings` (invalidation du cache). */
+  settingsVersion = 0;
   private readonly raw: Database.Database | undefined;
   private stmtReplayAll: Database.Statement | undefined;
   private stmtReplayAfter: Database.Statement | undefined;
@@ -204,6 +206,7 @@ export class Repo {
       .values({ key, value: json })
       .onConflictDoUpdate({ target: settings.key, set: { value: json } })
       .run();
+    this.settingsVersion++;
   }
 
   // ---------- serveurs MCP (aucune valeur secrète : seulement des noms de clés) ----------

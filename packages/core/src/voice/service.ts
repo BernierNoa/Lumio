@@ -160,6 +160,8 @@ export class LocalVoiceService implements VoiceServiceLike {
   private readonly whisperBinDir: string | null;
   private readonly whisperModelsDir: string | null;
   private readonly tmpDir: string | null;
+  private statusCache: { at: number; value: VoiceStatus } | null = null;
+  private static readonly STATUS_TTL_MS = 30_000;
 
   constructor(
     dataDir: string,
@@ -230,9 +232,12 @@ export class LocalVoiceService implements VoiceServiceLike {
   }
 
   status(): VoiceStatus {
+    if (this.statusCache && Date.now() - this.statusCache.at < LocalVoiceService.STATUS_TTL_MS) {
+      return this.statusCache.value;
+    }
     const piperPath = this.resolvePiperBin();
     const whisperPath = this.resolveWhisperBin();
-    return {
+    const value: VoiceStatus = {
       piperInstalled: Boolean(piperPath),
       ...(piperPath ? { piperPath } : {}),
       whisperInstalled: Boolean(whisperPath),
@@ -263,6 +268,8 @@ export class LocalVoiceService implements VoiceServiceLike {
         };
       }),
     };
+    this.statusCache = { at: Date.now(), value };
+    return value;
   }
 
   async synthesize(input: SynthesizeInput): Promise<SynthesizeResult> {
@@ -476,6 +483,7 @@ export class LocalVoiceService implements VoiceServiceLike {
         }
       }
 
+      this.statusCache = null;
       this.emitProgress({ target, id: itemId, status: 'done', percent: 100 });
       return this.status();
     } catch (e) {
@@ -498,6 +506,7 @@ export class LocalVoiceService implements VoiceServiceLike {
       if (!p) throw new ProtocolError('invalid_message', `Modèle Whisper inconnu : ${itemId}`);
       if (existsSync(p)) unlinkSync(p);
     }
+    this.statusCache = null;
     return this.status();
   }
 

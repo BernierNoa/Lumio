@@ -203,6 +203,10 @@ export class SessionManager {
     return this.repo.listSessions();
   }
 
+  find(sessionId: string): SessionInfo | undefined {
+    return this.repo.getSession(sessionId);
+  }
+
   get(sessionId: string, afterSeq?: number): { session: SessionInfo; events: AgentEvent[] } {
     return { session: this.require(sessionId), events: this.repo.replay(sessionId, afterSeq) };
   }

@@ -36,6 +36,10 @@ export function openStorage(dataDirOrMemory: string): Storage {
   const nativeBinding = process.env['LUMIO_SQLITE_NATIVE'];
   const raw = new Database(file, nativeBinding ? { nativeBinding } : {});
   raw.pragma('journal_mode = WAL');
+  raw.pragma('synchronous = NORMAL');
+  raw.pragma('temp_store = MEMORY');
+  raw.pragma('cache_size = -16000');
+  raw.pragma('busy_timeout = 5000');
   raw.pragma('foreign_keys = ON');
   const db = drizzle(raw, { schema });
   migrate(db, { migrationsFolder: findMigrationsFolder() });

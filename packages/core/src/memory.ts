@@ -1586,13 +1586,32 @@ export class MemoryService {
     this.ensureVecCache();
     const duplicates: Array<{ a: string; b: string; similarity: number }> = [];
     const cap = Math.min(activeItems.length, 250);
+    // Pré-calcul O(N) des ensembles de tokens normalisés (évite N² appels à fold/extractQueryTerms).
+    const tokenSets: Array<Set<string>> = new Array(cap);
+    for (let i = 0; i < cap; i++) {
+      tokenSets[i] = new Set(extractQueryTerms(activeItems[i]!.content, 40).map(fold));
+    }
     for (let i = 0; i < cap; i++) {
       const a = activeItems[i]!;
+      const ta = tokenSets[i]!;
       const va = this.vecCache.get(a.id);
       for (let j = i + 1; j < cap; j++) {
         const b = activeItems[j]!;
         if (a.scope !== b.scope || a.scopeId !== b.scopeId) continue;
-        const lex = lexicalSimilarity(a.content, b.content);
+        const tb = tokenSets[j]!;
+        let lex = 0;
+        if (ta.size > 0 && tb.size > 0) {
+          // Borne supérieure de Jaccard par rapport aux tailles : évite le parcours si < 0.82 impossible.
+          const minSize = ta.size < tb.size ? ta.size : tb.size;
+          const maxSize = ta.size < tb.size ? tb.size : ta.size;
+          if (minSize / maxSize >= 0.82) {
+            const small = ta.size <= tb.size ? ta : tb;
+            const big = ta.size <= tb.size ? tb : ta;
+            let inter = 0;
+            for (const t of small) if (big.has(t)) inter++;
+            lex = inter / (ta.size + tb.size - inter);
+          }
+        }
         const vb = this.vecCache.get(b.id);
         const cos = va && vb ? dotProduct(va, vb) : 0;
         const sim = Math.max(lex, cos);

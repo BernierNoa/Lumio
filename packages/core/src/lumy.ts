@@ -234,26 +234,44 @@ export class LumyService {
   snapshot(): LumySnapshot {
     const profile = this.getProfile();
     const tasks = this.listTasks();
+    const routines = this.listRoutines();
     const approvals = this.listApprovals();
     const inbox = this.listInbox();
-    const pendingApprovalsCount = this.db
-      .select({ id: lumyApprovals.id })
-      .from(lumyApprovals)
-      .where(eq(lumyApprovals.status, 'pending'))
-      .all().length;
-    const activeTasksCount = this.db
-      .select({ id: lumyTasks.id })
-      .from(lumyTasks)
-      .where(inArray(lumyTasks.status, [...ACTIVE_TASK]))
-      .all().length;
-    const unreadCount = this.db
-      .select({ id: lumyInbox.id })
-      .from(lumyInbox)
-      .where(and(eq(lumyInbox.unread, true), eq(lumyInbox.archived, false)))
-      .all().length;
-    const main = profile.mainSessionId
-      ? this.manager.list().find((s) => s.id === profile.mainSessionId)
-      : undefined;
+    const pendingApprovalsCount =
+      approvals.length < LIST_APPROVALS
+        ? approvals.filter((a) => a.status === 'pending').length
+        : this.db
+            .select({ id: lumyApprovals.id })
+            .from(lumyApprovals)
+            .where(eq(lumyApprovals.status, 'pending'))
+            .all().length;
+    const activeTasksCount =
+      tasks.length < LIST_TASKS
+        ? tasks.filter((t) => ACTIVE_TASK.includes(t.status)).length
+        : this.db
+            .select({ id: lumyTasks.id })
+            .from(lumyTasks)
+            .where(inArray(lumyTasks.status, [...ACTIVE_TASK]))
+            .all().length;
+    const unreadCount =
+      inbox.length < LIST_INBOX
+        ? inbox.filter((i) => i.unread && !i.archived).length
+        : this.db
+            .select({ id: lumyInbox.id })
+            .from(lumyInbox)
+            .where(and(eq(lumyInbox.unread, true), eq(lumyInbox.archived, false)))
+            .all().length;
+    const sessionIds =
+      tasks.length < LIST_TASKS
+        ? [
+            ...new Set([
+              ...(profile.mainSessionId ? [profile.mainSessionId] : []),
+              ...tasks.map((t) => t.sessionId).filter((s): s is string => Boolean(s)),
+              ...routines.map((r) => r.sessionId).filter((s): s is string => Boolean(s)),
+            ]),
+          ]
+        : this.allSessionIds();
+    const main = profile.mainSessionId ? this.manager.find(profile.mainSessionId) : undefined;
     const mainBusy = main?.status === 'working' || main?.status === 'waiting';
     const status: LumyStatusSummary =
       pendingApprovalsCount > 0
@@ -267,9 +285,9 @@ export class LumyService {
       unreadCount,
       pendingApprovalsCount,
       activeTasksCount,
-      sessionIds: this.allSessionIds(),
+      sessionIds,
       tasks,
-      routines: this.listRoutines(),
+      routines,
       approvals,
       inbox,
       spaces: this.listSpaces(),
@@ -522,7 +540,7 @@ export class LumyService {
   }
 
   private liveSession(id: string | null | undefined): SessionInfo | undefined {
-    return id ? this.manager.list().find((s) => s.id === id) : undefined;
+    return id ? this.manager.find(id) : undefined;
   }
 
   private createSession(title: string, p: LumyProfile, permissionMode: PermissionMode): SessionInfo {

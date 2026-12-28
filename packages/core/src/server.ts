@@ -1679,7 +1679,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           type: 'reply',
           id: m.id,
           command: m.type,
-          data: projects.files(m.projectId, m.query, m.limit),
+          data: await projects.filesAsync(m.projectId, m.query, m.limit),
         };
       case 'git.status':
         return {

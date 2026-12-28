@@ -1,5 +1,6 @@
 import { ProtocolError } from '@lumio/protocol';
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import path from 'node:path';
 
 type Platform = NodeJS.Platform;
@@ -100,6 +101,87 @@ const IGNORED_DIRS = new Set([
   '.gradle',
 ]);
 const MAX_VISITED = 20_000;
+
+const FILE_INDEX_TTL_MS = 15_000;
+const fileIndexCache = new Map<
+  string,
+  { at: number; files: string[]; truncated: boolean }
+>();
+const fileIndexInflight = new Map<
+  string,
+  Promise<{ files: string[]; truncated: boolean }>
+>();
+
+function rankFiles(
+  allFiles: readonly string[],
+  query: string,
+  limit: number,
+  scanTruncated: boolean,
+): { files: string[]; truncated: boolean } {
+  const q = query.trim().toLowerCase().replace(/\\/g, '/');
+  const found = q ? allFiles.filter((f) => f.toLowerCase().includes(q)) : [...allFiles];
+  const base = (f: string) => f.slice(f.lastIndexOf('/') + 1).toLowerCase();
+  found.sort((a, b) => {
+    const score = (f: string) => (!q ? 0 : base(f).startsWith(q) ? 0 : base(f).includes(q) ? 1 : 2);
+    return score(a) - score(b) || a.split('/').length - b.split('/').length || a.localeCompare(b);
+  });
+  return { files: found.slice(0, limit), truncated: scanTruncated || found.length > limit };
+}
+
+/** Version asynchrone (avec cache court 15 s) pour éviter de bloquer la boucle d'événements sur `@`. */
+export async function listProjectFilesAsync(
+  root: string,
+  query: string,
+  limit: number,
+): Promise<{ files: string[]; truncated: boolean }> {
+  const cached = fileIndexCache.get(root);
+  if (cached && Date.now() - cached.at < FILE_INDEX_TTL_MS) {
+    return rankFiles(cached.files, query, limit, cached.truncated);
+  }
+  let pending = fileIndexInflight.get(root);
+  if (!pending) {
+    pending = (async () => {
+      const all: string[] = [];
+      let visited = 0;
+      let truncated = false;
+      const queue: string[] = [''];
+      let head = 0;
+      while (head < queue.length) {
+        const rel = queue[head++]!;
+        let entries;
+        try {
+          entries = await readdir(path.join(root, rel), { withFileTypes: true });
+        } catch {
+          continue;
+        }
+        for (const e of entries) {
+          if (++visited > MAX_VISITED) {
+            truncated = true;
+            head = queue.length;
+            break;
+          }
+          const childRel = rel ? `${rel}/${e.name}` : e.name;
+          if (e.isDirectory()) {
+            if (!IGNORED_DIRS.has(e.name) && !e.isSymbolicLink()) queue.push(childRel);
+          } else if (e.isFile()) {
+            all.push(childRel);
+          }
+        }
+      }
+      fileIndexCache.set(root, { at: Date.now(), files: all, truncated });
+      if (fileIndexCache.size > 32) {
+        const oldest = fileIndexCache.keys().next().value;
+        if (oldest !== undefined) fileIndexCache.delete(oldest);
+      }
+      return { files: all, truncated };
+    })().finally(() => {
+      fileIndexInflight.delete(root);
+    });
+    fileIndexInflight.set(root, pending);
+  }
+  const index = await pending;
+  return rankFiles(index.files, query, limit, index.truncated);
+}
 
 /** Fichiers du projet pour l'auto-complétion `@` : chemins relatifs en `/`, filtrés et classés. */
 export function listProjectFiles(

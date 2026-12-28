@@ -58,6 +58,7 @@ function dirSize(dir: string): number {
 export class SkillsService {
   private readonly root: string | undefined;
   private state: State = { disabled: [], enabledExternal: [], discovered: [] };
+  private listCache: SkillInfo[] | null = null;
 
   constructor(
     dataDir: string,
@@ -71,7 +72,7 @@ export class SkillsService {
       } catch {
         /* absent ou illisible : état par défaut */
       }
-      this.rebuildPlugin();
+      if (!this.isPluginUpToDate()) this.rebuildPlugin();
     }
   }
 
@@ -112,10 +113,36 @@ export class SkillsService {
     return { name, description: md.description ?? '', instructions: md.body };
   }
 
+  private pluginSignature(): string {
+    const parts: string[] = [];
+    for (const name of this.enabledLumio()) {
+      try {
+        const st = statSync(join(this.store, name, 'SKILL.md'));
+        parts.push(`${name}:${st.size}:${Math.floor(st.mtimeMs)}`);
+      } catch {
+        parts.push(`${name}:0:0`);
+      }
+    }
+    return parts.join('|');
+  }
+
+  private isPluginUpToDate(): boolean {
+    if (!this.root) return true;
+    const manifest = join(this.pluginDir, '.claude-plugin', 'plugin.json');
+    const stampFile = join(this.pluginDir, '.stamp');
+    if (!existsSync(manifest) || !existsSync(stampFile)) return false;
+    try {
+      return readFileSync(stampFile, 'utf8') === this.pluginSignature();
+    } catch {
+      return false;
+    }
+  }
+
   /** Reconstruit le plugin : manifeste + copie des skills Lumio ACTIVÉS (désactivé = invisible pour le modèle). */
   private rebuildPlugin(): void {
     const dir = this.pluginDir;
     const tmp = `${dir}.tmp`;
+    const sig = this.pluginSignature();
     rmSync(tmp, { recursive: true, force: true });
     mkdirSync(join(tmp, '.claude-plugin'), { recursive: true });
     writeFileSync(
@@ -129,6 +156,7 @@ export class SkillsService {
     mkdirSync(join(tmp, 'skills'));
     for (const name of this.enabledLumio())
       cpSync(join(this.store, name), join(tmp, 'skills', name), { recursive: true });
+    writeFileSync(join(tmp, '.stamp'), sig);
     rmSync(dir, { recursive: true, force: true });
     renameSync(tmp, dir);
   }
@@ -138,6 +166,7 @@ export class SkillsService {
   }
 
   list(): SkillInfo[] {
+    if (this.listCache) return this.listCache.map((s) => ({ ...s }));
     const lumio: SkillInfo[] = this.lumioNames().map((name) => ({
       id: lumioId(name),
       name,
@@ -155,7 +184,8 @@ export class SkillsService {
         source: 'claude',
         enabled: this.state.enabledExternal.includes(id),
       }));
-    return [...lumio, ...external];
+    this.listCache = [...lumio, ...external];
+    return this.listCache.map((s) => ({ ...s }));
   }
 
   get(name: string): SkillDraft {
@@ -181,6 +211,7 @@ export class SkillsService {
     }
     mkdirSync(target, { recursive: true });
     writeFileSync(join(target, 'SKILL.md'), renderSkillMd(d));
+    this.listCache = null;
     this.rebuildPlugin();
     return this.list();
   }
@@ -190,6 +221,7 @@ export class SkillsService {
     if (!existsSync(dir)) throw new ProtocolError('unknown_skill', `Skill inconnu : ${name}`);
     rmSync(dir, { recursive: true, force: true });
     this.state.disabled = this.state.disabled.filter((n) => n !== name);
+    this.listCache = null;
     this.saveState();
     this.rebuildPlugin();
     return this.list();
@@ -209,6 +241,7 @@ export class SkillsService {
         ? [...new Set([...this.state.enabledExternal, id])]
         : this.state.enabledExternal.filter((n) => n !== id);
     }
+    this.listCache = null;
     this.saveState();
     return this.list();
   }
@@ -223,6 +256,7 @@ export class SkillsService {
     ];
     if (next.length === this.state.discovered.length) return;
     this.state.discovered = next;
+    this.listCache = null;
     this.saveState();
   }
 
@@ -298,6 +332,7 @@ export class SkillsService {
             : text.replace(/^name:.*$/m, `name: ${name}`),
         );
     }
+    this.listCache = null;
     this.rebuildPlugin();
     return this.list();
   }

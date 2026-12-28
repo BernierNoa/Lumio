@@ -2,7 +2,14 @@ import { ProtocolError, type ProjectInfo } from '@lumio/protocol';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { detectGit, listProjectFiles, pathKey, validateProjectDir } from './projects';
+import {
+  detectGit,
+  listProjectFiles,
+  listProjectFilesAsync,
+  pathKey,
+  validateProjectDir,
+  type GitInfo,
+} from './projects';
 import { SettingsService, fromTriState, triState } from './settings';
 import type { SessionManager } from './session-manager';
 import type { ProjectRow, Repo } from './storage/repo';
@@ -13,6 +20,8 @@ export type ProjectChange =
 /** Projets = dossiers locaux. Tous les chemins sont validés ici (le renderer n'a aucun accès fichier). */
 export class ProjectService {
   private readonly listeners = new Set<(c: ProjectChange) => void>();
+  private readonly diskCache = new Map<string, { at: number; available: boolean; git: GitInfo }>();
+  private static readonly DISK_TTL_MS = 5_000;
 
   constructor(
     private readonly repo: Repo,
@@ -29,11 +38,20 @@ export class ProjectService {
     for (const l of this.listeners) l(c);
   }
 
-  /** Fiche d'un projet : branche et disponibilité relues sur le disque. */
+  private diskInfo(dir: string): { available: boolean; git: GitInfo } {
+    const cached = this.diskCache.get(dir);
+    if (cached && Date.now() - cached.at < ProjectService.DISK_TTL_MS) return cached;
+    const available = existsSync(dir);
+    const git = available ? detectGit(dir) : { isGit: false, branch: null };
+    const entry = { at: Date.now(), available, git };
+    this.diskCache.set(dir, entry);
+    return entry;
+  }
+
+  /** Fiche d'un projet : branche et disponibilité relues sur le disque (cache court 5 s). */
   toInfo(row: ProjectRow): ProjectInfo {
     const eff = this.settings.effective(row);
-    const available = existsSync(row.path);
-    const git = available ? detectGit(row.path) : { isGit: false, branch: null };
+    const { available, git } = this.diskInfo(row.path);
     return {
       id: row.id,
       name: row.name,
@@ -55,6 +73,7 @@ export class ProjectService {
 
   /** Rediffuse toutes les fiches (les valeurs effectives dépendent des réglages globaux). */
   refreshAll(): void {
+    this.diskCache.clear();
     for (const p of this.list()) this.emit({ type: 'updated', project: p });
   }
 
@@ -138,5 +157,16 @@ export class ProjectService {
     if (!existsSync(p.path))
       throw new ProtocolError('invalid_path', `Dossier introuvable : ${p.path}`);
     return listProjectFiles(p.path, query, limit);
+  }
+
+  async filesAsync(
+    projectId: string,
+    query: string,
+    limit: number,
+  ): Promise<{ files: string[]; truncated: boolean }> {
+    const p = this.require(projectId);
+    if (!existsSync(p.path))
+      throw new ProtocolError('invalid_path', `Dossier introuvable : ${p.path}`);
+    return listProjectFilesAsync(p.path, query, limit);
   }
 }

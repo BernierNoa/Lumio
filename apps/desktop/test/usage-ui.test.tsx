@@ -364,6 +364,7 @@ describe('UsageController et UsageView (multi-CLI 5 h / hebdo + modèles)', () =
         provider: 'codex',
         probe: true,
       }),
+      { timeoutMs: 90_000 },
     );
   });
 
@@ -409,6 +410,7 @@ describe('UsageController et UsageView (multi-CLI 5 h / hebdo + modèles)', () =
     expect(runtimeMock.app.checkProviders).toHaveBeenCalled();
     expect(request).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'usage.summary', probe: true }),
+      { timeoutMs: 90_000 },
     );
   });
 

@@ -187,7 +187,7 @@ export async function checkCodex(opts: ProviderCheckOptions = {}): Promise<Provi
 export async function checkAgy(opts: ProviderCheckOptions = {}): Promise<ProviderStatus> {
   const runner = opts.runner ?? run;
   const binary = opts.agyBinary ?? process.env['LUMIO_AGY_BIN'] ?? 'agy';
-  const timeoutMs = opts.timeoutMs ?? 15_000;
+  const timeoutMs = opts.timeoutMs ?? 30_000;
   const fallbackModels = staticModelsFor('agy', opts.settings);
   const base = {
     provider: 'agy' as const,
@@ -198,7 +198,10 @@ export async function checkAgy(opts: ProviderCheckOptions = {}): Promise<Provide
     hasKey: false,
   };
 
-  const version = await runner(binary, ['--version'], timeoutMs);
+  const [version, modelsRes] = await Promise.all([
+    runner(binary, ['--version'], timeoutMs),
+    runner(binary, ['models'], timeoutMs),
+  ]);
   if (version.error === 'ENOENT') {
     return {
       ...base,
@@ -208,7 +211,6 @@ export async function checkAgy(opts: ProviderCheckOptions = {}): Promise<Provide
     };
   }
   const v = /\d+\.\d+\.\d+/.exec(version.stdout)?.[0];
-  const modelsRes = await runner(binary, ['models'], timeoutMs);
   const parsed = parseAgyModels(modelsRes.stdout);
   if (modelsRes.code === 0 && parsed.length > 0) {
     return { ...base, state: 'ok', ...(v ? { version: v } : {}), models: parsed };

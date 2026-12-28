@@ -32,13 +32,17 @@ export class UsageController {
     const probing = opts?.probe === true;
     this.store.setState({ days, provider, loading: true, ...(probing ? { probing: true } : {}) });
     try {
-      const r = await this.client.request({
-        type: 'usage.summary',
+      const request = {
+        type: 'usage.summary' as const,
         days,
         utcOffsetMinutes: new Date().getTimezoneOffset(),
         ...(provider ? { provider } : {}),
         ...(probing ? { probe: true } : {}),
-      });
+      };
+      // Sonder les quotas lance des CLI : bien plus long que le délai standard.
+      const r = await (probing
+        ? this.client.request(request, { timeoutMs: 90_000 })
+        : this.client.request(request));
       if (r.command === 'usage.summary')
         this.store.setState({
           summary: r.data.summary,

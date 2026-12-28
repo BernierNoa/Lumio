@@ -19,12 +19,7 @@ import { BrowserUrl } from './browser';
 import { RemoteHostInput, RemoteHostPatch } from './remote';
 import { SkillDraft, SkillName } from './skills';
 import { AgentDraft, AgentPatch } from './agents';
-import {
-  KanbanColumn,
-  KanbanPriority,
-  KanbanTaskPatch,
-  KanbanTaskSource,
-} from './kanban';
+import { KanbanColumn, KanbanPriority, KanbanTaskPatch, KanbanTaskSource } from './kanban';
 import { CronExpr } from './agents';
 import {
   LumyProfilePatch,
@@ -388,7 +383,7 @@ export const clientCommands = [
   /** Vérifie que Claude Code est utilisable et connecté (booléen constaté, aucun identifiant lu). */
   cmd('claude.check', {}),
   /** État de connexion, capacités et modèles de tous les fournisseurs (via commandes officielles uniquement). */
-  cmd('providers.status', {}),
+  cmd('providers.status', { refresh: z.boolean().optional() }),
   /** Rafraîchit la liste des modèles pour un fournisseur. */
   cmd('providers.models', { provider: Provider }),
   /**

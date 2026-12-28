@@ -153,7 +153,7 @@ export function SettingsView() {
     if (trimmed !== settings.ollamaUrl) {
       await app.updateSettings({ ollamaUrl: trimmed });
     }
-    await app.checkProviders();
+    await app.checkProviders(true);
   };
 
   useEffect(() => {
@@ -346,7 +346,7 @@ export function SettingsView() {
                   variant="ghost"
                   onClick={() => {
                     void app.checkClaude();
-                    void app.checkProviders();
+                    void app.checkProviders(true);
                   }}
                   data-testid="recheck-providers"
                 >

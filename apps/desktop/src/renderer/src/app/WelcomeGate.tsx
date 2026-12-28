@@ -143,7 +143,7 @@ function Welcome({ view }: { view: Exclude<ReturnType<typeof welcomeView>, { kin
           <Button
             onClick={() => {
               void app.checkClaude();
-              void app.checkProviders();
+              void app.checkProviders(true);
             }}
             disabled={view.rechecking}
             data-testid="welcome-recheck"

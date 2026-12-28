@@ -253,7 +253,9 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
   return (
     <div className="rounded-xl border border-line/80 bg-panel/80 p-3.5 shadow-[var(--shadow-card)]">
       <div className="text-[10px] font-medium tracking-wider text-fg-2 uppercase">{label}</div>
-      <div className="mt-1 font-mono text-xl font-semibold tracking-tight tabular-nums">{value}</div>
+      <div className="mt-1 font-mono text-xl font-semibold tracking-tight tabular-nums">
+        {value}
+      </div>
       {hint && <div className="mt-0.5 text-xs text-fg-2">{hint}</div>}
     </div>
   );
@@ -545,7 +547,7 @@ export function UsageView() {
               size="sm"
               data-testid="usage-probe"
               onClick={() => {
-                void app.checkProviders();
+                void app.checkProviders(true);
                 void usage.refresh(days, provider, { probe: true });
               }}
               disabled={loading || probing}

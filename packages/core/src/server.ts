@@ -212,6 +212,34 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     smokeTest: options.providerSmokeTest ?? (async () => true),
   });
   void providerSetup.ready();
+  // Vérifier les CLI prend des dizaines de secondes : un seul passage à la fois, résultat gardé 10 min.
+  let statusCache: { at: number; list: Promise<ProviderStatus[]> } | undefined;
+  const providerStatuses = (refresh = false): Promise<ProviderStatus[]> => {
+    if (statusCache && !refresh && Date.now() - statusCache.at < 600_000) return statusCache.list;
+    const list = (async () => {
+      await providerSetup.ready();
+      return options.providersCheck
+        ? options.providersCheck()
+        : checkAllProviders({
+            settings: settings.get(),
+            includeOllama: !options.serverMode,
+            opencodeBinary: providerSetup.binary(),
+            hasOpencodeKey: providerSetup.hasKey('opencode'),
+            opencodeEnv: providerSetup.envFor('opencode'),
+            hasDeepseekKey: providerSetup.hasKey('deepseek'),
+            deepseekEnv: providerSetup.envFor('deepseek'),
+            ...(options.claudeCheck
+              ? { claudeCheck: options.claudeCheck }
+              : { claudeModels: () => listClaudeModels() }),
+          });
+    })();
+    const entry = { at: Date.now(), list };
+    statusCache = entry;
+    list.catch(() => {
+      if (statusCache === entry) statusCache = undefined;
+    });
+    return list;
+  };
   const usage = new UsageService(
     storage.raw,
     options.dataDir === ':memory:' || isFakeOnly
@@ -2184,6 +2212,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         return { type: 'reply', id: m.id, command: m.type, data: { settings: settings.get() } };
       case 'settings.update': {
         const updated = settings.update(m.patch);
+        statusCache = undefined;
         embeddings.setEnabled(updated.memoryLocalEmbeddings && !isFakeOnly);
         if (m.patch.orchestrator !== undefined || m.patch.enabledProviders !== undefined) {
           for (const s of manager.list()) {
@@ -2207,21 +2236,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           data: { check: await (options.claudeCheck ?? checkClaude)() },
         };
       case 'providers.status': {
-        await providerSetup.ready();
-        const list = await (options.providersCheck
-          ? options.providersCheck()
-          : checkAllProviders({
-              settings: settings.get(),
-              includeOllama: !options.serverMode,
-              opencodeBinary: providerSetup.binary(),
-              hasOpencodeKey: providerSetup.hasKey('opencode'),
-              opencodeEnv: providerSetup.envFor('opencode'),
-              hasDeepseekKey: providerSetup.hasKey('deepseek'),
-              deepseekEnv: providerSetup.envFor('deepseek'),
-              ...(options.claudeCheck
-                ? { claudeCheck: options.claudeCheck }
-                : { claudeModels: () => listClaudeModels() }),
-            }));
+        const list = await providerStatuses(m.refresh);
         return {
           type: 'reply',
           id: m.id,
@@ -2255,6 +2270,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         };
       case 'providers.install': {
         const r = await providerSetup.install(m.provider);
+        statusCache = undefined;
         return {
           type: 'reply',
           id: m.id,
@@ -2262,13 +2278,11 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           data: { provider: m.provider, version: r.version, binary: r.binary },
         };
       }
-      case 'providers.setKey':
-        return {
-          type: 'reply',
-          id: m.id,
-          command: m.type,
-          data: { hasKey: await providerSetup.setKey(m.provider, m.key) },
-        };
+      case 'providers.setKey': {
+        const hasKey = await providerSetup.setKey(m.provider, m.key);
+        statusCache = undefined;
+        return { type: 'reply', id: m.id, command: m.type, data: { hasKey } };
+      }
       case 'core.info':
         return {
           type: 'reply',

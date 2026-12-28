@@ -40,10 +40,13 @@ export class AppController {
     }
   }
 
-  async checkProviders(): Promise<void> {
+  async checkProviders(refresh = false): Promise<void> {
     try {
       // Vérifier tous les CLI prend 10 à 20 s : bien au-delà du délai standard.
-      const r = await this.client.request({ type: 'providers.status' }, { timeoutMs: 90_000 });
+      const r = await this.client.request(
+        { type: 'providers.status', ...(refresh ? { refresh } : {}) },
+        { timeoutMs: 90_000 },
+      );
       if (r.command === 'providers.status') {
         this.store.actions.setProviders(r.data.providers);
       }

@@ -119,7 +119,7 @@ export function ChatView() {
         <ConversationList onCollapse={toggleChatList} className={cls.list} />
       )}
       <main
-        className={`relative flex min-w-0 flex-1 flex-col bg-bg ${cls.detail}`}
+        className={`studio-pane relative flex min-w-0 flex-1 flex-col overflow-hidden ${cls.detail}`}
         aria-label="Conversation"
       >
         <StatusBanners />

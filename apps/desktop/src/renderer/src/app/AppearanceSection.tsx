@@ -193,7 +193,7 @@ export function AppearanceSection() {
 
   return (
     <>
-      <h1 className="text-lg font-semibold">Apparence</h1>
+      <h1 className="font-display text-2xl font-bold tracking-[-0.025em]">Apparence</h1>
       <p className="mt-1 text-xs leading-relaxed text-fg-2">
         Chaque thème transforme les surfaces, les bordures, les rayons de cartes, la coloration du
         code, le terminal intégré et la barre de titre. Astuce : tu peux aussi changer de thème
@@ -222,7 +222,7 @@ export function AppearanceSection() {
           <div>
             <div className="text-sm font-medium text-fg">Suivre le thème du système</div>
             <div className="mt-0.5 text-xs text-fg-2">
-              Bascule automatiquement entre Atelier Lumina (sombre) et Encre &amp; Lin (clair) selon
+              Bascule automatiquement entre Lumio Studio (sombre) et Encre &amp; Lin (clair) selon
               l’OS (actuellement {systemPrefersDark() ? 'sombre' : 'clair'} → {resolved.name}).
             </div>
           </div>

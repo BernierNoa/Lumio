@@ -219,13 +219,13 @@ export function ConversationList({
   return (
     <section
       aria-label="Conversations"
-      className={`flex w-[268px] shrink-0 flex-col border-r border-line/75 bg-panel/80 ${className}`}
+      className={`studio-sidebar flex w-[280px] shrink-0 flex-col overflow-hidden max-md:border-r max-md:border-line/75 ${className}`}
     >
       <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line/70 px-3.5">
-        <h2 className="text-[13px] font-semibold tracking-tight text-fg">Conversations</h2>
+        <h2 className="font-display text-sm font-bold tracking-tight text-fg">Conversations</h2>
         <div className="flex items-center gap-1">
           <Button
-            variant="ghost"
+            variant="primary"
             size="sm"
             onClick={() => {
               openMobileDetail('chat');
@@ -233,7 +233,7 @@ export function ConversationList({
             }}
             data-testid="new-chat"
             aria-label="Nouveau chat"
-            className="h-7 gap-1 px-2 text-xs"
+            className="h-7.5 gap-1 rounded-full px-2.5 text-xs font-semibold"
           >
             <IconPlus />
             Nouveau
@@ -243,9 +243,9 @@ export function ConversationList({
               type="button"
               onClick={onCollapse}
               aria-label="Masquer la liste des conversations"
-              title="Masquer la liste des conversations"
+              title="Masquer la liste des conversations (Ctrl+B)"
               data-testid="chat-list-collapse"
-              className="flex size-7 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg max-md:hidden"
+              className="flex size-7.5 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg max-md:hidden"
             >
               <IconPanelLeft />
             </button>

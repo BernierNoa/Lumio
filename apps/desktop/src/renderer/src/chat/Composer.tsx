@@ -22,6 +22,8 @@ export interface ComposerProps {
   onOpenVoiceChat?: () => void;
   /** Contrôles compacts de modèle / effort / outils intégrés dans la barre basse du composer. */
   toolbar?: ReactNode;
+  /** Mode Hero centré sur l'écran d'accueil (sans bandeau de bas de page). */
+  hero?: boolean;
 }
 
 const rejectUpload = () => Promise.reject(new Error('Envoi de pièces jointes indisponible'));
@@ -39,6 +41,7 @@ export function Composer({
   onToggleDictation,
   onOpenVoiceChat,
   toolbar,
+  hero = false,
 }: ComposerProps) {
   const [text, setText] = useState('');
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -76,20 +79,26 @@ export function Composer({
   }
 
   return (
-    <div className="bg-gradient-to-t from-bg via-bg/95 to-transparent px-4 pt-3 pb-4 max-md:px-2 max-md:pt-2 max-md:pb-2">
+    <div
+      className={
+        hero
+          ? 'w-full'
+          : 'bg-gradient-to-t from-bg via-bg/95 to-transparent px-4 pt-3 pb-4 max-md:px-2 max-md:pt-2 max-md:pb-2'
+      }
+    >
       <div
         onDragOver={media.onDragOver}
         onDragLeave={media.onDragLeave}
         onDrop={media.onDrop}
-        className={`mx-auto flex max-w-3xl flex-col gap-1.5 rounded-2xl border bg-panel px-3.5 pt-3 pb-2.5 shadow-[var(--shadow-card)] transition focus-within:border-accent/55 focus-within:ring-1 focus-within:ring-accent/20 ${
-          media.dragging ? 'border-accent ring-2 ring-accent/30' : 'border-line-strong/85'
-        }`}
+        className={`mx-auto flex flex-col gap-2 rounded-2xl border bg-panel px-4 pt-3.5 pb-2.5 transition focus-within:border-accent/60 focus-within:ring-1 focus-within:ring-accent/20 ${
+          hero ? 'w-full max-w-[720px] shadow-[var(--shadow-pop)]' : 'max-w-3xl shadow-[var(--shadow-card)]'
+        } ${media.dragging ? 'border-accent ring-2 ring-accent/30' : 'border-line-strong/85'}`}
       >
         <MediaTray items={media.items} notice={media.notice} onRemove={media.remove} />
         <textarea
           ref={ref}
           value={text}
-          rows={1}
+          rows={hero ? 2 : 1}
           onChange={(e) => setText(e.target.value)}
           onPaste={onUploadMedia ? media.onPaste : undefined}
           onKeyDown={onKeyDown}
@@ -99,11 +108,13 @@ export function Composer({
               ? (disabledReason ?? 'Indisponible')
               : mobile
                 ? 'Écris ton message…'
-                : 'Écris ton message… (Entrée pour envoyer, Maj+Entrée pour nouvelle ligne)'
+                : hero
+                  ? 'Pose une question, colle un extrait ou lance une tâche…'
+                  : 'Écris ton message… (Entrée pour envoyer, Maj+Entrée pour nouvelle ligne)'
           }
           aria-label="Message"
           enterKeyHint={mobile ? 'enter' : 'send'}
-          className="max-h-[200px] min-h-9 w-full resize-none bg-transparent px-1 py-1 text-sm leading-relaxed text-fg outline-none placeholder:text-fg-2/75 disabled:opacity-60 max-md:max-h-[40dvh]"
+          className={`max-h-[200px] w-full resize-none bg-transparent px-0.5 py-1 text-[14.5px] leading-relaxed text-fg outline-none placeholder:text-fg-muted disabled:opacity-60 max-md:max-h-[40dvh] ${hero ? 'min-h-14' : 'min-h-9'}`}
         />
         <div className="flex items-center justify-between gap-2 pt-0.5">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 max-md:flex-nowrap max-md:overflow-x-auto max-md:[scrollbar-width:none] max-md:[&>*]:shrink-0">

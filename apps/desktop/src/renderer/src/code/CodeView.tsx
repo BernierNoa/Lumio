@@ -255,15 +255,18 @@ export function CodeView() {
       {(!projectsCollapsed || mobile) && (
         <ProjectList onCollapse={toggleCodeProjects} className={cls.list} />
       )}
-      <main className={`flex min-w-0 flex-1 flex-col bg-bg ${cls.detail}`} aria-label="Espace Code">
+      <main
+        className={`flex min-w-0 flex-1 flex-col md:gap-2.5 ${cls.detail}`}
+        aria-label="Espace Code"
+      >
         <StatusBanners />
         {codeViewMode === 'kanban' ? (
-          <>
+          <div className="studio-pane flex min-h-0 flex-1 flex-col overflow-hidden">
             {firstProjectId && (
               <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line/70 bg-panel/60 px-3">
                 {modeSwitcher}
                 {activeKanbanProject && (
-                  <span className="truncate text-xs font-medium text-fg-2">
+                  <span className="truncate font-display text-sm font-semibold text-fg">
                     {activeKanbanProject.name}
                   </span>
                 )}
@@ -278,10 +281,12 @@ export function CodeView() {
                 if (openDiff) panel.show('diff');
               }}
             />
-          </>
+          </div>
         ) : (
           <>
-            <div className={`flex min-h-0 flex-1 ${mobile && panelOpen ? 'hidden' : ''}`}>
+            <div
+              className={`studio-pane flex min-h-0 flex-1 overflow-hidden ${mobile && panelOpen ? 'hidden' : ''}`}
+            >
               <div ref={panesRef} className="flex min-h-0 min-w-0 flex-1 overflow-x-auto">
                 {workspace.panes.map((pane, i) => (
                   <Fragment key={pane.id}>

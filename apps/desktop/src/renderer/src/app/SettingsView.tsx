@@ -183,10 +183,10 @@ export function SettingsView() {
     <>
       <nav
         aria-label="Sections des réglages"
-        className={`flex w-[236px] shrink-0 flex-col border-r border-line/75 bg-panel/80 ${cls.list}`}
+        className={`studio-sidebar flex w-[244px] shrink-0 flex-col overflow-hidden max-md:border-r max-md:border-line/75 ${cls.list}`}
       >
         <div className="flex h-12 shrink-0 items-center border-b border-line/70 px-4">
-          <h2 className="text-[13px] font-semibold tracking-tight text-fg">Réglages</h2>
+          <h2 className="font-display text-sm font-bold tracking-tight text-fg">Réglages</h2>
         </div>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-2.5">
           {SECTION_GROUPS.map((group) => (
@@ -220,11 +220,14 @@ export function SettingsView() {
           ))}
         </div>
       </nav>
-      <main className={`min-w-0 flex-1 overflow-y-auto bg-bg ${cls.detail}`} aria-label="Réglages">
+      <main
+        className={`studio-pane min-w-0 flex-1 overflow-y-auto ${cls.detail}`}
+        aria-label="Réglages"
+      >
         <div className="mx-auto max-w-2xl p-8 max-md:p-4" data-testid={`settings-${section}`}>
           {section === 'general' && (
             <>
-              <h1 className="text-lg font-semibold tracking-tight">Général</h1>
+              <h1 className="font-display text-2xl font-bold tracking-[-0.025em]">Général</h1>
               <div className="mt-4 rounded-xl border border-line/80 bg-panel/75 px-5">
                 <Row title="Lumio">
                   <span className="font-mono text-sm" data-testid="version-app">

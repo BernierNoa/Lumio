@@ -1577,11 +1577,11 @@ export function WorkflowsView() {
   return (
     <>
       <nav
-        className={`flex w-[268px] shrink-0 flex-col border-r border-line/75 bg-panel/80 ${cls.list}`}
+        className={`studio-sidebar flex w-[276px] shrink-0 flex-col overflow-hidden max-md:border-r max-md:border-line/75 ${cls.list}`}
         aria-label="Liste des workflows"
       >
         <div className="flex h-12 shrink-0 items-center justify-between border-b border-line/70 px-3.5">
-          <h2 className="text-[13px] font-semibold tracking-tight text-fg">Workflows</h2>
+          <h2 className="font-display text-sm font-bold tracking-tight text-fg">Workflows</h2>
           <Button
             variant="ghost"
             size="sm"
@@ -1599,7 +1599,10 @@ export function WorkflowsView() {
           ))}
         </ul>
       </nav>
-      <main className={`flex min-w-0 flex-1 flex-col bg-bg ${cls.detail}`} aria-label="Workflow">
+      <main
+        className={`studio-pane flex min-w-0 flex-1 flex-col overflow-hidden ${cls.detail}`}
+        aria-label="Workflow"
+      >
         {open ? (
           <WorkflowPage key={open.id} workflow={open} />
         ) : (

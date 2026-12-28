@@ -305,7 +305,7 @@ function ProjectList() {
   return (
     <div className="mx-auto w-full max-w-5xl px-8 py-8 max-md:px-4 max-md:py-5">
       <div className="flex items-center justify-between gap-4">
-        <h1 className="text-xl font-semibold">Projets</h1>
+        <h1 className="font-display text-2xl font-bold tracking-[-0.025em]">Projets</h1>
         <Button onClick={() => setCreating(true)} data-testid="new-project">
           <IconPlus />
           Nouveau projet

@@ -19,7 +19,7 @@ export function McpSkillsView() {
   };
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg">
+    <div className="studio-pane flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <div className="flex h-12 shrink-0 items-center border-b border-line/70 bg-panel/60 px-4">
         <Tabs
           label="MCP et Skills"

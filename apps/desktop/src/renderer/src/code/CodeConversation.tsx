@@ -353,28 +353,32 @@ export function CodeConversation({
     <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg" aria-label="Session de code">
       {!embedded && (
         <header
-          className={`flex shrink-0 items-center gap-2.5 border-b border-line/70 ${
-            compact ? 'h-9 px-3' : 'h-10 px-4'
+          className={`flex shrink-0 items-center gap-2 border-b border-line/60 bg-panel/35 ${
+            compact ? 'h-8.5 px-3' : 'h-9 px-4'
           }`}
         >
-          <h1
-            className="min-w-0 flex-1 truncate text-[13px] font-medium tracking-tight text-fg"
-            data-testid="code-title"
-          >
-            {session.title}
-          </h1>
-          {project && !compact && (
-            <span className="hidden truncate text-xs text-fg-2 xl:inline">{project.name}</span>
-          )}
-          {session.branch && (
-            <span
-              className="inline-flex shrink-0 items-center gap-1 rounded-md bg-panel-3/70 px-1.5 py-0.5 font-mono text-[11px] text-fg-2 [&_svg]:size-3"
-              data-testid="session-branch"
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {project && (
+              <span className="truncate font-display text-xs font-semibold text-fg">
+                {project.name}
+              </span>
+            )}
+            {session.branch && (
+              <span
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line/80 bg-panel-2/80 px-2 py-0.5 font-mono text-[10.5px] text-accent [&_svg]:size-3"
+                data-testid="session-branch"
+              >
+                <IconBranch />
+                <span className="max-w-[10rem] truncate">{session.branch}</span>
+              </span>
+            )}
+            <h1
+              className="min-w-0 truncate text-xs text-fg-2"
+              data-testid="code-title"
             >
-              <IconBranch />
-              <span className="max-w-[9rem] truncate">{session.branch}</span>
-            </span>
-          )}
+              {session.title}
+            </h1>
+          </div>
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"

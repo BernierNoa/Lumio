@@ -75,7 +75,7 @@ export function BottomPanel({
 
   if (!open) {
     return (
-      <div className="flex h-9 shrink-0 items-center gap-2 border-t border-line/75 bg-panel/85 px-3 text-xs text-fg-2 max-md:h-11 max-md:text-sm">
+      <div className="studio-sidebar flex h-9.5 shrink-0 items-center gap-2 px-3 text-xs text-fg-2 max-md:h-11 max-md:border-t max-md:border-line/75 max-md:text-sm">
         <button
           type="button"
           data-testid="panel-show"
@@ -132,7 +132,7 @@ export function BottomPanel({
     <section
       aria-label="Panneau Diff et Terminal"
       data-testid="bottom-panel"
-      className="flex shrink-0 flex-col border-t border-line bg-panel max-md:h-auto! max-md:min-h-0 max-md:flex-1 max-md:border-t-0 max-md:pt-2"
+      className="studio-pane flex shrink-0 flex-col overflow-hidden bg-panel max-md:h-auto! max-md:min-h-0 max-md:flex-1 max-md:border-t-0 max-md:pt-2"
       style={{ height }}
     >
       <div

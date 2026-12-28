@@ -12,7 +12,9 @@ import {
 import { ToolCard } from '../code/ToolCard';
 import {
   IconBrain,
+  IconCheck,
   IconCode,
+  IconCopy,
   IconFileText,
   IconGlobe,
   IconPanelLeft,
@@ -21,6 +23,9 @@ import {
   IconStop,
   IconVolume,
 } from '../shell/icons';
+import { formatWhen } from './groups';
+import { useAgentSessionIds } from '../agents/hooks';
+import { useLumySessionIds } from '../lumy/hooks';
 import { DismissibleNotice } from '../shell/Notice';
 import { Composer } from './Composer';
 import { choiceOf, effortControl, groupModels } from './effort';
@@ -199,10 +204,12 @@ export function Message({
   onToggleSpeak?: () => void;
   identity?: ConversationIdentity;
 }) {
+  const [copied, setCopied] = useState(false);
+
   if (item.kind === 'user') {
     return (
       <div className="msg-in flex justify-end" data-testid="msg-user">
-        <div className="max-w-[82%] rounded-2xl rounded-br-md border border-line-strong/65 bg-panel-3/90 px-4 py-2.5 text-[0.925rem] leading-relaxed break-words whitespace-pre-wrap text-fg shadow-[var(--shadow-card)]">
+        <div className="max-w-[82%] rounded-2xl rounded-br-sm border border-accent/28 bg-accent/13 px-4 py-2.5 text-[0.94rem] leading-relaxed break-words whitespace-pre-wrap text-fg shadow-[var(--shadow-card)]">
           {item.media && item.media.length > 0 && <MessageMedia media={item.media} />}
           {item.text}
         </div>
@@ -218,27 +225,11 @@ export function Message({
       {identity?.avatar ? (
         <span className="mt-0.5 shrink-0">{identity.avatar}</span>
       ) : (
-        <LogoMark size={24} className="mt-1 max-md:hidden" />
+        <LogoMark size={26} className="mt-0.5 max-md:hidden" />
       )}
       <div className="min-w-0 flex-1">
-        <div className="mb-1 flex items-center gap-2 text-xs font-medium text-fg-2">
-          <span>{identity?.name ?? 'Lumio'}</span>
-          {!item.streaming && item.text.trim() && onToggleSpeak && (
-            <button
-              type="button"
-              onClick={onToggleSpeak}
-              aria-label={speaking ? 'Arrêter la lecture' : 'Écouter la réponse'}
-              title={speaking ? 'Arrêter la lecture' : 'Écouter avec la voix de Lumio'}
-              data-testid="msg-speak"
-              className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] transition ${
-                speaking
-                  ? 'bg-accent/15 text-accent opacity-100'
-                  : 'text-fg-2 opacity-0 pointer-coarse:opacity-100 group-hover/assistant:opacity-100 focus-visible:opacity-100 hover:bg-panel-3 hover:text-fg'
-              }`}
-            >
-              {speaking ? <IconStop /> : <IconVolume />}
-            </button>
-          )}
+        <div className="mb-1.5 flex items-center gap-2 text-xs font-semibold text-fg-2">
+          <span className="font-display text-[13px] text-fg">{identity?.name ?? 'Lumio'}</span>
         </div>
         <Markdown text={item.text} />
         {item.streaming && (
@@ -246,6 +237,41 @@ export function Message({
             aria-hidden
             className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-sm bg-accent align-middle"
           />
+        )}
+        {!item.streaming && item.text.trim() && (
+          <div className="mt-2.5 flex items-center gap-1 opacity-75 transition-opacity group-hover/assistant:opacity-100">
+            <button
+              type="button"
+              onClick={() => {
+                void navigator.clipboard?.writeText(item.text).then(() => {
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1400);
+                });
+              }}
+              aria-label={copied ? 'Réponse copiée' : 'Copier la réponse'}
+              className="inline-flex h-6.5 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-fg-2 transition hover:bg-panel-3 hover:text-fg [&_svg]:size-3.5"
+            >
+              {copied ? <IconCheck /> : <IconCopy />}
+              {copied ? 'Copié' : 'Copier'}
+            </button>
+            {onToggleSpeak && (
+              <button
+                type="button"
+                onClick={onToggleSpeak}
+                aria-label={speaking ? 'Arrêter la lecture' : 'Écouter la réponse'}
+                title={speaking ? 'Arrêter la lecture' : 'Écouter avec la voix de Lumio'}
+                data-testid="msg-speak"
+                className={`inline-flex h-6.5 items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition [&_svg]:size-3.5 ${
+                  speaking
+                    ? 'bg-accent/15 text-accent'
+                    : 'text-fg-2 hover:bg-panel-3 hover:text-fg'
+                }`}
+              >
+                {speaking ? <IconStop /> : <IconVolume />}
+                {speaking ? 'Arrêter' : 'Écouter'}
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>
@@ -275,31 +301,64 @@ const SUGGESTIONS = [
   },
 ] as const;
 
-function Welcome({
+function HeroLaunchpad({
+  providerName,
+  modelLabel,
   toolsOn,
+  composer,
   onPick,
   disabled,
 }: {
+  providerName: string;
+  modelLabel: string;
   toolsOn: boolean;
+  composer: ReactNode;
   onPick: (text: string) => void;
   disabled: boolean;
 }) {
+  const { controller } = useRuntime();
+  const sessions = useChat((s) => s.sessions);
+  const now = useChat((s) => s.now);
+  const agentSessions = useAgentSessionIds();
+  const lumySessions = useLumySessionIds();
+  const recent = useMemo(
+    () =>
+      Object.values(sessions)
+        .filter((s) => s.kind === 'chat' && !agentSessions.has(s.id) && !lumySessions.has(s.id))
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .slice(0, 3),
+    [sessions, agentSessions, lumySessions],
+  );
+
   return (
-    <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-6 px-6 pb-8 text-center">
-      <div className="flex size-14 items-center justify-center rounded-2xl border border-line-strong/80 bg-panel shadow-[var(--shadow-card)]">
-        <LogoMark size={30} />
-      </div>
-      <div>
-        <h2 className="text-[22px] font-semibold tracking-[-0.025em] text-fg">
-          Comment puis-je t’aider ?
+    <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col items-center justify-center gap-6 px-6 py-8 max-md:px-3">
+      <div className="flex flex-col items-center text-center">
+        <div className="inline-flex items-center gap-2 rounded-full border border-line/85 bg-panel/80 px-3 py-1 text-[11px] font-medium text-fg-2 shadow-[var(--shadow-card)]">
+          <span aria-hidden className="size-1.5 rounded-full bg-accent" />
+          <span className="text-fg">{providerName}</span>
+          <span aria-hidden className="text-fg-muted">
+            ·
+          </span>
+          <span>{modelLabel}</span>
+          {toolsOn && (
+            <>
+              <span aria-hidden className="text-fg-muted">
+                ·
+              </span>
+              <span className="text-accent">Outils prêts</span>
+            </>
+          )}
+        </div>
+        <h2 className="mt-4 font-display text-3xl font-bold tracking-[-0.03em] text-fg sm:text-[36px]">
+          Sur quoi on avance ?
         </h2>
-        <p className="mx-auto mt-2 max-w-md text-[13px] leading-relaxed text-fg-2">
-          {toolsOn
-            ? 'Serveurs MCP, mémoire et navigateur intégré prêts. Ajuste le modèle et les outils sous la zone de saisie.'
-            : 'Pose une question : réponses en streaming avec aperçu HTML, SVG et Markdown.'}
-        </p>
       </div>
-      <div className="grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2">
+
+      {/* Composer principal centré directement au cœur du poste de travail */}
+      {composer}
+
+      {/* Pilules d'actions rapides */}
+      <div className="flex w-full max-w-[720px] flex-wrap items-center justify-center gap-2">
         {SUGGESTIONS.map((sg) => (
           <button
             key={sg.title}
@@ -307,23 +366,44 @@ function Welcome({
             disabled={disabled}
             data-testid="suggestion"
             onClick={() => onPick(sg.text)}
-            className="group flex items-start gap-3 rounded-xl border border-line/85 bg-panel/85 p-3.5 text-left transition hover:border-line-strong hover:bg-panel hover:shadow-[var(--shadow-card)] disabled:opacity-50"
+            className="group inline-flex items-center gap-2 rounded-full border border-line/85 bg-panel/75 px-3.5 py-1.5 text-xs font-medium text-fg-2 transition hover:border-accent/45 hover:bg-panel hover:text-fg disabled:opacity-50 [&_svg]:size-3.5"
           >
-            <span
-              aria-hidden
-              className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-accent/12 text-accent ring-1 ring-inset ring-accent/20 transition group-hover:bg-accent/18 [&_svg]:size-4"
-            >
+            <span aria-hidden className="text-accent">
               {sg.icon}
             </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-xs font-semibold text-fg">{sg.title}</span>
-              <span className="mt-0.5 line-clamp-2 block text-xs leading-snug text-fg-2 transition group-hover:text-fg">
-                {sg.text}
-              </span>
-            </span>
+            <span>{sg.title}</span>
           </button>
         ))}
       </div>
+
+      {/* Reprise rapide des conversations récentes */}
+      {recent.length > 0 && (
+        <div className="mt-2 w-full max-w-[720px]">
+          <div className="mb-2 px-1 text-[10px] font-semibold tracking-[0.07em] text-fg-muted uppercase">
+            Reprendre une conversation
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {recent.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => void controller.select(s.id)}
+                className="group flex flex-col gap-1 rounded-xl border border-line/80 bg-panel/70 p-3 text-left transition hover:border-line-strong hover:bg-panel"
+              >
+                <span className="truncate text-xs font-semibold text-fg group-hover:text-accent">
+                  {s.title}
+                </span>
+                <span className="line-clamp-1 text-[11px] text-fg-2">
+                  {s.preview ?? 'Conversation vide'}
+                </span>
+                <span className="mt-0.5 font-mono text-[10px] text-fg-muted tabular-nums">
+                  {formatWhen(s.updatedAt, now)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -600,31 +680,58 @@ export function ConversationView({
     </>
   );
 
+  const showHeroLaunchpad = !emptyState && loaded && items.length === 0 && !thinking;
+
+  const composerEl = (heroMode: boolean) => (
+    <Composer
+      hero={heroMode}
+      disabled={unavailable}
+      {...(reason ? { disabledReason: reason } : {})}
+      working={Boolean(working)}
+      focusKey={selectedId}
+      dictating={dictating}
+      toolbar={composerToolbar}
+      onToggleDictation={(appendText) => {
+        if (dictating) {
+          void voice.stopDictation().then((spoken) => {
+            if (spoken) appendText(spoken);
+          });
+        } else {
+          void voice.startDictation();
+        }
+      }}
+      onOpenVoiceChat={() => void voice.openVoiceChat({ model, provider, effort })}
+      onUploadMedia={(file, name, mediaType) => controller.uploadMedia(file, name, mediaType)}
+      onSend={(text, mediaIds) => void controller.send(text, model, provider, effort, mediaIds)}
+      onStop={() => session && void controller.interrupt(session.id)}
+    />
+  );
+
   return (
     <>
       {!embedded && (
-        <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-line/70 px-4">
+        <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-line/65 px-4">
           {listCollapsed && onToggleList && (
             <button
               type="button"
               onClick={onToggleList}
               aria-label="Afficher la liste des conversations"
-              title="Afficher la liste des conversations"
+              title="Afficher la liste des conversations (Ctrl+B)"
               data-testid="chat-list-expand"
-              className="flex size-7 shrink-0 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg max-md:hidden"
+              className="flex size-7.5 shrink-0 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg max-md:hidden"
             >
               <IconPanelLeft />
             </button>
           )}
           <h1
-            className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight text-fg"
+            className="min-w-0 flex-1 truncate font-display text-[15px] font-semibold tracking-tight text-fg"
             data-testid="conv-title"
           >
             {session?.title ?? 'Nouveau chat'}
           </h1>
           {engine() === 'fake' && (
             <span
-              className="shrink-0 rounded-md border border-warn/40 bg-warn/10 px-1.5 py-0.5 font-mono text-[10px] text-warn"
+              className="shrink-0 rounded-full border border-warn/40 bg-warn/10 px-2 py-0.5 font-mono text-[10px] text-warn"
               title="Moteur de démonstration : aucun appel à Claude"
             >
               moteur fake
@@ -645,18 +752,21 @@ export function ConversationView({
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto" onScroll={onScroll}>
         {!loaded ? (
           <Skeleton />
+        ) : showHeroLaunchpad ? (
+          <HeroLaunchpad
+            providerName={PROVIDER_INFO[provider].name}
+            modelLabel={modelChoice?.label ?? model}
+            toolsOn={chatTools}
+            composer={composerEl(true)}
+            disabled={unavailable}
+            onPick={(text) => void controller.send(text, model, provider, effort)}
+          />
         ) : items.length === 0 && !thinking ? (
-          emptyState ?? (
-            <Welcome
-              toolsOn={chatTools}
-              disabled={unavailable}
-              onPick={(text) => void controller.send(text, model, provider, effort)}
-            />
-          )
+          emptyState
         ) : (
           <div
             ref={content}
-            className="cv-children mx-auto flex max-w-3xl flex-col gap-5 px-6 py-6 max-md:px-3 max-md:py-4"
+            className="cv-children mx-auto flex max-w-3xl flex-col gap-6 px-6 py-6 max-md:px-3 max-md:py-4"
             data-testid="transcript"
           >
             {items.map((item) => {
@@ -718,27 +828,7 @@ export function ConversationView({
         )}
       </div>
 
-      <Composer
-        disabled={unavailable}
-        {...(reason ? { disabledReason: reason } : {})}
-        working={Boolean(working)}
-        focusKey={selectedId}
-        dictating={dictating}
-        toolbar={composerToolbar}
-        onToggleDictation={(appendText) => {
-          if (dictating) {
-            void voice.stopDictation().then((spoken) => {
-              if (spoken) appendText(spoken);
-            });
-          } else {
-            void voice.startDictation();
-          }
-        }}
-        onOpenVoiceChat={() => void voice.openVoiceChat({ model, provider, effort })}
-        onUploadMedia={(file, name, mediaType) => controller.uploadMedia(file, name, mediaType)}
-        onSend={(text, mediaIds) => void controller.send(text, model, provider, effort, mediaIds)}
-        onStop={() => session && void controller.interrupt(session.id)}
-      />
+      {!showHeroLaunchpad && composerEl(false)}
       <VoiceChatOverlay />
     </>
   );

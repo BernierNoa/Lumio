@@ -626,18 +626,18 @@ export function ProjectList({
   return (
     <section
       aria-label="Projets et sessions"
-      className={`flex w-[280px] shrink-0 flex-col border-r border-line/75 bg-panel/80 ${className}`}
+      className={`studio-sidebar flex w-[288px] shrink-0 flex-col overflow-hidden max-md:border-r max-md:border-line/75 ${className}`}
     >
       <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line/70 px-3.5">
-        <h2 className="text-[13px] font-semibold tracking-tight text-fg">Projets</h2>
+        <h2 className="font-display text-sm font-bold tracking-tight text-fg">Projets</h2>
         <div className="flex items-center gap-1">
           <Button
-            variant="ghost"
+            variant="primary"
             size="sm"
             onClick={() => void controller.addProject()}
             data-testid="add-project"
             disabled={link !== 'open'}
-            className="h-7 gap-1 px-2 text-xs"
+            className="h-7.5 gap-1 rounded-full px-2.5 text-xs font-semibold"
           >
             <IconPlus />
             Ajouter
@@ -647,9 +647,9 @@ export function ProjectList({
               type="button"
               onClick={onCollapse}
               aria-label="Masquer la liste des projets"
-              title="Masquer la liste des projets"
+              title="Masquer la liste des projets (Ctrl+B)"
               data-testid="projects-collapse"
-              className="flex size-7 max-md:hidden items-center justify-center rounded-md text-fg-2 transition hover:bg-panel-3 hover:text-fg"
+              className="flex size-7.5 max-md:hidden items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg"
             >
               <IconPanelLeft />
             </button>

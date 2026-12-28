@@ -11,7 +11,11 @@ import { BrowserSurface } from '../../browser/BrowserSurface';
 import { useIsMobile } from '../../shell/mobile';
 
 const tabClass = (on: boolean) =>
-  `h-7 rounded-md px-2.5 text-xs font-medium transition max-md:h-9 ${on ? 'bg-panel-3 text-fg shadow-xs' : 'text-fg-2 hover:bg-panel-3/50 hover:text-fg'}`;
+  `h-7 rounded-[8px] px-2.5 text-xs font-medium transition max-md:h-9 ${
+    on
+      ? 'bg-panel-3 text-fg shadow-xs ring-1 ring-inset ring-line-strong/70'
+      : 'text-fg-2 hover:bg-panel-3/50 hover:text-fg'
+  }`;
 
 /** Panneau du bas de l'onglet Code : Diff / Terminal / Aperçu, redimensionnable, Ctrl+J pour le masquer. */
 export function BottomPanel({
@@ -71,11 +75,11 @@ export function BottomPanel({
 
   if (!open) {
     return (
-      <div className="flex h-8 shrink-0 items-center gap-2 border-t border-line/70 bg-panel-2/80 px-3 text-xs text-fg-2 max-md:h-11 max-md:text-sm">
+      <div className="flex h-9 shrink-0 items-center gap-2 border-t border-line/75 bg-panel/85 px-3 text-xs text-fg-2 max-md:h-11 max-md:text-sm">
         <button
           type="button"
           data-testid="panel-show"
-          className="flex items-center gap-1 rounded-md px-1.5 py-0.5 font-medium transition hover:bg-panel-3 hover:text-fg max-md:min-h-11 max-md:flex-1 [&_svg]:size-3.5"
+          className="flex items-center gap-1.5 rounded-lg px-2 py-1 font-medium transition hover:bg-panel-3 hover:text-fg max-md:min-h-11 max-md:flex-1 [&_svg]:size-3.5"
           onClick={() => panel.toggle()}
           title="Afficher le panneau (Ctrl+J)"
         >
@@ -88,35 +92,35 @@ export function BottomPanel({
           <button
             type="button"
             onClick={() => panel.show('diff')}
-            className="rounded-md px-2 py-0.5 text-[11px] text-fg-2 transition hover:bg-panel-3 hover:text-fg"
+            className="rounded-lg px-2 py-0.5 text-[11px] text-fg-2 transition hover:bg-panel-3 hover:text-fg tabular-nums"
           >
             Diff{count ? ` (${count})` : ''}
           </button>
           <button
             type="button"
             onClick={() => panel.show('terminal')}
-            className="rounded-md px-2 py-0.5 text-[11px] text-fg-2 transition hover:bg-panel-3 hover:text-fg"
+            className="rounded-lg px-2 py-0.5 text-[11px] text-fg-2 transition hover:bg-panel-3 hover:text-fg"
           >
             Terminal
           </button>
           <button
             type="button"
             onClick={() => panel.show('preview')}
-            className="rounded-md px-2 py-0.5 text-[11px] text-fg-2 transition hover:bg-panel-3 hover:text-fg"
+            className="rounded-lg px-2 py-0.5 text-[11px] text-fg-2 transition hover:bg-panel-3 hover:text-fg"
           >
             Aperçu
           </button>
         </div>
         {projectName && (
           <span
-            className="truncate rounded-md border border-line/70 bg-panel px-1.5 py-0.5 text-[11px] text-fg-2"
+            className="truncate rounded-md border border-line/80 bg-panel-2 px-1.5 py-0.5 text-[11px] text-fg-2"
             data-testid="panel-project-name"
           >
             {projectName}
           </span>
         )}
         {count ? (
-          <span className="ml-auto font-mono text-[11px] text-accent tabular-nums">
+          <span className="ml-auto rounded-full bg-accent/14 px-2 py-0.5 font-mono text-[10px] font-medium text-accent tabular-nums">
             {count} modif.
           </span>
         ) : null}

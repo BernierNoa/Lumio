@@ -1,7 +1,7 @@
 import { Button, Input } from '@lumio/ui';
 import type { SessionInfo } from '@lumio/protocol';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { IconPencil, IconPlus, IconSearch, IconTrash } from '../shell/icons';
+import { IconPanelLeft, IconPencil, IconPlus, IconSearch, IconTrash } from '../shell/icons';
 import { formatWhen, groupConversations } from './groups';
 import { VirtualList } from '../shell/VirtualList';
 import { useChat, useRuntime } from './runtime';
@@ -99,36 +99,36 @@ function Row({ session, selected }: { session: SessionInfo; selected: boolean })
           }}
           aria-current={selected ? 'true' : undefined}
           data-testid="conversation-item"
-          className={`flex w-full min-w-0 flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
+          className={`flex w-full min-w-0 flex-col gap-0.5 rounded-[10px] px-2.5 py-2 text-left transition-all ${
             selected
-              ? 'bg-panel-3 text-fg shadow-[inset_2px_0_0_var(--accent)]'
+              ? 'bg-accent/12 text-fg ring-1 ring-inset ring-accent/25'
               : 'hover:bg-panel-3/65'
           }`}
         >
           <span className="flex items-center gap-2">
-            <span className="flex-1 truncate text-sm font-medium text-fg">{session.title}</span>
+            <span className="flex-1 truncate text-[13px] font-medium text-fg">{session.title}</span>
             {working ? (
               <span
-                className="size-1.5 shrink-0 rounded-full bg-accent shadow-accent"
+                className="thinking-dot size-1.5 shrink-0 rounded-full bg-accent"
                 role="status"
                 aria-label="Réponse en cours"
               />
             ) : (
-              <span className="shrink-0 text-[11px] text-fg-2">
+              <span className="shrink-0 font-mono text-[10px] text-fg-muted tabular-nums">
                 {formatWhen(session.updatedAt, now)}
               </span>
             )}
           </span>
           <span className="flex items-center gap-1.5">
             <ProjectChip session={session} />
-            <span className="truncate text-xs text-fg-2">
+            <span className="truncate text-[11.5px] text-fg-2">
               {session.preview ?? 'Conversation vide'}
             </span>
           </span>
         </button>
       )}
       {!editing && (
-        <div className="absolute top-1.5 right-1.5 hidden gap-0.5 rounded-md bg-panel-3 group-focus-within/row:flex group-hover/row:flex pointer-coarse:static pointer-coarse:flex pointer-coarse:shrink-0 pointer-coarse:bg-transparent">
+        <div className="absolute top-1.5 right-2 hidden gap-0.5 rounded-lg border border-line/80 bg-panel/95 p-0.5 shadow-xs backdrop-blur-xs group-focus-within/row:flex group-hover/row:flex pointer-coarse:static pointer-coarse:flex pointer-coarse:shrink-0 pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:shadow-none">
           <button
             type="button"
             aria-label={`Renommer « ${session.title} »`}
@@ -187,7 +187,10 @@ type ListEntry =
   { type: 'header'; id: string; label: string } | { type: 'row'; session: SessionInfo };
 const entryHeight = (e: ListEntry) => (e.type === 'header' ? 32 : 58);
 
-export function ConversationList({ className = '' }: { className?: string } = {}) {
+export function ConversationList({
+  onCollapse,
+  className = '',
+}: { onCollapse?: () => void; className?: string } = {}) {
   const { controller, store } = useRuntime();
   const sessions = useChat((s) => s.sessions);
   const selectedId = useChat((s) => s.selectedId);
@@ -216,24 +219,38 @@ export function ConversationList({ className = '' }: { className?: string } = {}
   return (
     <section
       aria-label="Conversations"
-      className={`flex w-[264px] shrink-0 flex-col border-r border-line/70 bg-panel ${className}`}
+      className={`flex w-[268px] shrink-0 flex-col border-r border-line/75 bg-panel/80 ${className}`}
     >
-      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line/70 px-3">
+      <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line/70 px-3.5">
         <h2 className="text-[13px] font-semibold tracking-tight text-fg">Conversations</h2>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            openMobileDetail('chat');
-            controller.newChat();
-          }}
-          data-testid="new-chat"
-          aria-label="Nouveau chat"
-          className="h-7 gap-1 px-2 text-xs"
-        >
-          <IconPlus />
-          Nouveau
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              openMobileDetail('chat');
+              controller.newChat();
+            }}
+            data-testid="new-chat"
+            aria-label="Nouveau chat"
+            className="h-7 gap-1 px-2 text-xs"
+          >
+            <IconPlus />
+            Nouveau
+          </Button>
+          {onCollapse && (
+            <button
+              type="button"
+              onClick={onCollapse}
+              aria-label="Masquer la liste des conversations"
+              title="Masquer la liste des conversations"
+              data-testid="chat-list-collapse"
+              className="flex size-7 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg max-md:hidden"
+            >
+              <IconPanelLeft />
+            </button>
+          )}
+        </div>
       </div>
       <div className="relative px-2.5 pt-2.5 pb-1.5">
         <span className="pointer-events-none absolute top-4.5 left-5 text-fg-2 [&_svg]:size-3.5">

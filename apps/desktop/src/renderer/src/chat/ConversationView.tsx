@@ -10,7 +10,17 @@ import {
   modelsForProvider,
 } from '../app/providers-ui';
 import { ToolCard } from '../code/ToolCard';
-import { IconBrain, IconGlobe, IconPlug, IconStop, IconVolume } from '../shell/icons';
+import {
+  IconBrain,
+  IconCode,
+  IconFileText,
+  IconGlobe,
+  IconPanelLeft,
+  IconPlug,
+  IconSparkles,
+  IconStop,
+  IconVolume,
+} from '../shell/icons';
 import { DismissibleNotice } from '../shell/Notice';
 import { Composer } from './Composer';
 import { choiceOf, effortControl, groupModels } from './effort';
@@ -151,6 +161,9 @@ export interface ConversationViewProps {
   identity?: ConversationIdentity;
   /** Contenu d'accueil personnalisé quand la conversation est vide. */
   emptyState?: ReactNode;
+  /** Affiche un bouton pour rouvrir la colonne Conversations lorsqu'elle est repliée. */
+  listCollapsed?: boolean;
+  onToggleList?: () => void;
 }
 
 export function Thinking({ label = 'Lumio réfléchit…' }: { label?: string }) {
@@ -189,7 +202,7 @@ export function Message({
   if (item.kind === 'user') {
     return (
       <div className="msg-in flex justify-end" data-testid="msg-user">
-        <div className="max-w-[82%] rounded-2xl rounded-br-sm border border-line/80 bg-panel-3/90 px-4 py-2.5 text-[0.925rem] leading-relaxed break-words whitespace-pre-wrap text-fg">
+        <div className="max-w-[82%] rounded-2xl rounded-br-md border border-line-strong/65 bg-panel-3/90 px-4 py-2.5 text-[0.925rem] leading-relaxed break-words whitespace-pre-wrap text-fg shadow-[var(--shadow-card)]">
           {item.media && item.media.length > 0 && <MessageMedia media={item.media} />}
           {item.text}
         </div>
@@ -241,18 +254,25 @@ export function Message({
 
 const SUGGESTIONS = [
   {
-    title: 'Page web',
+    icon: <IconCode />,
+    title: 'Prototype web',
     text: 'Crée une jolie page HTML de présentation pour un café de quartier.',
   },
   {
-    title: 'Document',
+    icon: <IconFileText />,
+    title: 'Plan structuré',
     text: 'Rédige en Markdown un plan de projet clair avec des étapes et des échéances.',
   },
   {
-    title: 'Recherche',
+    icon: <IconGlobe />,
+    title: 'Recherche web',
     text: 'Ouvre le navigateur et résume-moi les dernières actualités sur un sujet de mon choix.',
   },
-  { title: 'Explication', text: 'Explique-moi simplement comment fonctionne le chiffrement SSH.' },
+  {
+    icon: <IconSparkles />,
+    title: 'Explication claire',
+    text: 'Explique-moi simplement comment fonctionne le chiffrement SSH.',
+  },
 ] as const;
 
 function Welcome({
@@ -265,20 +285,18 @@ function Welcome({
   disabled: boolean;
 }) {
   return (
-    <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-7 px-6 pb-8 text-center">
-      <div className="relative">
-        <span
-          aria-hidden
-          className="pointer-events-none absolute -inset-4 rounded-full bg-accent/18 blur-2xl"
-        />
-        <LogoMark size={44} className="relative" />
+    <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center gap-6 px-6 pb-8 text-center">
+      <div className="flex size-14 items-center justify-center rounded-2xl border border-line-strong/80 bg-panel shadow-[var(--shadow-card)]">
+        <LogoMark size={30} />
       </div>
       <div>
-        <h2 className="text-2xl font-semibold tracking-tight text-fg">Comment puis-je t’aider ?</h2>
-        <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-fg-2">
+        <h2 className="text-[22px] font-semibold tracking-[-0.025em] text-fg">
+          Comment puis-je t’aider ?
+        </h2>
+        <p className="mx-auto mt-2 max-w-md text-[13px] leading-relaxed text-fg-2">
           {toolsOn
-            ? 'Tes serveurs MCP, ta mémoire et le navigateur intégré sont prêts. Change de modèle ou d’outils directement sous la zone de saisie.'
-            : 'Pose une question : les réponses arrivent en streaming, avec aperçu des pages HTML et des documents Markdown.'}
+            ? 'Serveurs MCP, mémoire et navigateur intégré prêts. Ajuste le modèle et les outils sous la zone de saisie.'
+            : 'Pose une question : réponses en streaming avec aperçu HTML, SVG et Markdown.'}
         </p>
       </div>
       <div className="grid w-full grid-cols-1 gap-2.5 sm:grid-cols-2">
@@ -289,14 +307,20 @@ function Welcome({
             disabled={disabled}
             data-testid="suggestion"
             onClick={() => onPick(sg.text)}
-            className="group rounded-xl border border-line/80 bg-panel/75 px-4 py-3 text-left transition hover:border-line-strong hover:bg-panel hover:shadow-[var(--shadow-card)] disabled:opacity-50"
+            className="group flex items-start gap-3 rounded-xl border border-line/85 bg-panel/85 p-3.5 text-left transition hover:border-line-strong hover:bg-panel hover:shadow-[var(--shadow-card)] disabled:opacity-50"
           >
-            <div className="text-[11px] font-medium tracking-wide text-accent uppercase">
-              {sg.title}
-            </div>
-            <div className="mt-1 text-[13px] leading-snug text-fg-2 transition group-hover:text-fg">
-              {sg.text}
-            </div>
+            <span
+              aria-hidden
+              className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-lg bg-accent/12 text-accent ring-1 ring-inset ring-accent/20 transition group-hover:bg-accent/18 [&_svg]:size-4"
+            >
+              {sg.icon}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-xs font-semibold text-fg">{sg.title}</span>
+              <span className="mt-0.5 line-clamp-2 block text-xs leading-snug text-fg-2 transition group-hover:text-fg">
+                {sg.text}
+              </span>
+            </span>
           </button>
         ))}
       </div>
@@ -324,6 +348,8 @@ export function ConversationView({
   embedded = false,
   identity,
   emptyState,
+  listCollapsed = false,
+  onToggleList,
 }: ConversationViewProps = {}) {
   const { controller, engine, store, browser, voice } = useRuntime();
   const dictating = useVoice((s) => s.dictating);
@@ -577,9 +603,21 @@ export function ConversationView({
   return (
     <>
       {!embedded && (
-        <header className="flex h-11 shrink-0 items-center gap-3 border-b border-line/70 px-4">
+        <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-line/70 px-4">
+          {listCollapsed && onToggleList && (
+            <button
+              type="button"
+              onClick={onToggleList}
+              aria-label="Afficher la liste des conversations"
+              title="Afficher la liste des conversations"
+              data-testid="chat-list-expand"
+              className="flex size-7 shrink-0 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg max-md:hidden"
+            >
+              <IconPanelLeft />
+            </button>
+          )}
           <h1
-            className="min-w-0 flex-1 truncate text-sm font-medium tracking-tight text-fg"
+            className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight text-fg"
             data-testid="conv-title"
           >
             {session?.title ?? 'Nouveau chat'}

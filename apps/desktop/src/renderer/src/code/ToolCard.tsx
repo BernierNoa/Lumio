@@ -91,12 +91,12 @@ export function ToolCard({ item, cwd }: { item: ToolItem; cwd: string }) {
 
   return (
     <div
-      className={`overflow-hidden rounded-xl border border-l-2 bg-panel/70 transition-colors hover:bg-panel ${
+      className={`overflow-hidden rounded-xl border transition-colors ${
         failed
-          ? 'border-danger/40 border-l-danger'
+          ? 'border-danger/45 bg-danger/[0.04]'
           : running
-            ? 'border-line/70 border-l-accent'
-            : 'border-line/70 border-l-line-strong hover:border-line-strong/80'
+            ? 'border-accent/45 bg-panel'
+            : 'border-line/85 bg-panel/75 hover:border-line-strong hover:bg-panel'
       }`}
       data-testid="tool-card"
       data-tool={item.name}

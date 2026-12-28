@@ -212,7 +212,7 @@ export function CodeView() {
       role="tablist"
       aria-label="Vue de l’onglet Code"
       data-testid="code-mode-bar"
-      className="inline-flex shrink-0 rounded-lg border border-line/70 bg-panel-2/90 p-0.5"
+      className="inline-flex shrink-0 rounded-[10px] border border-line/85 bg-panel-2/95 p-[3px]"
     >
       <button
         type="button"
@@ -220,8 +220,10 @@ export function CodeView() {
         aria-selected={codeViewMode === 'sessions'}
         data-testid="code-mode-sessions"
         onClick={() => store.actions.setCodeViewMode('sessions')}
-        className={`inline-flex h-6.5 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition [&_svg]:size-3.5 ${
-          codeViewMode === 'sessions' ? 'bg-panel-3 text-fg shadow-xs' : 'text-fg-2 hover:text-fg'
+        className={`inline-flex h-6.5 items-center gap-1.5 rounded-[7px] px-2.5 text-xs font-medium transition [&_svg]:size-3.5 ${
+          codeViewMode === 'sessions'
+            ? 'bg-panel-3 text-fg shadow-xs ring-1 ring-inset ring-line-strong/70'
+            : 'text-fg-2 hover:text-fg'
         }`}
       >
         <IconCode />
@@ -233,8 +235,10 @@ export function CodeView() {
         aria-selected={codeViewMode === 'kanban'}
         data-testid="code-mode-kanban"
         onClick={() => store.actions.setCodeViewMode('kanban', activeKanbanProjectId)}
-        className={`inline-flex h-6.5 items-center gap-1.5 rounded-md px-2 text-xs font-medium transition [&_svg]:size-3.5 ${
-          codeViewMode === 'kanban' ? 'bg-panel-3 text-fg shadow-xs' : 'text-fg-2 hover:text-fg'
+        className={`inline-flex h-6.5 items-center gap-1.5 rounded-[7px] px-2.5 text-xs font-medium transition [&_svg]:size-3.5 ${
+          codeViewMode === 'kanban'
+            ? 'bg-panel-3 text-fg shadow-xs ring-1 ring-inset ring-line-strong/70'
+            : 'text-fg-2 hover:text-fg'
         }`}
       >
         <IconKanban />
@@ -256,7 +260,7 @@ export function CodeView() {
         {codeViewMode === 'kanban' ? (
           <>
             {firstProjectId && (
-              <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line/70 bg-panel px-3">
+              <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line/70 bg-panel/60 px-3">
                 {modeSwitcher}
                 {activeKanbanProject && (
                   <span className="truncate text-xs font-medium text-fg-2">

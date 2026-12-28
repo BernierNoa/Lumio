@@ -32,7 +32,7 @@ import { relativeDate } from './panel-logic';
 
 const DOT: Record<SessionIndicator, string> = {
   running: 'thinking-dot bg-accent',
-  waiting: 'bg-warn shadow-[0_0_8px_var(--color-warn)]',
+  waiting: 'bg-warn',
   done: 'bg-fg-2',
   error: 'bg-danger',
   idle: 'border border-fg-2',
@@ -104,11 +104,11 @@ function SessionRow({
           data-testid="code-session"
           data-indicator={indicator}
           data-attention={attention || undefined}
-          className={`flex w-full min-w-0 items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left transition-colors ${
+          className={`flex w-full min-w-0 items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-all ${
             selected
-              ? 'bg-panel-3 text-fg shadow-[inset_2px_0_0_var(--accent)]'
+              ? 'bg-accent/12 text-fg ring-1 ring-inset ring-accent/25'
               : paneBadge !== null
-                ? 'bg-panel-2/70 shadow-[inset_2px_0_0_var(--color-line-strong)] hover:bg-panel-3/75'
+                ? 'bg-panel-3/55 ring-1 ring-inset ring-line-strong/60 hover:bg-panel-3/80'
                 : 'hover:bg-panel-3/65'
           } ${archived ? 'opacity-60' : ''}`}
         >
@@ -618,9 +618,9 @@ export function ProjectList({
   return (
     <section
       aria-label="Projets et sessions"
-      className={`flex w-[276px] shrink-0 flex-col border-r border-line/70 bg-panel ${className}`}
+      className={`flex w-[280px] shrink-0 flex-col border-r border-line/75 bg-panel/80 ${className}`}
     >
-      <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line/70 px-3">
+      <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line/70 px-3.5">
         <h2 className="text-[13px] font-semibold tracking-tight text-fg">Projets</h2>
         <div className="flex items-center gap-1">
           <Button

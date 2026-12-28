@@ -1,11 +1,41 @@
 import { ConversationList } from './ConversationList';
 import { ConversationView } from './ConversationView';
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { useAgentSessionIds } from '../agents/hooks';
 import { useLumySessionIds } from '../lumy/hooks';
 import { useChat, useRuntime } from './runtime';
-import { paneClasses, useMobilePane, useOpenDetailOn } from '../shell/mobile';
+import { paneClasses, useIsMobile, useMobilePane, useOpenDetailOn } from '../shell/mobile';
 import { DailyWidget } from '../widget/DailyWidget';
+
+const CHAT_LIST_KEY = 'lumio.chat.listCollapsed';
+const listListeners = new Set<() => void>();
+let chatListCollapsedState = (() => {
+  try {
+    return window.localStorage.getItem(CHAT_LIST_KEY) === '1';
+  } catch {
+    return false;
+  }
+})();
+
+export function toggleChatList(): void {
+  chatListCollapsedState = !chatListCollapsedState;
+  try {
+    window.localStorage.setItem(CHAT_LIST_KEY, chatListCollapsedState ? '1' : '0');
+  } catch {
+    /* stockage indisponible */
+  }
+  for (const l of listListeners) l();
+}
+
+function useChatListCollapsed(): boolean {
+  return useSyncExternalStore(
+    (cb) => {
+      listListeners.add(cb);
+      return () => listListeners.delete(cb);
+    },
+    () => chatListCollapsedState,
+  );
+}
 
 /** Bandeaux d'état : cœur arrêté / redémarré, reconnexion, messages invalides. */
 export function StatusBanners() {
@@ -43,7 +73,7 @@ export function StatusBanners() {
           key={b.key}
           role="alert"
           data-testid={`banner-${b.key}`}
-          className={`px-4 py-2 text-sm ${b.tone === 'danger' ? 'bg-danger/15 text-danger' : 'bg-warn/15 text-warn'}`}
+          className={`px-4 py-2 text-xs font-medium ${b.tone === 'danger' ? 'bg-danger/14 text-danger' : 'bg-warn/14 text-warn'}`}
         >
           {b.text}
         </div>
@@ -52,12 +82,12 @@ export function StatusBanners() {
         <div
           key={n.id}
           role="status"
-          className="flex items-center justify-between gap-3 bg-panel-3 px-4 py-1.5 text-xs text-fg-2"
+          className="flex items-center justify-between gap-3 border-b border-line/60 bg-panel px-4 py-1.5 text-xs text-fg-2"
         >
           <span className="truncate">{n.message}</span>
           <button
             type="button"
-            className="shrink-0 text-fg hover:underline"
+            className="shrink-0 font-medium text-fg hover:underline"
             onClick={() => store.actions.dismissNotice(n.id)}
           >
             Fermer
@@ -73,6 +103,8 @@ export function ChatView() {
   const selectedId = useChat((s) => s.selectedId);
   const agentSessions = useAgentSessionIds();
   const lumySessions = useLumySessionIds();
+  const mobile = useIsMobile();
+  const listCollapsed = useChatListCollapsed();
   // Une conversation d'agent ou de Lumy reste dans sa page : le Chat repart sur un nouveau chat.
   const agentSelected =
     !!selectedId && (agentSessions.has(selectedId) || lumySessions.has(selectedId));
@@ -83,14 +115,16 @@ export function ChatView() {
   const cls = paneClasses(useMobilePane('chat'));
   return (
     <>
-      <ConversationList className={cls.list} />
+      {(!listCollapsed || mobile) && (
+        <ConversationList onCollapse={toggleChatList} className={cls.list} />
+      )}
       <main
         className={`relative flex min-w-0 flex-1 flex-col bg-bg ${cls.detail}`}
         aria-label="Conversation"
       >
         <StatusBanners />
         <DailyWidget />
-        <ConversationView />
+        <ConversationView listCollapsed={listCollapsed} onToggleList={toggleChatList} />
       </main>
     </>
   );

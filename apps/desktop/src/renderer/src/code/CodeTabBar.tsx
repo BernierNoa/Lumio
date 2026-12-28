@@ -8,7 +8,7 @@ const DRAG_MIME = 'application/x-lumio-code-tab';
 
 const DOT: Record<SessionIndicator, string> = {
   running: 'thinking-dot bg-accent',
-  waiting: 'bg-warn shadow-[0_0_8px_var(--color-warn)]',
+  waiting: 'bg-warn',
   done: 'bg-fg-2',
   error: 'bg-danger',
   idle: 'border border-fg-2',
@@ -110,7 +110,7 @@ export function CodeTabBar({
       onDragOver={onBarDragOver}
       onDragLeave={() => setDropOver(false)}
       onDrop={onBarDrop}
-      className={`flex h-11 shrink-0 items-center gap-1.5 border-b border-line/70 bg-panel px-2 transition ${
+      className={`flex h-12 shrink-0 items-center gap-1.5 border-b border-line/70 bg-panel/60 px-2.5 transition ${
         dropOver ? 'ring-1 ring-inset ring-accent' : ''
       } ${paneCount > 1 && !isActivePane ? 'opacity-80' : ''}`}
     >
@@ -177,20 +177,14 @@ export function CodeTabBar({
                 data-testid="code-tab"
                 data-session-id={sid}
                 data-active={selected || undefined}
-                className={`group/tab relative flex h-8 max-w-[240px] min-w-[7rem] shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs transition ${
+                className={`group/tab relative flex h-8 max-w-[240px] min-w-[7rem] shrink-0 items-center gap-1.5 rounded-[10px] border px-2.5 text-xs transition ${
                   selected
                     ? isActivePane
-                      ? 'border-line-strong bg-bg text-fg shadow-xs'
-                      : 'border-line bg-panel-2 text-fg'
-                    : 'border-transparent text-fg-2 hover:bg-panel-3 hover:text-fg'
+                      ? 'border-line-strong/90 bg-bg text-fg shadow-xs'
+                      : 'border-line bg-panel-2/80 text-fg'
+                    : 'border-transparent text-fg-2 hover:bg-panel-3/70 hover:text-fg'
                 }`}
               >
-                {selected && isActivePane && (
-                  <span
-                    aria-hidden
-                    className="pointer-events-none absolute inset-x-3 bottom-0 h-0.5 rounded-full bg-accent"
-                  />
-                )}
                 <button
                   type="button"
                   role="tab"

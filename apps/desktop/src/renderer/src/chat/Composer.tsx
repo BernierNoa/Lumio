@@ -76,13 +76,13 @@ export function Composer({
   }
 
   return (
-    <div className="bg-bg px-4 pt-2 pb-4 max-md:px-2 max-md:pb-2">
+    <div className="bg-gradient-to-t from-bg via-bg/95 to-transparent px-4 pt-3 pb-4 max-md:px-2 max-md:pt-2 max-md:pb-2">
       <div
         onDragOver={media.onDragOver}
         onDragLeave={media.onDragLeave}
         onDrop={media.onDrop}
-        className={`mx-auto flex max-w-3xl flex-col gap-1.5 rounded-2xl border bg-panel px-3 pt-2.5 pb-2 shadow-[var(--shadow-card)] transition focus-within:border-accent/80 focus-within:ring-2 focus-within:ring-accent/15 ${
-          media.dragging ? 'border-accent ring-2 ring-accent/30' : 'border-line-strong/80'
+        className={`mx-auto flex max-w-3xl flex-col gap-1.5 rounded-2xl border bg-panel px-3.5 pt-3 pb-2.5 shadow-[var(--shadow-card)] transition focus-within:border-accent/80 focus-within:ring-2 focus-within:ring-accent/15 ${
+          media.dragging ? 'border-accent ring-2 ring-accent/30' : 'border-line-strong/85'
         }`}
       >
         <MediaTray items={media.items} notice={media.notice} onRemove={media.remove} />

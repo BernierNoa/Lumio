@@ -504,6 +504,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     autoCompactRatio: () => settings.get().autoCompactRatio,
     voiceConcisePrompt: () => settings.get().voiceConcisePrompt,
     deltaCoalesceMs: isFakeOnly || process.env['VITEST'] ? 0 : 40,
+    idleCloseMs: isFakeOnly || process.env['VITEST'] ? 0 : 5 * 60_000,
     onTurnCompleted: (finished, reason) => {
       scheduleAutoExtract(finished.id);
       if (ref.kanban?.handleTurnCompleted(finished, reason)) {

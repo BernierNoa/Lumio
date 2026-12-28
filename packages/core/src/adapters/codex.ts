@@ -14,6 +14,7 @@ import {
 } from '../adapter';
 import { prepareCodexMcp, type CodexMcpPrepared } from '../mcp/provider-config';
 import { redactSecrets } from '../mcp/redact';
+import { killProcessTree, lowerPriority } from '../process-utils';
 import { CodexEventMapper, codexThreadIdOf } from './codex-mapper';
 
 export interface CodexAdapterOptions {
@@ -143,8 +144,10 @@ class CodexSession implements AdapterSession {
       cwd: this.start.cwd,
       env: this.buildEnv(),
       stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
       windowsHide: true,
     });
+    lowerPriority(child.pid, 10);
     this.activeChild = child;
 
     let turnCompleted = false;
@@ -233,7 +236,7 @@ class CodexSession implements AdapterSession {
   async close(): Promise<void> {
     this.closed = true;
     if (this.activeChild) {
-      this.activeChild.kill('SIGTERM');
+      killProcessTree(this.activeChild, 'SIGTERM', 3_000);
       this.activeChild = null;
     }
     this.mcpPrepared?.cleanup();

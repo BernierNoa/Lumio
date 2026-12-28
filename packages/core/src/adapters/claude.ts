@@ -14,7 +14,9 @@ import type {
   PermissionDecision,
   PermissionMode,
 } from '@lumio/protocol';
+import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { lowerPriority } from '../process-utils';
 import {
   CLAUDE_CAPABILITIES,
   type AdapterMedia,
@@ -164,6 +166,21 @@ class ClaudeSession implements AdapterSession {
       ...(start.effort ? { effort: start.effort } : {}),
       ...(start.resume ? { resume: start.resume } : {}),
       ...(executable ? { pathToClaudeCodeExecutable: executable } : {}),
+      ...(!opts.queryFn
+        ? {
+            spawnClaudeCodeProcess: (o) => {
+              const child = spawn(o.command, o.args, {
+                cwd: o.cwd,
+                env: o.env,
+                stdio: ['pipe', 'pipe', 'pipe'],
+                signal: o.signal,
+                windowsHide: true,
+              });
+              lowerPriority(child.pid, 10);
+              return child;
+            },
+          }
+        : {}),
     };
 
     this.q = (opts.queryFn ? Promise.resolve(opts.queryFn) : loadQuery()).then((query) =>

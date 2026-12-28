@@ -44,13 +44,17 @@ export function opencodePlatformPackage(
   return `opencode-${os}-${cpu}${os === 'linux' && musl ? '-musl' : ''}`;
 }
 
+let cachedLinuxMusl: boolean | undefined;
+
 export function isMusl(platform: NodeJS.Platform): boolean {
   if (platform !== 'linux') return false;
+  if (cachedLinuxMusl !== undefined) return cachedLinuxMusl;
   try {
     const header = (
       process.report?.getReport() as { header?: { glibcVersionRuntime?: string } } | undefined
     )?.header;
-    return !header?.glibcVersionRuntime;
+    cachedLinuxMusl = !header?.glibcVersionRuntime;
+    return cachedLinuxMusl;
   } catch {
     return false;
   }

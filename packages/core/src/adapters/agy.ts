@@ -11,6 +11,7 @@ import {
 } from '../adapter';
 import { prepareAgyMcp, type AgyMcpPrepared } from '../mcp/provider-config';
 import { redactSecrets } from '../mcp/redact';
+import { killProcessTree, lowerPriority } from '../process-utils';
 import { AgyEventMapper, agyConversationIdOf } from './agy-mapper';
 
 /** Relances automatiques après un outil en erreur, par message de l'utilisateur. */
@@ -148,8 +149,10 @@ class AgySession implements AdapterSession {
       cwd: this.start.cwd,
       env: this.buildEnv(),
       stdio: ['pipe', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
       windowsHide: true,
     });
+    lowerPriority(child.pid, 10);
     this.child = child;
 
     let stderrBuf = '';
@@ -333,10 +336,7 @@ class AgySession implements AdapterSession {
       if (Date.now() - this.lastActivity < AGY_STALL_MS) return;
       // Processus figé : on le tue ; la sortie déclenche la reprise (ou l'erreur explicite).
       this.lastActivity = Date.now();
-      child.kill('SIGTERM');
-      setTimeout(() => {
-        if (!child.killed || child.exitCode === null) child.kill('SIGKILL');
-      }, 5000).unref();
+      killProcessTree(child, 'SIGTERM', 5_000);
     }, 30_000);
     this.watchdog.unref();
   }
@@ -377,7 +377,7 @@ class AgySession implements AdapterSession {
       if (this.child) {
         this.restarting = true;
         this.child.stdin?.end();
-        this.child.kill('SIGTERM');
+        killProcessTree(this.child, 'SIGTERM', 3_000);
         this.child = null;
       }
     }
@@ -455,7 +455,7 @@ class AgySession implements AdapterSession {
       } catch {
         /* ignore */
       }
-      this.child.kill('SIGTERM');
+      killProcessTree(this.child, 'SIGTERM', 3_000);
       this.child = null;
     }
     this.mcpPrepared?.cleanup();

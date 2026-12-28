@@ -14,6 +14,7 @@ import {
 } from '../adapter';
 import { redactSecrets } from '../mcp/redact';
 import type { SdkMcpServer } from '../mcp/launch';
+import { killProcessTree, lowerPriority } from '../process-utils';
 import { OpenCodeEventMapper, opencodeSessionIdOf } from './opencode-mapper';
 
 export interface OpenCodeAdapterOptions {
@@ -205,8 +206,10 @@ class OpenCodeSession implements AdapterSession {
       cwd: this.start.cwd,
       env: this.buildEnv(),
       stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
       windowsHide: true,
     });
+    lowerPriority(child.pid, 10);
     this.activeChild = child;
 
     let stderrBuf = '';
@@ -286,7 +289,7 @@ class OpenCodeSession implements AdapterSession {
 
   async close(): Promise<void> {
     this.closed = true;
-    this.activeChild?.kill('SIGTERM');
+    killProcessTree(this.activeChild, 'SIGTERM', 3_000);
     this.activeChild = null;
     await Promise.resolve();
   }

@@ -16,6 +16,7 @@ import {
   type SessionInfo,
 } from '@lumio/protocol';
 import { execFile, spawn } from 'node:child_process';
+import { killProcessTree, lowerPriority } from './process-utils';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -128,9 +129,11 @@ function defaultRunVerify(
     const child = spawn(command, {
       cwd,
       shell: true,
+      detached: process.platform !== 'win32',
       stdio: ['ignore', 'pipe', 'pipe'],
       env: { ...process.env, CI: '1', FORCE_COLOR: '0' },
     });
+    lowerPriority(child.pid, 15);
 
     const append = (buf: Buffer) => {
       const str = buf.toString('utf8');
@@ -149,19 +152,7 @@ function defaultRunVerify(
     child.stderr?.on('data', append);
 
     const killChild = () => {
-      try {
-        child.kill('SIGTERM');
-      } catch {
-        /* déjà arrêté */
-      }
-      const force = setTimeout(() => {
-        try {
-          child.kill('SIGKILL');
-        } catch {
-          /* déjà arrêté */
-        }
-      }, 2_000);
-      force.unref?.();
+      killProcessTree(child, 'SIGTERM', 2_000);
     };
 
     const onAbort = () => killChild();

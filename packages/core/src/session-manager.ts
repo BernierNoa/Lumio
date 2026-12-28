@@ -64,6 +64,8 @@ interface Live {
   pendingPermissions: Map<string, string>;
   /** Contexte du projet du Chat à placer devant le prochain message (moteurs sans prompt système). */
   contextPrefix?: string;
+  /** Dernier instant d'activité (pour fermer automatiquement les sessions CLI inactives). */
+  lastActivityAt: number;
 }
 
 export type EventListener = (event: AgentEvent) => void;
@@ -100,6 +102,7 @@ export class SessionManager {
     string,
     { messageId: string; text: string; timer: ReturnType<typeof setTimeout> }
   >();
+  private idleReaper: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     private readonly repo: Repo,
@@ -148,8 +151,32 @@ export class SessionManager {
       onTurnCompleted?: (session: SessionInfo, reason: string) => void;
       /** Regroupement des `message.delta` consécutifs (ms). 0 = désactivé (défaut). */
       deltaCoalesceMs?: number;
+      /** Ferme automatiquement les sessions CLI inactives (ex. `agy -p=`, `claude`) après ce délai (ms). 0 = désactivé. */
+      idleCloseMs?: number;
     } = {},
-  ) {}
+  ) {
+    if ((options.idleCloseMs ?? 0) > 0) {
+      const intervalMs = Math.max(5_000, Math.min(60_000, Math.floor(options.idleCloseMs! / 3)));
+      this.idleReaper = setInterval(() => this.reapIdleSessions(), intervalMs);
+      this.idleReaper.unref?.();
+    }
+  }
+
+  /** Ferme les adaptateurs vivants au repos depuis `idleCloseMs` dès qu'un `engineSessionId` permet la reprise. */
+  reapIdleSessions(now = Date.now()): number {
+    const idleCloseMs = this.options.idleCloseMs ?? 0;
+    if (idleCloseMs <= 0) return 0;
+    let closedCount = 0;
+    for (const [sessionId, live] of [...this.live.entries()]) {
+      if (live.pendingPermissions.size > 0) continue;
+      if (now - live.lastActivityAt < idleCloseMs) continue;
+      const s = this.repo.getSession(sessionId);
+      if (!s || s.status !== 'idle' || !s.engineSessionId) continue;
+      closedCount++;
+      void this.close(sessionId).catch(() => undefined);
+    }
+    return closedCount;
+  }
 
   /** Serveurs MCP résolus à l'avance (async : les secrets viennent du processus principal), consommés par `start`. */
   private readonly mcpPrepared = new Map<string, McpLaunch>();
@@ -311,7 +338,7 @@ export class SessionManager {
     if (!adapter)
       throw new ProtocolError('adapter_error', `Moteur indisponible : ${session.engine}`);
 
-    const live = { pendingPermissions: new Map<string, string>() } as Live;
+    const live = { pendingPermissions: new Map<string, string>(), lastActivityAt: Date.now() } as Live;
     const alive = () => this.live.get(sessionId) === live;
     // Enregistré AVANT adapter.start : un adaptateur peut émettre (ex. identifiant moteur) dès son constructeur.
     this.live.set(sessionId, live);
@@ -841,6 +868,10 @@ export class SessionManager {
   }
 
   async shutdown(): Promise<void> {
+    if (this.idleReaper) {
+      clearInterval(this.idleReaper);
+      this.idleReaper = null;
+    }
     await Promise.all([...this.live.keys()].map((id) => this.close(id).catch(() => undefined)));
   }
 
@@ -881,6 +912,7 @@ export class SessionManager {
 
   /** Persiste puis diffuse. Met à jour le statut en fonction de l'événement. */
   private emit(sessionId: string, draft: AgentEventDraft, live: Live): void {
+    live.lastActivityAt = Date.now();
     const coalesceMs = this.options.deltaCoalesceMs ?? 0;
     if (coalesceMs > 0 && draft.type === 'message.delta') {
       const existing = this.pendingDeltas.get(sessionId);

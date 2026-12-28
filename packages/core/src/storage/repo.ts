@@ -9,7 +9,8 @@ import type {
   SessionInfo,
   SessionStatus,
 } from '@lumio/protocol';
-import { AgentEventSchema, OrchestratorRunInfo as OrchestratorRunSchema, OrchestratorTaskInfo as OrchestratorTaskSchema } from '@lumio/protocol';
+import { OrchestratorRunInfo as OrchestratorRunSchema, OrchestratorTaskInfo as OrchestratorTaskSchema } from '@lumio/protocol';
+import type Database from 'better-sqlite3';
 import { and, asc, desc, eq, gt, isNotNull, isNull, max, or } from 'drizzle-orm';
 import type { LumioDb } from './db';
 import {
@@ -42,8 +43,54 @@ function toInfo(r: SessionRow): SessionInfo {
 export class Repo {
   /** Prochain `seq` par session (cache : le cœur est le seul écrivain). */
   private nextSeq = new Map<string, number>();
+  private readonly raw: Database.Database | undefined;
+  private stmtReplayAll: Database.Statement | undefined;
+  private stmtReplayAfter: Database.Statement | undefined;
+  private stmtMaxSeq: Database.Statement | undefined;
+  private stmtInsertEvent: Database.Statement | undefined;
 
-  constructor(private readonly db: LumioDb) {}
+  constructor(private readonly db: LumioDb) {
+    this.raw = (db as unknown as { $client?: Database.Database }).$client;
+  }
+
+  private replayRows(
+    sessionId: string,
+    afterSeq?: number,
+  ): Array<{ seq: number; type: string; payload: string; created_at: number }> {
+    if (this.raw) {
+      if (afterSeq === undefined) {
+        this.stmtReplayAll ??= this.raw.prepare(
+          'SELECT seq, type, payload, created_at FROM events WHERE session_id = ? ORDER BY seq ASC',
+        );
+        return this.stmtReplayAll.all(sessionId) as Array<{
+          seq: number;
+          type: string;
+          payload: string;
+          created_at: number;
+        }>;
+      }
+      this.stmtReplayAfter ??= this.raw.prepare(
+        'SELECT seq, type, payload, created_at FROM events WHERE session_id = ? AND seq > ? ORDER BY seq ASC',
+      );
+      return this.stmtReplayAfter.all(sessionId, afterSeq) as Array<{
+        seq: number;
+        type: string;
+        payload: string;
+        created_at: number;
+      }>;
+    }
+    const where =
+      afterSeq === undefined
+        ? eq(events.sessionId, sessionId)
+        : and(eq(events.sessionId, sessionId), gt(events.seq, afterSeq));
+    return this.db
+      .select()
+      .from(events)
+      .where(where)
+      .orderBy(asc(events.seq))
+      .all()
+      .map((r) => ({ seq: r.seq, type: r.type, payload: r.payload, created_at: r.createdAt }));
+  }
 
   insertSession(s: SessionInfo, compactedSummary: string | null = null): void {
     this.db
@@ -258,47 +305,77 @@ export class Repo {
   appendEvent(sessionId: string, draft: AgentEventDraft, now = Date.now()): AgentEvent {
     let seq = this.nextSeq.get(sessionId);
     if (seq === undefined) {
-      const row = this.db
-        .select({ m: max(events.seq) })
-        .from(events)
-        .where(eq(events.sessionId, sessionId))
-        .get();
-      seq = row?.m === null || row?.m === undefined ? 0 : row.m + 1;
+      seq = this.getLastEventSeq(sessionId) + 1;
     }
     const { type, ...payload } = draft;
-    this.db
-      .insert(events)
-      .values({ sessionId, seq, type, payload: JSON.stringify(payload), createdAt: now })
-      .run();
+    const json = JSON.stringify(payload);
+    if (this.raw) {
+      this.stmtInsertEvent ??= this.raw.prepare(
+        'INSERT INTO events (session_id, seq, type, payload, created_at) VALUES (?, ?, ?, ?, ?)',
+      );
+      this.stmtInsertEvent.run(sessionId, seq, type, json, now);
+    } else {
+      this.db.insert(events).values({ sessionId, seq, type, payload: json, createdAt: now }).run();
+    }
     this.nextSeq.set(sessionId, seq + 1);
     return { type, sessionId, seq, ts: now, ...payload } as AgentEvent;
   }
 
   /** Rejoue les événements d'une session dans l'ordre (`afterSeq` exclu). */
   replay(sessionId: string, afterSeq?: number): AgentEvent[] {
-    const where =
-      afterSeq === undefined
-        ? eq(events.sessionId, sessionId)
-        : and(eq(events.sessionId, sessionId), gt(events.seq, afterSeq));
-    return this.db
-      .select()
-      .from(events)
-      .where(where)
-      .orderBy(asc(events.seq))
-      .all()
-      .map((r) =>
-        AgentEventSchema.parse({
+    const rows = this.replayRows(sessionId, afterSeq);
+    const out: AgentEvent[] = new Array(rows.length);
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i]!;
+      const body = JSON.parse(r.payload) as Record<string, unknown>;
+      out[i] = {
+        ...body,
+        type: r.type,
+        sessionId,
+        seq: r.seq,
+        ts: r.created_at,
+      } as AgentEvent;
+    }
+    return out;
+  }
+
+  /**
+   * Sérialise directement le tableau JSON des événements d'une session sans `JSON.parse` / `JSON.stringify`
+   * des gros payloads (ex. `tool.result` de plusieurs Mo) : identique au fil près à `JSON.stringify(replay())`.
+   */
+  replayEventsJson(sessionId: string, afterSeq?: number): string {
+    const rows = this.replayRows(sessionId, afterSeq);
+    if (rows.length === 0) return '[]';
+    const sidJson = JSON.stringify(sessionId);
+    const parts: string[] = new Array(rows.length);
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i]!;
+      const p = r.payload;
+      if (p.length >= 2 && p.charCodeAt(0) === 123 && p.charCodeAt(p.length - 1) === 125) {
+        const prefix = `{"type":${JSON.stringify(r.type)},"sessionId":${sidJson},"seq":${r.seq},"ts":${r.created_at}`;
+        parts[i] = p.length === 2 ? `${prefix}}` : `${prefix},${p.slice(1)}`;
+      } else {
+        parts[i] = JSON.stringify({
+          ...(JSON.parse(p) as Record<string, unknown>),
           type: r.type,
-          sessionId: r.sessionId,
+          sessionId,
           seq: r.seq,
-          ts: r.createdAt,
-          ...JSON.parse(r.payload),
-        }),
-      );
+          ts: r.created_at,
+        });
+      }
+    }
+    return `[${parts.join(',')}]`;
   }
 
   /** Dernier numéro de séquence enregistré pour une session (-1 si aucun événement). */
   getLastEventSeq(sessionId: string): number {
+    if (this.raw) {
+      this.stmtMaxSeq ??= this.raw.prepare(
+        'SELECT MAX(seq) AS m FROM events WHERE session_id = ?',
+      );
+      const row = this.stmtMaxSeq.get(sessionId) as { m: number | null } | undefined;
+      return row?.m ?? -1;
+    }
     const row = this.db
       .select({ m: max(events.seq) })
       .from(events)

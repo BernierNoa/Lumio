@@ -95,6 +95,11 @@ export class SessionManager {
   /** Garde-fous anti-boucle pour la compaction automatique entre deux tours. */
   private readonly autoCompacting = new Set<string>();
   private readonly lastAutoCompactSeq = new Map<string, number>();
+  /** Tampon de regroupement des `message.delta` pendant le streaming (réduit SQLite + frames WS). */
+  private readonly pendingDeltas = new Map<
+    string,
+    { messageId: string; text: string; timer: ReturnType<typeof setTimeout> }
+  >();
 
   constructor(
     private readonly repo: Repo,
@@ -141,6 +146,8 @@ export class SessionManager {
       voiceConcisePrompt?: () => boolean;
       /** Notifié quand un tour d'agent se termine (statut repassé à idle/error). */
       onTurnCompleted?: (session: SessionInfo, reason: string) => void;
+      /** Regroupement des `message.delta` consécutifs (ms). 0 = désactivé (défaut). */
+      deltaCoalesceMs?: number;
     } = {},
   ) {}
 
@@ -208,7 +215,19 @@ export class SessionManager {
   }
 
   get(sessionId: string, afterSeq?: number): { session: SessionInfo; events: AgentEvent[] } {
+    this.flushDelta(sessionId);
     return { session: this.require(sessionId), events: this.repo.replay(sessionId, afterSeq) };
+  }
+
+  getRawEventsJson(
+    sessionId: string,
+    afterSeq?: number,
+  ): { session: SessionInfo; eventsJson: string } {
+    this.flushDelta(sessionId);
+    return {
+      session: this.require(sessionId),
+      eventsJson: this.repo.replayEventsJson(sessionId, afterSeq),
+    };
   }
 
   isRunning(sessionId: string): boolean {
@@ -652,6 +671,7 @@ export class SessionManager {
 
   async interrupt(sessionId: string): Promise<void> {
     this.require(sessionId);
+    this.flushDelta(sessionId);
     await this.options.orchestrator?.onInterrupt?.(sessionId);
     const live = this.requireLive(sessionId);
     await this.guard(sessionId, live, () => live.adapterSession.interrupt());
@@ -797,6 +817,7 @@ export class SessionManager {
   /** Ferme l'adaptateur (la session et son historique restent en base, reprenables). */
   async close(sessionId: string): Promise<void> {
     this.require(sessionId);
+    this.flushDelta(sessionId);
     await this.options.orchestrator?.onInterrupt?.(sessionId);
     const live = this.live.get(sessionId);
     if (!live) return;
@@ -809,6 +830,7 @@ export class SessionManager {
 
   async delete(sessionId: string): Promise<void> {
     this.require(sessionId);
+    this.dropDelta(sessionId);
     await this.options.orchestrator?.onInterrupt?.(sessionId);
     const live = this.live.get(sessionId);
     this.live.delete(sessionId);
@@ -836,8 +858,47 @@ export class SessionManager {
     return live;
   }
 
+  private flushDelta(sessionId: string): void {
+    const pending = this.pendingDeltas.get(sessionId);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    this.pendingDeltas.delete(sessionId);
+    if (!this.repo.getSession(sessionId)) return;
+    const event = this.repo.appendEvent(sessionId, {
+      type: 'message.delta',
+      messageId: pending.messageId,
+      text: pending.text,
+    });
+    this.broadcast(event);
+  }
+
+  private dropDelta(sessionId: string): void {
+    const pending = this.pendingDeltas.get(sessionId);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    this.pendingDeltas.delete(sessionId);
+  }
+
   /** Persiste puis diffuse. Met à jour le statut en fonction de l'événement. */
   private emit(sessionId: string, draft: AgentEventDraft, live: Live): void {
+    const coalesceMs = this.options.deltaCoalesceMs ?? 0;
+    if (coalesceMs > 0 && draft.type === 'message.delta') {
+      const existing = this.pendingDeltas.get(sessionId);
+      if (existing && existing.messageId === draft.messageId) {
+        existing.text += draft.text;
+        return;
+      }
+      if (existing) this.flushDelta(sessionId);
+      const timer = setTimeout(() => this.flushDelta(sessionId), coalesceMs);
+      timer.unref?.();
+      this.pendingDeltas.set(sessionId, {
+        messageId: draft.messageId,
+        text: draft.text,
+        timer,
+      });
+      return;
+    }
+    this.flushDelta(sessionId);
     // Enrichit `turn.completed` avec le modèle actif de la session s'il n'est pas déjà annoncé par l'adaptateur.
     let toPersist = draft;
     if (draft.type === 'turn.completed' && !draft.model) {
@@ -1016,6 +1077,7 @@ export class SessionManager {
       this.live.delete(sessionId);
       await live.adapterSession.close().catch(() => undefined);
     }
+    this.dropDelta(sessionId);
     this.repo.truncateEventsAfter(sessionId, maxSeq);
     const remaining = this.repo.replay(sessionId);
     const summaryText = buildTranscriptForSummary(remaining, 12_000);

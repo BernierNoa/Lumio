@@ -443,6 +443,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     media,
     autoCompactRatio: () => settings.get().autoCompactRatio,
     voiceConcisePrompt: () => settings.get().voiceConcisePrompt,
+    deltaCoalesceMs: isFakeOnly || process.env['VITEST'] ? 0 : 40,
     onTurnCompleted: (finished, reason) => {
       scheduleAutoExtract(finished.id);
       if (ref.kanban?.handleTurnCompleted(finished, reason)) {
@@ -964,10 +965,11 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws));
   });
 
+  const strictWire = Boolean(process.env['VITEST'] || process.env['LUMIO_STRICT_WIRE']);
   const send = (ws: WebSocket, message: ServerMessage): void => {
     if (ws.readyState !== ws.OPEN) return;
     try {
-      ws.send(encodeServerMessage(message));
+      ws.send(strictWire ? encodeServerMessage(message) : JSON.stringify(message));
     } catch (e) {
       // Sortie invalide = bug du cœur : on le signale au client plutôt que de l'ignorer.
       logger.error('message serveur invalide', {
@@ -1149,6 +1151,18 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     try {
       const message = decodeClientMessage(raw);
       id = message.id;
+      if (!strictWire && message.type === 'session.get') {
+        const { session, eventsJson } = manager.getRawEventsJson(
+          message.sessionId,
+          message.afterSeq,
+        );
+        if (ws.readyState === ws.OPEN) {
+          ws.send(
+            `{"type":"reply","id":${JSON.stringify(message.id)},"command":"session.get","data":{"session":${JSON.stringify(session)},"events":${eventsJson}}}`,
+          );
+        }
+        return;
+      }
       send(ws, await dispatch(message));
     } catch (e) {
       const err =

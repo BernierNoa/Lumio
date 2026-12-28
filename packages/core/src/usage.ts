@@ -96,6 +96,9 @@ function localMidnight(ts: number, utcOffsetMinutes: number): number {
  */
 export class UsageService {
   private readonly probedLimits = new Map<string, UsageLimit>();
+  private stmtSummary: Database.Statement | undefined;
+  private stmtRolling: Database.Statement | undefined;
+  private stmtLimits: Database.Statement | undefined;
 
   constructor(
     private readonly raw: Database.Database,
@@ -108,16 +111,15 @@ export class UsageService {
   ): UsageSummary {
     const { days, utcOffsetMinutes: off, provider: filterProvider } = opts;
     const since = localMidnight(now, off) - (days - 1) * DAY_MS;
-    const rows = this.raw
-      .prepare(
-        `SELECT e.created_at, e.payload, s.id AS session_id, s.provider, s.model AS session_model,
-                s.kind, s.title, s.project_id, p.name AS project_name
-           FROM events e
-           JOIN sessions s ON s.id = e.session_id
-           LEFT JOIN projects p ON p.id = s.project_id
-          WHERE e.type = 'turn.completed' AND e.created_at >= ?`,
-      )
-      .all(since) as TurnRow[];
+    this.stmtSummary ??= this.raw.prepare(
+      `SELECT e.created_at, e.payload, s.id AS session_id, s.provider, s.model AS session_model,
+              s.kind, s.title, s.project_id, p.name AS project_name
+         FROM events e
+         JOIN sessions s ON s.id = e.session_id
+         LEFT JOIN projects p ON p.id = s.project_id
+        WHERE e.type = 'turn.completed' AND e.created_at >= ?`,
+    );
+    const rows = this.stmtSummary.all(since) as TurnRow[];
 
     const totals = empty();
     const byDay = new Map<string, UsageTotals>();
@@ -202,14 +204,13 @@ export class UsageService {
   rollingByProvider(now = Date.now()): ProviderRollingUsage[] {
     const since7d = Math.max(0, now - SEVEN_DAY_MS);
     const since5h = Math.max(0, now - FIVE_HOUR_MS);
-    const rows = this.raw
-      .prepare(
-        `SELECT e.created_at, e.payload, s.provider
-           FROM events e
-           JOIN sessions s ON s.id = e.session_id
-          WHERE e.type = 'turn.completed' AND e.created_at >= ?`,
-      )
-      .all(since7d) as RollingRow[];
+    this.stmtRolling ??= this.raw.prepare(
+      `SELECT e.created_at, e.payload, s.provider
+         FROM events e
+         JOIN sessions s ON s.id = e.session_id
+        WHERE e.type = 'turn.completed' AND e.created_at >= ?`,
+    );
+    const rows = this.stmtRolling.all(since7d) as RollingRow[];
 
     const map = new Map<Provider, ProviderRollingUsage>(
       ALL_PROVIDERS.map((provider) => [
@@ -253,14 +254,13 @@ export class UsageService {
 
   /** Dernière valeur connue de chaque fenêtre de limite (journal SQLite + rollouts Codex + sondes manuelles). */
   limits(now = Date.now()): UsageLimit[] {
-    const rows = this.raw
-      .prepare(
-        `SELECT e.created_at, e.payload, e.session_id, e.seq, s.provider
-           FROM events e JOIN sessions s ON s.id = e.session_id
-          WHERE e.type = 'rate.limit'
-          ORDER BY e.created_at DESC, e.id DESC LIMIT 200`,
-      )
-      .all() as Array<{
+    this.stmtLimits ??= this.raw.prepare(
+      `SELECT e.created_at, e.payload, e.session_id, e.seq, s.provider
+         FROM events e JOIN sessions s ON s.id = e.session_id
+        WHERE e.type = 'rate.limit'
+        ORDER BY e.created_at DESC, e.id DESC LIMIT 200`,
+    );
+    const rows = this.stmtLimits.all() as Array<{
       created_at: number;
       payload: string;
       session_id: string;

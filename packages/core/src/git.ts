@@ -12,10 +12,22 @@ import {
   type GitStash,
   type GitStatus,
 } from '@lumio/protocol';
-import { existsSync, lstatSync, readFileSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
+import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { simpleGit, type SimpleGit } from 'simple-git';
 import { isInside, pathKey } from './projects';
+
+const UNTRACKED_CACHE_MAX = 2000;
+const untrackedStatsCache = new Map<string, { mtimeMs: number; size: number; entry: NumstatEntry }>();
 
 /** Limites : le renderer ne doit jamais recevoir de quoi geler l'interface. */
 export const MAX_DIFF_BYTES = 512 * 1024;
@@ -93,6 +105,7 @@ function statusOf(x: string, y: string): GitFile['status'] {
 export function parseStatusV2(out: string): {
   branch: string | null;
   detached: boolean;
+  hasHead: boolean;
   upstream: string | null;
   ahead: number;
   behind: number;
@@ -155,7 +168,15 @@ export function parseStatusV2(out: string): {
     }
   }
   if (detached && oid && oid !== '(initial)') branch = oid.slice(0, 7);
-  return { branch, detached, upstream, ahead, behind, entries };
+  return {
+    branch,
+    detached,
+    hasHead: Boolean(oid && oid !== '(initial)'),
+    upstream,
+    ahead,
+    behind,
+    entries,
+  };
 }
 
 export interface NumstatEntry {
@@ -486,8 +507,26 @@ export class ProjectGit {
     }
   }
 
+  /** Chemin du dossier `.git` local sans lancer `git` (dossier ou fichier `gitdir:` de worktree). */
+  private resolveLocalGitDir(): string | null {
+    const dotGit = path.join(this.root, '.git');
+    if (!existsSync(dotGit)) return null;
+    try {
+      const st = statSync(dotGit);
+      if (st.isDirectory()) return dotGit;
+      if (st.isFile()) {
+        const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(dotGit, 'utf8'));
+        return m?.[1] ? path.resolve(this.root, m[1].trim()) : null;
+      }
+    } catch {
+      /* ignore */
+    }
+    return null;
+  }
+
   /** `repo` | `not_repo` | `nested` (dossier dans un dépôt parent). */
   async state(): Promise<'repo' | 'not_repo' | 'nested'> {
+    if (this.resolveLocalGitDir()) return 'repo';
     let top: string;
     try {
       top = (await this.git.raw(['rev-parse', '--show-toplevel'])).trim();
@@ -521,41 +560,46 @@ export class ProjectGit {
     const state = await this.state();
     if (state !== 'repo')
       return { state, branch: null, detached: false, files: [], truncated: false };
-    const out = await this.rawOut([
-      'status',
-      '--porcelain=v2',
-      '--branch',
-      '-z',
-      '--untracked-files=all',
+    // Lance `status` et `diff HEAD --numstat` en parallèle (2 spawns au lieu de 5 séquentiels).
+    const [out, headDiffOut] = await Promise.all([
+      this.rawOut(['status', '--porcelain=v2', '--branch', '-z', '--untracked-files=all']),
+      this.rawOut(['diff', 'HEAD', '--numstat', '-z', '--no-ext-diff', '--no-textconv']).catch(
+        () => null,
+      ),
     ]);
-    const { branch, detached, upstream, ahead, behind, entries } = parseStatusV2(out);
-    const head = await this.hasHead();
+    const { branch, detached, hasHead, upstream, ahead, behind, entries } = parseStatusV2(out);
     const operation = await this.operation();
-    const numstat = parseNumstat(
-      await this.rawOut([
-        'diff',
-        head ? 'HEAD' : EMPTY_TREE,
-        '--numstat',
-        '-z',
-        '--no-ext-diff',
-        '--no-textconv',
-      ]).catch(() => ''),
-    );
+    const diffOut =
+      hasHead && headDiffOut !== null
+        ? headDiffOut
+        : !hasHead && entries.length > 0
+          ? await this.rawOut([
+              'diff',
+              EMPTY_TREE,
+              '--numstat',
+              '-z',
+              '--no-ext-diff',
+              '--no-textconv',
+            ]).catch(() => '')
+          : '';
+    const numstat = parseNumstat(diffOut);
     const truncated = entries.length > MAX_FILES;
-    const files: GitFile[] = entries.slice(0, MAX_FILES).map((e) => {
-      let n = numstat.get(e.path);
-      if (!n && e.status === 'untracked') n = this.untrackedStats(e.path);
-      return {
-        path: e.path,
-        ...(e.oldPath ? { oldPath: e.oldPath } : {}),
-        status: e.status,
-        staged: e.staged,
-        unstaged: e.unstaged,
-        additions: n?.additions ?? 0,
-        deletions: n?.deletions ?? 0,
-        binary: n?.binary ?? false,
-      };
-    });
+    const files: GitFile[] = await Promise.all(
+      entries.slice(0, MAX_FILES).map(async (e) => {
+        let n = numstat.get(e.path);
+        if (!n && e.status === 'untracked') n = await this.untrackedStatsAsync(e.path);
+        return {
+          path: e.path,
+          ...(e.oldPath ? { oldPath: e.oldPath } : {}),
+          status: e.status,
+          staged: e.staged,
+          unstaged: e.unstaged,
+          additions: n?.additions ?? 0,
+          deletions: n?.deletions ?? 0,
+          binary: n?.binary ?? false,
+        };
+      }),
+    );
     files.sort((a, b) => a.path.localeCompare(b.path));
     return { state, branch, detached, files, truncated, upstream, ahead, behind, operation };
   }
@@ -569,22 +613,35 @@ export class ProjectGit {
       ['CHERRY_PICK_HEAD', 'cherry-pick'],
       ['REVERT_HEAD', 'revert'],
     ];
-    const gitDir = (await this.rawOut(['rev-parse', '--absolute-git-dir']).catch(() => '')).trim();
+    const gitDir =
+      this.resolveLocalGitDir() ??
+      (await this.rawOut(['rev-parse', '--absolute-git-dir']).catch(() => '')).trim();
     if (!gitDir) return null;
     for (const [name, op] of checks) if (existsSync(path.join(gitDir, name))) return op;
     return null;
   }
 
-  private untrackedStats(rel: string): NumstatEntry {
+  private async untrackedStatsAsync(rel: string): Promise<NumstatEntry> {
     try {
       const abs = path.join(this.root, ...rel.split('/'));
-      const st = lstatSync(abs);
+      const st = await lstat(abs);
       if (st.isSymbolicLink()) return { additions: 1, deletions: 0, binary: false };
       if (!st.isFile() || st.size > MAX_DIFF_BYTES)
         return { additions: 0, deletions: 0, binary: false };
-      const buf = readFileSync(abs);
-      if (looksBinary(buf)) return { additions: 0, deletions: 0, binary: true };
-      return { additions: countLines(buf.toString('utf8')), deletions: 0, binary: false };
+      const cached = untrackedStatsCache.get(abs);
+      if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+        return cached.entry;
+      }
+      const buf = await readFile(abs);
+      const entry: NumstatEntry = looksBinary(buf)
+        ? { additions: 0, deletions: 0, binary: true }
+        : { additions: countLines(buf.toString('utf8')), deletions: 0, binary: false };
+      if (untrackedStatsCache.size >= UNTRACKED_CACHE_MAX) {
+        const oldest = untrackedStatsCache.keys().next().value;
+        if (oldest !== undefined) untrackedStatsCache.delete(oldest);
+      }
+      untrackedStatsCache.set(abs, { mtimeMs: st.mtimeMs, size: st.size, entry });
+      return entry;
     } catch {
       return { additions: 0, deletions: 0, binary: false };
     }

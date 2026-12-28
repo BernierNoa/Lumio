@@ -3,15 +3,15 @@
 **Français** · [English](README.md)
 
 [![CI](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml/badge.svg)](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.5.0-8B7CF6)
+![Version](https://img.shields.io/badge/version-0.12.2-8B7CF6)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-22c55e)](LICENSE)
 ![Electron](https://img.shields.io/badge/Electron-45-47848F)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6)
 
-**Un seul poste de travail pour tes agents IA.** Lumio est une application desktop (Windows d'abord, Linux en développement) qui pilote **Claude Code**, **Codex CLI (ChatGPT)** et **Antigravity CLI (Gemini)** avec **tes abonnements personnels** : pas de clé API, et Lumio ne lit jamais tes identifiants.
+**Un seul poste de travail pour tes agents IA.** Lumio est une application desktop (Windows d'abord, Linux en développement) qui pilote **Claude Code**, **Codex CLI (ChatGPT)**, **Antigravity CLI (Gemini)**, **OpenCode** et **DeepSeek** avec **tes abonnements personnels** (sans clé API pour Claude, ChatGPT ni Gemini ; `DEEPSEEK_API_KEY` optionnelle pour DeepSeek) : Lumio ne lit jamais tes identifiants OAuth.
 
-Chat en streaming, sessions de code avec permissions validées dans l'interface, diff / terminal / commit, registre central de serveurs MCP, navigateur intégré que l'agent peut piloter, agents planifiés, serveurs distants, interface web (desktop & mobile) et voix 100 % locale.
+Chat en streaming, sessions de code avec permissions validées dans l'interface, worktrees Git isolés, Kanban & file autonome, mode Orchestrateur multi-modèles, diff / terminal / commit, registre central de serveurs MCP, navigateur intégré que l'agent peut piloter, agents nommés & planifiés, Workflows v2, Lumy (compagnon IA proactif), artéfacts privés partageables, serveurs distants, interface web (desktop & mobile) et voix 100 % locale.
 
 ![Espace Code : session d'agent, panneau Diff et outils Git intégrés](docs/screenshots/readme-code.png)
 
@@ -25,22 +25,26 @@ Chat en streaming, sessions de code avec permissions validées dans l'interface,
 
 **Chat**
 
-- Réponses en streaming, Markdown et coloration syntaxique, aperçu des pages HTML, SVG et documents Markdown générés (exécutés sans accès réseau).
-- **Projets du Chat** : instructions et documents (texte, code, PDF) partagés entre conversations ; images collées, PDF joints.
+- **Launchpad** centré avec cartes de reprise des conversations récentes, réponses en streaming, Markdown et coloration syntaxique, aperçu des pages HTML, SVG et documents Markdown générés (exécutés sans accès réseau).
+- **Artéfacts privés** avec liens de partage public révocables (serveur MCP `lumio_artifacts`, HTML/Markdown/SVG).
+- **Projets du Chat** : instructions et documents (texte, code, PDF) partagés entre conversations ; choix du fournisseur, du modèle et de l'effort au démarrage ; images collées, PDF joints.
 - Recherche globale, palette de commandes (`Ctrl+K`), barre d'effort, jauge de contexte et compaction (manuelle ou automatique).
 
 **Code**
 
-- Sessions de code sur un dossier local, en onglets ou côte à côte, plusieurs en parallèle.
+- Sessions de code sur un dossier local, en onglets ou côte à côte, plusieurs en parallèle, avec **worktrees Git isolés** et proposition de fusion groupée en fin de tour.
+- **Checkpoints & Rewind** : snapshot Git automatique avant chaque tour avec restauration en un clic (`↺ Revenir ici`), et commentaires inline dans le panneau Diff pour demander d'expliquer ou de modifier une ligne.
 - **Chaque action sensible passe par l'interface** : autoriser une fois, toujours pour la session, ou refuser ; modes Demander / Plan / Auto.
+- **Tableau Kanban & file autonome** : 4 colonnes (À faire / En cours / À relire / Terminé), exécution isolée en worktree (1 à 4 agents en parallèle), boucle de vérification / auto-fix, création de PR GitHub et suivi CI, et webhook d'issues (`POST /api/webhooks/kanban/:projectId`).
+- **Mode Orchestrateur multi-modèles** : délégation de sous-tâches en parallèle à un pool configurable de modèles ouvriers sur n'importe quel fournisseur actif, avec panneau de suivi temps réel.
 - Panneau Diff (unifié ou côte à côte), terminal intégré (`node-pty` + xterm.js), commit (et `--amend`) depuis l'application.
 - **Git complet** : historique des commits avec détail par fichier, branches (création, bascule, suppression), fetch / pull / push, remises (`stash`), reprise d'une fusion ou d'un rebase interrompu ; toute opération qui peut perdre des données est confirmée dans l'interface.
 
 **Fournisseurs**
 
-- Claude (Claude Agent SDK), ChatGPT (`codex exec --json`), Gemini (`agy`, stream-json), Ollama en local.
+- Claude (Claude Agent SDK), ChatGPT (`codex exec --json`), Gemini (`agy`, stream-json), **OpenCode** (CLI open source avec modèles gratuits ou `opencode auth login`), **DeepSeek** (via OpenCode + `DEEPSEEK_API_KEY`) et Ollama en local. OpenCode et DeepSeek s'installent et se configurent depuis Réglages → Fournisseurs.
 - L'interface s'adapte aux capacités déclarées par chaque adaptateur : ce qu'un fournisseur ne sait pas faire est désactivé et expliqué, jamais simulé. Tableau complet : [docs/providers.md](docs/providers.md).
-- Page **Quotas** : fenêtres de 5 h et hebdomadaires, détail des tokens par CLI et par modèle.
+- Page **Quotas** : fenêtres de 5 h et hebdomadaires, détail des tokens par CLI et par modèle, avec cache disque persistant pour une ouverture instantanée et un rafraîchissement en arrière-plan.
 
 **Outils**
 
@@ -48,26 +52,33 @@ Chat en streaming, sessions de code avec permissions validées dans l'interface,
 - **Navigateur intégré** (profil isolé) que l'agent peut piloter : navigation, lecture de page, clics, captures.
 - **Skills** : choix des skills présentés à l'agent pour réduire les tokens (−46 % mesurés au premier tour, voir [docs/skills-et-tokens.md](docs/skills-et-tokens.md)).
 
-**Agents**
+**Agents & Workflows**
 
-- Agents nommés avec leurs instructions, leur mission, leur contexte et leurs outils MCP ; lancement à la demande ou **planifié (cron)**, notification système en fin d'exécution, échanges entre agents (`ask_agent`).
+- Agents nommés (chat ou rattachés à un projet code) avec leurs instructions, leur mission, leur contexte, leur accès mémoire et leurs outils MCP ; lancement à la demande ou **planifié (cron)**, notification système en fin d'exécution, échanges entre agents (`ask_agent`).
+- **Workflows v2** : déclencheurs manuel, cron ou **webhook** (secret haché, modes sync/async) ; étapes `ai`, `agent`, `http`, `condition`, `transform`, `branch`, `parallel` et **validation humaine** (`approval`) ; sorties JSON structurées (`outputSchema`, MCP `lumio_workflows`). Voir [docs/workflows.md](docs/workflows.md).
+
+**Lumy (compagnon IA proactif)**
+
+- Espace dédié centré sur une présence Canvas animée à 60 fps (`orb`, `spark`, `prism`, `halo`) avec mode vocal intégré (Push-to-Talk ou mains-libres VAD avec interruption), sous-titres en direct et validations en un clic.
+- Scènes holographiques animées en direct (`diagram`, `telemetry`, `metrics`, `timeline`, `spotlight`, `code`, `html`), missions en arrière-plan, routines cron, heartbeat proactif, boîte de réception et Espaces vivants.
+- Accès intégral aux outils MCP internes (`lumio_lumy`, `lumio_memory`, `lumio_agents`, `lumio_workflows`, `lumio_artifacts`, `lumio_orchestrator`, `lumio_browser`) et pilotage direct des sessions de code (`lumio_code_start`, `lumio_session_send`, `lumio_session_wait`, `lumio_session_interrupt`).
 
 **Au-delà du PC**
 
 - **Serveurs distants** : Lumio installe son cœur sur un VPS par SSH (empreinte de clé d'hôte vérifiée) et affiche ses projets, sessions, terminal et fichiers ; les sessions continuent quand le PC est éteint. Voir [docs/remote.md](docs/remote.md).
-- **Interface web** : le cœur d'un serveur peut servir l'interface à un navigateur (PC sans l'app, tablette, téléphone) derrière un reverse proxy HTTPS. Voir [docs/web.md](docs/web.md).
+- **Interface web** : le cœur d'un serveur peut servir l'interface à un navigateur (PC sans l'app, tablette, téléphone) derrière un reverse proxy HTTPS, avec **notifications Web Push (VAPID)** et widget de résumé du jour. Voir [docs/web.md](docs/web.md).
 
 **Voix (v0.3.0)**
 
 - Synthèse Piper TTS (7 voix neurales FR/EN) et reconnaissance whisper.cpp, **100 % locales et gratuites** : dictée, lecture des réponses, Chat vocal avec détection de la voix et interruption. Voir [docs/voice.md](docs/voice.md).
 
-**Mémoire (v0.5.0)**
+**Mémoire (v0.5.0 → v0.6.1)**
 
-- Faits durables (préférences, décisions, conventions) retenus d'une conversation à l'autre, globaux ou par projet ; résumé borné (~400 tokens) injecté au démarrage des sessions, page Mémoire pour les consulter, exporter et importer.
+- Mémoire cognitive en 3 couches (**Core**, **Sémantique**, **Épisodique**) avec embeddings locaux multilingues FR/EN (Model2Vec, zéro dépendance native) fusionnés avec FTS5, injection Just-in-Time `<lumio_memory>`, extraction automatique avec annulation en 1 clic, consolidation (« Dreaming »), outil MCP `recall_sessions`, et page Mémoire (simulateur, corbeille/historique, graphe d'entités, import Markdown/Obsidian).
 
 **Application**
 
-- Mise à jour automatique, thèmes, raccourcis clavier (`Ctrl+/`), notifications système.
+- Interface Bento flottante avec barre de commande supérieure (réductible via `Ctrl+Maj+H`) et lanceur Outils, 15 thèmes (contraste WCAG AA vérifié), fenêtres multiples, mémorisation de la fenêtre, menu natif, icône de zone de notification et menu contextuel, mise à jour automatique, raccourcis clavier (`Ctrl+/`) et notifications système.
 
 ## Architecture
 
@@ -75,7 +86,7 @@ Chat en streaming, sessions de code avec permissions validées dans l'interface,
 ┌──────────────── Electron ─────────────────┐
 │ main  : fenêtre, safeStorage, supervision │──utilityProcess──▶ cœur (Node, sans Electron)
 │ preload (minimal)                         │                    ├─ WebSocket 127.0.0.1 + jeton 256 bits
-│ renderer (React, sandbox) ── WebSocket ───┼───────────────────▶├─ SessionManager · adaptateurs (Claude, Codex, Gemini, Ollama)
+│ renderer (React, sandbox) ── WebSocket ───┼───────────────────▶├─ SessionManager · adaptateurs (Claude, Codex, Gemini, OpenCode, Ollama)
 └───────────────────────────────────────────┘                    ├─ SQLite (Drizzle) · git · node-pty
                                                                  ├─ registre MCP · SecretStore (pont → safeStorage)
                                                                  └─ voix locale (Piper, whisper.cpp)
@@ -101,16 +112,16 @@ Modèle de sécurité détaillé : [docs/security.md](docs/security.md). Plan de
 
 ## Stack
 
-| Rôle        | Technologie                                                               |
-| ----------- | ------------------------------------------------------------------------- |
-| Monorepo    | pnpm workspaces, TypeScript strict                                        |
-| Application | Electron 45, electron-vite, electron-builder (NSIS), electron-updater     |
-| Interface   | React 19, Tailwind CSS 4, xterm.js, Shiki                                 |
-| Agents      | `@anthropic-ai/claude-agent-sdk`, Codex CLI, Antigravity CLI, Ollama      |
-| Données     | SQLite (`better-sqlite3` + Drizzle ORM, migrations versionnées)           |
-| Système     | `node-pty`, `simple-git`, `ssh2`, `safeStorage`                           |
-| MCP         | `@modelcontextprotocol/sdk`                                               |
-| Qualité     | Vitest (60+ fichiers de tests), Playwright sur Electron, ESLint, Prettier |
+| Rôle        | Technologie                                                                             |
+| ----------- | --------------------------------------------------------------------------------------- |
+| Monorepo    | pnpm workspaces, TypeScript strict                                                      |
+| Application | Electron 45, electron-vite, electron-builder (NSIS), electron-updater                   |
+| Interface   | React 19, Tailwind CSS 4, xterm.js, Shiki                                               |
+| Agents      | `@anthropic-ai/claude-agent-sdk`, Codex CLI, Antigravity CLI, OpenCode/DeepSeek, Ollama |
+| Données     | SQLite (`better-sqlite3` + Drizzle ORM, migrations versionnées)                         |
+| Système     | `node-pty`, `simple-git`, `ssh2`, `safeStorage`                                         |
+| MCP         | `@modelcontextprotocol/sdk`                                                             |
+| Qualité     | Vitest (100+ fichiers de tests), Playwright sur Electron, ESLint, Prettier              |
 
 La CI (GitHub Actions, Windows) enchaîne lint, typecheck, tests, build, chargement de `node-pty` dans Electron, tests e2e Playwright avec un moteur factice, puis un test de démarrage de l'application empaquetée. Un tag `vX.Y.Z` produit l'installateur Windows et le paquet serveur Linux.
 
@@ -144,7 +155,7 @@ pnpm --filter @lumio/desktop pack:dir && pnpm --filter @lumio/desktop smoke:pack
 
 - Développé principalement sous Linux : plusieurs parcours Windows (installation, ConPTY, DPAPI) restent à valider en conditions réelles.
 - Installateur non signé et volumineux (~280 Mo, à cause du binaire Claude Code embarqué par le SDK).
-- Codex et Gemini n'ont que des permissions statiques en mode non interactif (pas de validation outil par outil).
+- Codex, Gemini, OpenCode et DeepSeek n'ont que des permissions statiques en mode non interactif (pas de validation outil par outil).
 - Usage **personnel** : chaque CLI est lancé tel quel, sur action de l'utilisateur, avec son propre abonnement.
 
 Liste complète : [docs/known-limits.md](docs/known-limits.md).
@@ -155,4 +166,4 @@ Voir [CONTRIBUTING.md](CONTRIBUTING.md). Vulnérabilité : [SECURITY.md](SECURIT
 
 ## Documentation
 
-[Fournisseurs](docs/providers.md) · [Sécurité](docs/security.md) · [Serveurs distants](docs/remote.md) · [Interface web](docs/web.md) · [Voix](docs/voice.md) · [Navigateur](docs/browser.md) · [Secrets MCP](docs/mcp-secrets.md) · [Skills et tokens](docs/skills-et-tokens.md) · [Mises à jour](docs/updates.md) · [Limites connues](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Spikes fournisseurs](docs/spikes-providers.md) · [Checklist MVP](docs/mvp-checklist.md) · Notes de version : [v0.5.0](docs/release-notes-v0.5.0.md) · [Contribuer](CONTRIBUTING.md) · [Sécurité](SECURITY.md) · Licence : [MIT](LICENSE)
+[Fournisseurs](docs/providers.md) · [Workflows](docs/workflows.md) · [Sécurité](docs/security.md) · [Serveurs distants](docs/remote.md) · [Interface web](docs/web.md) · [Voix](docs/voice.md) · [Navigateur](docs/browser.md) · [Secrets MCP](docs/mcp-secrets.md) · [Skills et tokens](docs/skills-et-tokens.md) · [Mises à jour](docs/updates.md) · [Limites connues](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Spikes fournisseurs](docs/spikes-providers.md) · [Checklist MVP](docs/mvp-checklist.md) · Notes de version : [v0.12.2](docs/release-notes-v0.12.2.md) · [Contribuer](CONTRIBUTING.md) · [Sécurité](SECURITY.md) · Licence : [MIT](LICENSE)

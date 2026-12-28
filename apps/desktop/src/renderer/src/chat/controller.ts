@@ -387,6 +387,7 @@ export class ChatController {
     text: string,
     attachments: string[] = [],
     mediaIds: string[] = [],
+    voiceMode?: boolean,
   ): Promise<void> {
     const t = text.trim();
     if (!t && mediaIds.length === 0) return;
@@ -397,6 +398,7 @@ export class ChatController {
         text: t,
         ...(attachments.length ? { attachments } : {}),
         ...(mediaIds.length ? { media: mediaIds } : {}),
+        ...(voiceMode ? { voiceMode: true } : {}),
       });
     } catch (e) {
       this.fail(e);

@@ -142,6 +142,7 @@ export function createRuntime(): Runtime {
     // Serveur distant ou interface web : sélecteur de dossiers du cœur (`fs.listDirs`), pas le sélecteur natif.
     machine || isWeb() ? remote.pickFolder() : window.lumio.pickFolder(),
   );
+  const voice = new VoiceController(client, store, controller);
   return {
     store,
     client,
@@ -158,11 +159,16 @@ export function createRuntime(): Runtime {
     memory: new MemoryController(client),
     projects: new ProjectsController(client, store, getEngine),
     agents: new AgentsController(client, store, (id) => controller.select(id)),
-    lumy: new LumyController(client, store, (id) => controller.select(id)),
+    lumy: new LumyController(client, store, (id) => controller.select(id), (action) => {
+      if (action.type === 'speak') voice.speakText(action.text);
+      else if (action.type === 'navigate' && action.route === 'code' && action.sessionId) {
+        void controller.selectCode(action.sessionId);
+      }
+    }),
     workflows: new WorkflowsController(client, store),
     artifacts: new ArtifactsController(client, store),
     usage: new UsageController(client),
-    voice: new VoiceController(client, store, controller),
+    voice,
     engine: getEngine,
   };
 }

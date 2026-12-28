@@ -281,6 +281,188 @@ export const LumySpaceDraft = z
 export type LumySpaceDraft = z.infer<typeof LumySpaceDraft>;
 export type LumySpaceDraftInput = z.input<typeof LumySpaceDraft>;
 
+export const LumyStageTone = z.enum(['accent', 'ok', 'warn', 'danger']);
+export type LumyStageTone = z.infer<typeof LumyStageTone>;
+
+export const LumyStageStep = z.object({
+  title: z.string().trim().min(1).max(160),
+  caption: z.string().max(1_000).default(''),
+  highlight: z.string().max(160).optional(),
+});
+export type LumyStageStep = z.infer<typeof LumyStageStep>;
+
+export const LumyStageDiagramNode = z.object({
+  id: z.string().min(1).max(64),
+  label: z.string().trim().min(1).max(120),
+  sublabel: z.string().max(200).optional(),
+  kind: z.enum(['core', 'service', 'data', 'agent', 'action', 'warn']).default('service'),
+  status: z.enum(['active', 'ok', 'warn', 'error', 'idle']).default('idle'),
+  /** Coordonnées normalisées optionnelles (0..100) ; disposition auto si omis. */
+  x: z.number().min(0).max(100).optional(),
+  y: z.number().min(0).max(100).optional(),
+});
+export type LumyStageDiagramNode = z.infer<typeof LumyStageDiagramNode>;
+
+export const LumyStageDiagramEdge = z.object({
+  from: z.string().min(1).max(64),
+  to: z.string().min(1).max(64),
+  label: z.string().max(80).optional(),
+  animated: z.boolean().default(true),
+  tone: LumyStageTone.default('accent'),
+});
+export type LumyStageDiagramEdge = z.infer<typeof LumyStageDiagramEdge>;
+
+export const LumyStageMetric = z.object({
+  id: z.string().min(1).max(64),
+  label: z.string().trim().min(1).max(120),
+  value: z.number(),
+  max: z.number().positive().optional(),
+  displayValue: z.string().max(80).optional(),
+  unit: z.string().max(24).optional(),
+  trend: z.string().max(40).optional(),
+  tone: LumyStageTone.default('accent'),
+});
+export type LumyStageMetric = z.infer<typeof LumyStageMetric>;
+
+export const LumyStageTimelineItem = z.object({
+  id: z.string().min(1).max(64),
+  title: z.string().trim().min(1).max(160),
+  detail: z.string().max(600).default(''),
+  time: z.string().max(64).optional(),
+  status: z.enum(['done', 'active', 'pending', 'error']).default('pending'),
+});
+export type LumyStageTimelineItem = z.infer<typeof LumyStageTimelineItem>;
+
+export const LumyStageCallout = z.object({
+  label: z.string().trim().min(1).max(80),
+  value: z.string().trim().min(1).max(240),
+  tone: LumyStageTone.default('accent'),
+});
+export type LumyStageCallout = z.infer<typeof LumyStageCallout>;
+
+export const LumyStageScene = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('html'),
+    /** HTML autonome (Canvas 2D/WebGL, SVG, CSS, JS) exécuté en iframe isolée. */
+    html: z.string().min(1).max(400_000),
+    /** Chemin HTTP servi par le cœur (`/artifact/<id>`) pour exécuter les scripts en sandbox. */
+    previewPath: z.string().max(200).nullable().optional(),
+    caption: z.string().max(1_000).optional(),
+    steps: z.array(LumyStageStep).max(12).optional(),
+    activeStep: z.number().int().min(0).optional(),
+  }),
+  z.object({
+    kind: z.literal('diagram'),
+    subtitle: z.string().max(240).optional(),
+    nodes: z.array(LumyStageDiagramNode).min(1).max(32),
+    edges: z.array(LumyStageDiagramEdge).max(64).default([]),
+    activeNodeId: z.string().max(64).optional(),
+    caption: z.string().max(1_000).optional(),
+  }),
+  z.object({
+    kind: z.literal('telemetry'),
+    subtitle: z.string().max(240).optional(),
+    cpuPercent: z.number().min(0).max(100).optional(),
+    memUsedMb: z.number().min(0).optional(),
+    memTotalMb: z.number().positive().optional(),
+    uptimeSec: z.number().min(0).optional(),
+    platform: z.string().max(64).optional(),
+    activeSessions: z.number().int().min(0).optional(),
+    activeTasks: z.number().int().min(0).optional(),
+    providers: z
+      .array(
+        z.object({
+          id: z.string().max(40),
+          label: z.string().max(80),
+          status: z.string().max(40),
+        }),
+      )
+      .max(16)
+      .optional(),
+    metrics: z.array(LumyStageMetric).max(12).optional(),
+    caption: z.string().max(1_000).optional(),
+  }),
+  z.object({
+    kind: z.literal('metrics'),
+    subtitle: z.string().max(240).optional(),
+    layout: z.enum(['bars', 'radial', 'grid']).default('bars'),
+    items: z.array(LumyStageMetric).min(1).max(20),
+    caption: z.string().max(1_000).optional(),
+  }),
+  z.object({
+    kind: z.literal('timeline'),
+    subtitle: z.string().max(240).optional(),
+    items: z.array(LumyStageTimelineItem).min(1).max(20),
+    activeIndex: z.number().int().min(0).optional(),
+    caption: z.string().max(1_000).optional(),
+  }),
+  z.object({
+    kind: z.literal('spotlight'),
+    subtitle: z.string().max(240).optional(),
+    headline: z.string().trim().min(1).max(240),
+    body: z.string().max(10_000).default(''),
+    svg: z.string().max(200_000).optional(),
+    callouts: z.array(LumyStageCallout).max(8).optional(),
+    steps: z.array(LumyStageStep).max(12).optional(),
+    activeStep: z.number().int().min(0).optional(),
+    caption: z.string().max(1_000).optional(),
+  }),
+  z.object({
+    kind: z.literal('code'),
+    subtitle: z.string().max(240).optional(),
+    language: z.string().max(40).default('text'),
+    filename: z.string().max(240).optional(),
+    code: z.string().min(1).max(100_000),
+    highlightLines: z.array(z.number().int().positive()).max(100).optional(),
+    annotations: z
+      .array(z.object({ line: z.number().int().positive(), text: z.string().max(300) }))
+      .max(24)
+      .optional(),
+    caption: z.string().max(1_000).optional(),
+  }),
+]);
+export type LumyStageScene = z.infer<typeof LumyStageScene>;
+export type LumyStageSceneInput = z.input<typeof LumyStageScene>;
+
+export const LumyStagePresentation = z.object({
+  id: z.string(),
+  title: z.string().trim().min(1).max(160),
+  scene: LumyStageScene,
+  pinned: z.boolean().default(false),
+  createdAt: z.number().int(),
+  updatedAt: z.number().int(),
+});
+export type LumyStagePresentation = z.infer<typeof LumyStagePresentation>;
+
+/** Action temps réel déclenchée par Lumy dans l'interface Lumio (navigation, synthèse vocale, alerte). */
+export const LumyUiAction = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('navigate'),
+    route: z.enum([
+      'chat',
+      'projects',
+      'lumy',
+      'agents',
+      'code',
+      'browser',
+      'tools',
+      'usage',
+      'servers',
+      'workflows',
+      'artifacts',
+      'memory',
+      'settings',
+    ]),
+    sessionId: z.string().optional(),
+    projectId: z.string().optional(),
+  }),
+  z.object({
+    type: z.literal('speak'),
+    text: z.string().trim().min(1).max(4_000),
+  }),
+]);
+export type LumyUiAction = z.infer<typeof LumyUiAction>;
+
 export const LumySnapshot = z.object({
   profile: LumyProfile,
   status: LumyStatusSummary,
@@ -294,5 +476,7 @@ export const LumySnapshot = z.object({
   approvals: z.array(LumyApproval),
   inbox: z.array(LumyInboxItem),
   spaces: z.array(LumySpace),
+  /** Scène holographique animée en cours de projection par Lumy (null = mode icône pure). */
+  stage: LumyStagePresentation.nullable().default(null),
 });
 export type LumySnapshot = z.infer<typeof LumySnapshot>;

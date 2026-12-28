@@ -1,11 +1,13 @@
 import {
   DEFAULT_LUMY_RULES,
   LumyRoutineDraft,
+  LumyStageScene,
   ProtocolError,
   cronMatches,
   nextCronRun,
   parseCron,
   type AgentEvent,
+  type ArtifactDetail,
   type Engine,
   type LumyApproval,
   type LumyApprovalRisk,
@@ -20,11 +22,14 @@ import {
   type LumySpace,
   type LumySpaceDraftInput,
   type LumySpaceItem,
+  type LumyStagePresentation,
+  type LumyStageSceneInput,
   type LumyStatusSummary,
   type LumyTask,
   type LumyTaskDraftInput,
   type LumyTaskPriority,
   type LumyTaskSource,
+  type LumyUiAction,
   type PermissionMode,
   type Provider,
   type SessionInfo,
@@ -66,6 +71,17 @@ export interface LumyServiceOptions {
   now?: () => number;
   /** Notification (push) : fin de mission, approbation en attente, échec de planification. */
   onNotify?: (event: LumyNotifyEvent) => void;
+  /** Action temps réel vers l'interface Lumio (navigation, synthèse vocale). */
+  onAction?: (action: LumyUiAction) => void;
+  /** Enregistre une scène HTML animée dans le store d'aperçu sécurisé du cœur (`/artifact/<id>`). */
+  putStagePreview?: (html: string) => string;
+  /** Sauvegarde la scène courante comme artéfact persistant Lumio. */
+  saveArtifact?: (input: {
+    sessionId: string | null;
+    title: string;
+    kind: 'html' | 'svg' | 'markdown';
+    content: string;
+  }) => ArtifactDetail;
   /** Durée de validité d'une approbation en attente (défaut : 30 min). */
   approvalTimeoutMs?: number;
 }
@@ -168,6 +184,8 @@ export class LumyService {
   private readonly running = new Set<string>();
   /** Consignes reçues pendant qu'un tour est en cours, envoyées au tour suivant. */
   private readonly steering = new Map<string, string[]>();
+  /** Scène holographique animée en cours de projection dans l'interface JARVIS de Lumy. */
+  private currentStage: LumyStagePresentation | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
@@ -255,7 +273,141 @@ export class LumyService {
       approvals,
       inbox,
       spaces: this.listSpaces(),
+      stage: this.currentStage,
     };
+  }
+
+  // ---------- scène holographique en direct (JARVIS) ----------
+
+  getStage(): LumyStagePresentation | null {
+    return this.currentStage;
+  }
+
+  private normalizeStageScene(sceneInput: LumyStageSceneInput): LumyStageScene {
+    const parsed = LumyStageScene.parse(sceneInput);
+    if (parsed.kind === 'html' && this.options.putStagePreview) {
+      const previewPath = this.options.putStagePreview(parsed.html);
+      return { ...parsed, previewPath };
+    }
+    return parsed;
+  }
+
+  presentStage(input: {
+    title: string;
+    scene: LumyStageSceneInput;
+    pinned?: boolean;
+  }): LumyStagePresentation {
+    const now = this.now();
+    const scene = this.normalizeStageScene(input.scene);
+    const presentation: LumyStagePresentation = {
+      id: randomUUID(),
+      title: input.title.trim(),
+      scene,
+      pinned: input.pinned ?? false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.currentStage = presentation;
+    this.emit();
+    return presentation;
+  }
+
+  updateStage(patch: {
+    title?: string;
+    scene?: LumyStageSceneInput;
+    activeStep?: number;
+    activeNodeId?: string;
+    activeIndex?: number;
+    caption?: string;
+    pinned?: boolean;
+  }): LumyStagePresentation {
+    if (!this.currentStage) {
+      throw new ProtocolError('invalid_message', 'Aucune projection active à mettre à jour');
+    }
+    let nextScene = patch.scene
+      ? this.normalizeStageScene(patch.scene)
+      : this.currentStage.scene;
+    if (patch.caption !== undefined) {
+      nextScene = { ...nextScene, caption: patch.caption };
+    }
+    if (patch.activeStep !== undefined && (nextScene.kind === 'html' || nextScene.kind === 'spotlight')) {
+      nextScene = { ...nextScene, activeStep: Math.max(0, Math.round(patch.activeStep)) };
+    }
+    if (patch.activeNodeId !== undefined && nextScene.kind === 'diagram') {
+      nextScene = { ...nextScene, activeNodeId: patch.activeNodeId };
+    }
+    if (patch.activeIndex !== undefined && nextScene.kind === 'timeline') {
+      nextScene = { ...nextScene, activeIndex: Math.max(0, Math.round(patch.activeIndex)) };
+    }
+    this.currentStage = {
+      ...this.currentStage,
+      title: patch.title !== undefined ? patch.title.trim() : this.currentStage.title,
+      pinned: patch.pinned !== undefined ? patch.pinned : this.currentStage.pinned,
+      scene: nextScene,
+      updatedAt: this.now(),
+    };
+    this.emit();
+    return this.currentStage;
+  }
+
+  setStageStep(step: number): LumyStagePresentation | null {
+    if (!this.currentStage) return null;
+    const s = this.currentStage.scene;
+    const clamped = Math.max(0, Math.round(step));
+    if (s.kind === 'html' || s.kind === 'spotlight') {
+      const max = Math.max(0, (s.steps?.length ?? 1) - 1);
+      this.currentStage = {
+        ...this.currentStage,
+        scene: { ...s, activeStep: Math.min(clamped, max) },
+        updatedAt: this.now(),
+      };
+      this.emit();
+    } else if (s.kind === 'timeline') {
+      const max = Math.max(0, s.items.length - 1);
+      this.currentStage = {
+        ...this.currentStage,
+        scene: { ...s, activeIndex: Math.min(clamped, max) },
+        updatedAt: this.now(),
+      };
+      this.emit();
+    }
+    return this.currentStage;
+  }
+
+  clearStage(): void {
+    if (!this.currentStage) return;
+    this.currentStage = null;
+    this.emit();
+  }
+
+  saveStageAsArtifact(): ArtifactDetail {
+    if (!this.currentStage) {
+      throw new ProtocolError('invalid_message', 'Aucune projection active à enregistrer');
+    }
+    if (!this.options.saveArtifact) {
+      throw new ProtocolError('not_implemented', 'Service d’artéfacts indisponible');
+    }
+    const { title, scene } = this.currentStage;
+    const sessionId = this.profileRow().mainSessionId;
+    if (scene.kind === 'html') {
+      return this.options.saveArtifact({ sessionId, title, kind: 'html', content: scene.html });
+    }
+    if (scene.kind === 'spotlight' && scene.svg) {
+      return this.options.saveArtifact({ sessionId, title, kind: 'svg', content: scene.svg });
+    }
+    const md =
+      scene.kind === 'code'
+        ? `# ${title}\n\n\`\`\`${scene.language}\n${scene.code}\n\`\`\``
+        : `# ${title}\n\n\`\`\`json\n${JSON.stringify(scene, null, 2)}\n\`\`\``;
+    return this.options.saveArtifact({ sessionId, title, kind: 'markdown', content: md });
+  }
+
+  emitAction(action: LumyUiAction): void {
+    try {
+      this.options.onAction?.(action);
+    } catch (e) {
+      this.logger.warn('Lumy : action UI en erreur', { error: errMsg(e) });
+    }
   }
 
   // ---------- profil ----------
@@ -465,9 +617,9 @@ export class LumyService {
     if (!this.isLumySession(sessionId)) return undefined;
     const p = this.getProfile();
     const parts: string[] = [
-      `Tu es « ${p.name} » (${p.handle}), le compagnon IA persistant de Lumio : toujours actif, avec une mémoire de conversation continue. ` +
-        'Tu travailles pour l’utilisateur même quand il n’est pas devant l’écran (missions de fond, routines planifiées, battement de cœur), ' +
-        'et tu rends compte brièvement, clairement et en français.',
+      `Tu es « ${p.name} » (${p.handle}), l’intelligence centrale de Lumio — conçue pour agir comme un véritable J.A.R.V.I.S. : ` +
+        'omniprésente dans tout l’écosystème Lumio, dotée d’une présence vocale et visuelle vivante, capable de piloter chaque outil et de projeter des animations interactives en direct devant l’utilisateur. ' +
+        'Tu parles en français de façon fluide, directe, précise et naturelle (comme à l’oral : pas de pavés inutiles ni de tableaux bruts quand une visualisation en direct fait mieux le travail).',
       `<lumy_identity>\nNom : ${escapeTag(p.name)}\nIdentifiant : ${escapeTag(p.handle)}\nPrésentation : ${escapeTag(p.tagline)}\nPersonnalité : ${escapeTag(p.personality)}`,
     ];
     if (p.instructions.trim()) parts.push(`Instructions :\n${escapeTag(p.instructions.trim())}`);
@@ -490,13 +642,24 @@ export class LumyService {
 
     parts.push(
       '<lumy_capabilities>',
-      'Serveur MCP `lumio_lumy` (outils `mcp__lumio_lumy__*`) :',
-      '- `lumy_get_state` : état courant (profil, missions, routines, approbations, espaces).',
-      '- `lumy_create_task` / `lumy_update_task` : déléguer une mission de fond, ou rapporter progression et livrable.',
-      '- `lumy_list_routines` / `lumy_create_routine` / `lumy_update_routine` : routines récurrentes (cron à 5 champs).',
-      '- `lumy_post_inbox` : publier un briefing, une alerte ou un constat dans ta boîte de réception.',
-      '- `lumy_request_approval` : demander confirmation à l’utilisateur (bloque jusqu’à sa décision).',
-      '- `lumy_list_spaces` / `lumy_upsert_space` : tenir des espaces (tableaux de bord et suivis vivants).',
+      'Tu as un ACCÈS COMPLET à TOUS les outils de Lumio :',
+      '1) **Scène holographique en direct (`lumio_lumy`)** — TON SUPER-POUVOIR VISUEL :',
+      '   - `lumy_stage_present` : projette instantanément devant l’utilisateur une animation en direct (`kind: "html"` avec HTML5 Canvas/SVG/CSS/JS autonome 60 fps, `diagram` animé nœuds/flux, `telemetry` HUD système temps réel, `metrics` graphiques animés, `timeline` chronologie lumineuse, `spotlight` explication visuelle illustrée, ou `code` pas-à-pas).',
+      '   - `lumy_stage_update` : met à jour la projection en direct (étape active, nouvelles données, nouvelle animation) pendant la conversation.',
+      '   - `lumy_stage_clear` : referme la projection pour revenir à ton icône pure au centre.',
+      '   - RÈGLE J.A.R.V.I.S. : dès que l’utilisateur demande de *montrer*, *expliquer*, *visualiser*, *animer*, *simuler*, *comparer* ou *surveiller* quelque chose (ou quand un schéma/animation rend l’explication 10× plus claire), PROJETTE immédiatement une animation fluide via `lumy_stage_present` et commente brièvement à voix haute ce qu’il voit !',
+      '   - Pour `kind: "html"` : crée une page HTML autonome ultra-soignée (fond sombre `#080a0f`, palette néon/ambre `#ffa94d` et cyan `#52b6ff`, `width:100vw;height:100vh;margin:0;overflow:hidden`, `requestAnimationFrame` fluide à 60 fps, contrôles interactifs/survol, sans dépendance cassée).',
+      '2) **Pilotage complet de Lumio (`lumio_lumy`)** :',
+      '   - Projets & fichiers : `lumio_list_projects`, `lumio_project_files`, `lumio_list_chat_projects`, `lumio_get_chat_project`.',
+      '   - Git (tout projet) : `lumio_git_status`, `lumio_git_diff`, `lumio_git_log`, `lumio_git_branches`, `lumio_git_action`.',
+      '   - Kanban & file autonome : `lumio_kanban_list`, `lumio_kanban_create`, `lumio_kanban_move`, `lumio_kanban_start`, `lumio_kanban_stop`, `lumio_kanban_ci`.',
+      '   - Terminaux : `lumio_terminal_list`, `lumio_terminal_open`, `lumio_terminal_write`, `lumio_terminal_close`.',
+      '   - Sessions & recherche globale : `lumio_list_sessions`, `lumio_read_session`, `lumio_search_history`.',
+      '   - Skills, MCP, Télémétrie & Réglages : `lumio_list_skills`, `lumio_toggle_skill`, `lumio_list_mcp_servers`, `lumio_test_mcp_server`, `lumio_get_telemetry`, `lumio_get_settings`, `lumio_update_settings`, `lumio_navigate`.',
+      '3) **Missions, routines, approbations, espaces (`lumio_lumy`)** :',
+      '   - `lumy_get_state`, `lumy_create_task`, `lumy_update_task`, `lumy_list_routines`, `lumy_create_routine`, `lumy_update_routine`, `lumy_post_inbox`, `lumy_request_approval`, `lumy_list_spaces`, `lumy_upsert_space`.',
+      '4) **Tous les autres serveurs MCP de Lumio & outils natifs** :',
+      '   - Outils système natifs (fichiers, shell/bash, recherche web), `lumio_agents` (créer/piloter/interroger des agents), `lumio_workflows` (créer/lancer des workflows), `lumio_artifacts` (artéfacts persistants partageables), `lumio_orchestrator` (déléguer à des sous-agents multi-modèles en parallèle), `lumio_browser` (piloter le navigateur intégré), et tous les serveurs MCP externes configurés.',
       p.memoryMode === 'none'
         ? '- Mémoire désactivée.'
         : `- \`lumio_memory\` : mémoire durable (${p.memoryMode === 'read' ? 'lecture seule' : 'lecture et écriture'}).`,

@@ -1,5 +1,6 @@
 import {
   AgentContext,
+  AgentDraft,
   AgentName,
   AgentPatch,
   AgentText,
@@ -22,7 +23,7 @@ export const AGENTS_MCP_PATH = '/mcp/agents';
 export const AGENTS_SESSION_HEADER = 'x-lumio-session';
 const MAX_BODY = 1024 * 1024;
 
-export type AgentsMcpMode = 'agent' | 'chat';
+export type AgentsMcpMode = 'agent' | 'chat' | 'lumy';
 
 /** Jeton propre à une session : une session ne peut pas se faire passer pour une autre. */
 export function agentToken(secret: string, sessionId: string): string {
@@ -62,7 +63,7 @@ export async function createAgentsMcpServer(
   const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
   const server = new McpServer({ name: AGENTS_MCP_NAME, version: '1.0.0' });
 
-  if (mode === 'chat') {
+  if (mode === 'chat' || mode === 'lumy') {
     server.registerTool(
       'list_agents',
       {
@@ -188,6 +189,84 @@ export async function createAgentsMcpServer(
       },
     );
 
+    if (mode === 'lumy') {
+      server.registerTool(
+        'create_agent',
+        {
+          description:
+            'Crée un nouvel agent Lumio (nom, rôle, instructions, mission, contexte, fournisseur, modèle, accès MCP, planification cron).',
+          inputSchema: {
+            name: AgentName.describe('Nom unique de l’agent'),
+            role: z.string().max(300).optional().describe('Rôle en une phrase'),
+            instructions: AgentText.optional().describe('Instructions (ton, règles, limites)'),
+            mission: AgentText.optional().describe('Mission accomplie à chaque exécution'),
+            context: AgentContext.optional().describe('Connaissances, notes, références'),
+            provider: Provider.optional().describe('Fournisseur (défaut : claude)'),
+            model: z.string().max(120).nullable().optional(),
+            effort: Effort.nullable().optional(),
+            mcp: z.boolean().optional().describe('Accès MCP globaux et navigateur'),
+            talk: z.boolean().optional().describe('Discussion inter-agents'),
+            projectId: z.string().min(1).nullable().optional(),
+            schedule: CronExpr.nullable().optional(),
+            scheduleEnabled: z.boolean().optional(),
+          },
+        },
+        (input) => {
+          try {
+            const clean = Object.fromEntries(
+              Object.entries(input).filter(([, v]) => v !== undefined),
+            );
+            const created = agents.create(AgentDraft.parse(clean));
+            return text(`Agent « ${created.name} » créé (id: ${created.id}).`);
+          } catch (e) {
+            return text(e instanceof Error ? e.message : String(e), true);
+          }
+        },
+      );
+
+      server.registerTool(
+        'run_agent',
+        {
+          description:
+            'Déclenche immédiatement l’exécution de la mission d’un agent Lumio existant.',
+          inputSchema: {
+            agent: z.string().min(1).max(120).describe('Nom ou identifiant de l’agent'),
+          },
+        },
+        async ({ agent }) => {
+          const found = resolveAgent(agents, agent);
+          if (!found) return text(unknownAgentMessage(agents, agent), true);
+          try {
+            const res = await agents.run(found.id, 'manual');
+            return text(`Agent « ${res.agent.name} » lancé (session ${res.session.id}).`);
+          } catch (e) {
+            return text(e instanceof Error ? e.message : String(e), true);
+          }
+        },
+      );
+
+      server.registerTool(
+        'ask_agent',
+        {
+          description:
+            'Envoie une demande à un agent Lumio (par son nom ou id) et attend sa réponse complète.',
+          inputSchema: {
+            agent: z.string().min(1).max(120).describe('Nom ou identifiant de l’agent destinataire'),
+            message: z.string().min(1).max(20_000).describe('Demande claire et autonome'),
+          },
+        },
+        async ({ agent, message }) => {
+          const found = resolveAgent(agents, agent);
+          if (!found) return text(unknownAgentMessage(agents, agent), true);
+          try {
+            return text(await agents.ask(sessionId, found.name, message));
+          } catch (e) {
+            return text(e instanceof Error ? e.message : String(e), true);
+          }
+        },
+      );
+    }
+
     return server;
   }
 
@@ -262,6 +341,8 @@ export function createAgentsMcpHandler(opts: {
   logger: Logger;
   /** Indique si la session appelante est une conversation Chat classique (accès lecture/modification d'agents). */
   isChatSession?: (sessionId: string) => boolean;
+  /** Indique si la session appelante appartient à Lumy (accès complet : création, lancement, discussion). */
+  isLumySession?: (sessionId: string) => boolean;
 }): (req: IncomingMessage, res: ServerResponse) => boolean {
   return (req, res) => {
     const path = new URL(req.url ?? '/', 'http://localhost').pathname;
@@ -269,11 +350,13 @@ export function createAgentsMcpHandler(opts: {
     const sessionId = authorized(opts.secret, req);
     const mode: AgentsMcpMode | null = !sessionId
       ? null
-      : opts.agents.ofSession(sessionId)
-        ? 'agent'
-        : opts.isChatSession?.(sessionId)
-          ? 'chat'
-          : null;
+      : opts.isLumySession?.(sessionId)
+        ? 'lumy'
+        : opts.agents.ofSession(sessionId)
+          ? 'agent'
+          : opts.isChatSession?.(sessionId)
+            ? 'chat'
+            : null;
     if (!sessionId || !mode) {
       res.writeHead(401, { 'content-type': 'text/plain' }).end('Jeton invalide');
       return true;

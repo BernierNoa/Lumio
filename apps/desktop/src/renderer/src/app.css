@@ -358,6 +358,34 @@
   animation: lumy-sheet-in 0.26s var(--ease-out) both;
 }
 
+/* Entrée douce de la projection holographique Lumy. */
+@keyframes lumy-stage-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+.lumy-stage-in {
+  animation: lumy-stage-in 0.34s var(--ease-out) both;
+}
+
+/* Flux lumineux continu sur les liaisons des diagrammes holographiques. */
+@keyframes lumy-flow {
+  from {
+    stroke-dashoffset: 56;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.lumy-flow {
+  animation: lumy-flow 1.4s linear infinite;
+}
+
 /* Masque les barres de défilement tout en gardant le défilement. */
 .no-scrollbar {
   scrollbar-width: none;
@@ -370,7 +398,9 @@
   .lumy-breathe,
   .lumy-float,
   .lumy-orbit,
-  .lumy-sheet {
+  .lumy-sheet,
+  .lumy-stage-in,
+  .lumy-flow {
     animation: none;
   }
 }

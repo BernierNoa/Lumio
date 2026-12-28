@@ -26,7 +26,9 @@ import {
   LumyRoutine,
   LumySnapshot,
   LumySpace,
+  LumyStagePresentation,
   LumyTask,
+  LumyUiAction,
 } from './lumy';
 import { SearchHit, UsageSummary } from './usage';
 import { DirListing, RemoteConnectResult, RemoteHostInfo, RemoteStatus } from './remote';
@@ -382,6 +384,9 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('lumy.space.upsert', z.object({ space: LumySpace })),
   reply('lumy.space.remove', z.object({ ok: z.literal(true) })),
   reply('lumy.heartbeat.run', z.object({ task: LumyTask })),
+  reply('lumy.stage.clear', z.object({ ok: z.literal(true) })),
+  reply('lumy.stage.setStep', z.object({ stage: LumyStagePresentation.nullable() })),
+  reply('lumy.stage.saveArtifact', z.object({ artifact: ArtifactDetail })),
 ]);
 
 export const ServerMessageSchema = z.union([
@@ -431,6 +436,7 @@ export const ServerMessageSchema = z.union([
     state: OrchestratorSessionState,
   }),
   z.object({ type: z.literal('lumy.updated'), snapshot: LumySnapshot }),
+  z.object({ type: z.literal('lumy.action'), action: LumyUiAction }),
 ]);
 export type ServerMessage =
   | { type: 'event'; event: AgentEvent }
@@ -469,4 +475,5 @@ export type ServerMessage =
       queue: KanbanQueueConfig;
     }
   | { type: 'orchestrator.updated'; state: OrchestratorSessionState }
-  | { type: 'lumy.updated'; snapshot: LumySnapshot };
+  | { type: 'lumy.updated'; snapshot: LumySnapshot }
+  | { type: 'lumy.action'; action: LumyUiAction };

@@ -117,8 +117,11 @@ export class SessionManager {
       };
       /** Agents : contexte (rôle, instructions, mission, connaissances, équipe) de la conversation d'un agent. */
       agents?: { contextOf: (sessionId: string) => string | undefined };
-      /** Lumy : contexte système de ses conversations. */
-      lumy?: { contextOf(sessionId: string): string | undefined };
+      /** Lumy : contexte système et identification de ses conversations (accès complet aux outils). */
+      lumy?: {
+        contextOf(sessionId: string): string | undefined;
+        isLumy?: (sessionId: string) => boolean;
+      };
       /** Orchestrateur multi-modèles (sessions Code) : contexte système et arrêt des sous-agents. */
       orchestrator?: {
         contextOf: (session: SessionInfo) => string | undefined;
@@ -301,6 +304,7 @@ export class SessionManager {
     // Agent : contexte propre à l'agent, qu'il soit « chat » ou « code » (agent attaché à un projet).
     const agentContext = this.options.agents?.contextOf(session.id);
     const lumyContext = this.options.lumy?.contextOf(session.id);
+    const isLumy = Boolean(lumyContext || this.options.lumy?.isLumy?.(session.id));
     const baseContext =
       lumyContext ??
       agentContext ??
@@ -360,7 +364,7 @@ export class SessionManager {
           effort: session.effort,
           permissionMode: session.permissionMode,
           resume: session.engineSessionId,
-          restrictTools: session.kind === 'chat',
+          restrictTools: session.kind === 'chat' && !isLumy,
           ...(systemPromptAppend ? { systemPromptAppend } : {}),
           ...(history?.length ? { history } : {}),
           useClaudeSettings: this.effectiveClaude(session).useClaudeSettings,
@@ -368,8 +372,8 @@ export class SessionManager {
           ...(mcp && Object.keys(mcp.servers).length
             ? { mcpServers: mcp.servers, secretValues: mcp.secretValues }
             : {}),
-          // Chat : sans outil, donc sans skill (rien à charger, rien à lister).
-          ...(session.kind === 'code' ? (this.options.skills?.launch(session) ?? {}) : {}),
+          // Chat classique : sans outil, donc sans skill. Code & Lumy : accès complet aux skills.
+          ...(session.kind === 'code' || isLumy ? (this.options.skills?.launch(session) ?? {}) : {}),
           ...(this.options.media?.dir ? { mediaDir: this.options.media.dir } : {}),
         },
         {

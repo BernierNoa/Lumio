@@ -2,6 +2,7 @@ import {
   LumySpaceDraft,
   LumyRoutineDraft,
   LumyTaskDraft,
+  type ArtifactDetail,
   type LumyApproval,
   type LumyInboxItem,
   type LumyProfile,
@@ -12,11 +13,14 @@ import {
   type LumySnapshot,
   type LumySpace,
   type LumySpaceDraftInput,
+  type LumyStagePresentation,
   type LumyTask,
   type LumyTaskDraftInput,
+  type LumyUiAction,
 } from '@lumio/protocol';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import type { CoreClient } from '../core/client';
+import { navigate, type Route } from '../router';
 import type { ChatStore } from '../store';
 
 export interface LumyState {
@@ -46,6 +50,7 @@ export class LumyController {
     private readonly chat: ChatStore,
     /** Sélection d'une conversation avec chargement de l'historique (ChatController.select). */
     private readonly select: (sessionId: string) => Promise<void>,
+    private readonly onUiAction?: (action: LumyUiAction) => void,
   ) {}
 
   /** Abonne le contrôleur au cœur ; recharge l'état à chaque (re)connexion. Idempotent. */
@@ -53,6 +58,7 @@ export class LumyController {
     if (this.stop) return this.stop;
     const offMsg = this.client.subscribe((m) => {
       if (m.type === 'lumy.updated') this.setSnapshot(m.snapshot);
+      else if (m.type === 'lumy.action') this.handleAction(m.action);
     });
     const offLink = this.chat.subscribe((s, prev) => {
       if (s.link === 'open' && prev.link !== 'open') void this.refresh();
@@ -64,6 +70,14 @@ export class LumyController {
       this.stop = null;
     };
     return this.stop;
+  }
+
+  private handleAction(action: LumyUiAction): void {
+    if (action.type === 'navigate') {
+      navigate(action.route as Route);
+      if (action.sessionId) void this.select(action.sessionId);
+    }
+    this.onUiAction?.(action);
   }
 
   destroy(): void {
@@ -301,6 +315,28 @@ export class LumyController {
       const r = await this.client.request({ type: 'lumy.heartbeat.run' });
       if (r.command !== 'lumy.heartbeat.run') throw new Error('Réponse inattendue');
       return r.data.task;
+    });
+  }
+
+  // --- Scène holographique en direct ---
+
+  async clearStage(): Promise<void> {
+    await this.run(() => this.client.request({ type: 'lumy.stage.clear' }));
+  }
+
+  async setStageStep(step: number): Promise<LumyStagePresentation | null> {
+    return this.run(async () => {
+      const r = await this.client.request({ type: 'lumy.stage.setStep', step });
+      if (r.command !== 'lumy.stage.setStep') throw new Error('Réponse inattendue');
+      return r.data.stage;
+    });
+  }
+
+  async saveStageAsArtifact(): Promise<ArtifactDetail> {
+    return this.run(async () => {
+      const r = await this.client.request({ type: 'lumy.stage.saveArtifact' });
+      if (r.command !== 'lumy.stage.saveArtifact') throw new Error('Réponse inattendue');
+      return r.data.artifact;
     });
   }
 

@@ -3,7 +3,10 @@ import '@testing-library/jest-dom/vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { LumyOrb } from '../src/renderer/src/lumy/LumyOrb';
+import { LumyPresenceCore, resolvePresenceMode } from '../src/renderer/src/lumy/LumyPresenceCore';
+import { LumyStage } from '../src/renderer/src/lumy/LumyStage';
 import { LumySwitch } from '../src/renderer/src/lumy/lumy-shared';
+import type { LumyStagePresentation } from '@lumio/protocol';
 
 describe('LumyOrb', () => {
   const styles = ['orb', 'spark', 'prism', 'halo'] as const;
@@ -90,5 +93,123 @@ describe('LumySwitch', () => {
     expect(sw).toBeDisabled();
     fireEvent.click(sw);
     expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('LumyPresenceCore (icône vivante J.A.R.V.I.S.)', () => {
+  it('résout correctement la phase visuelle selon le statut et la voix', () => {
+    expect(resolvePresenceMode('idle', 'idle')).toBe('idle');
+    expect(resolvePresenceMode('idle', 'listening')).toBe('listening');
+    expect(resolvePresenceMode('idle', 'speaking')).toBe('speaking');
+    expect(resolvePresenceMode('working', 'idle')).toBe('working');
+    expect(resolvePresenceMode('waiting_approval', 'speaking')).toBe('waiting_approval');
+  });
+
+  it.each(['orb', 'spark', 'prism', 'halo'] as const)(
+    'rend le style « %s » en bouton accessible interactif',
+    (style) => {
+      const onClick = vi.fn();
+      const { unmount } = render(
+        <LumyPresenceCore
+          style={style}
+          status="idle"
+          voicePhase="listening"
+          audioLevel={0.4}
+          name="Lumy"
+          onClick={onClick}
+        />,
+      );
+      const core = screen.getByTestId('lumy-presence-core');
+      expect(core).toHaveAttribute('data-style', style);
+      expect(core).toHaveAttribute('data-mode', 'listening');
+      fireEvent.click(core);
+      expect(onClick).toHaveBeenCalledTimes(1);
+      unmount();
+    },
+  );
+});
+
+describe('LumyStage (scène holographique en direct)', () => {
+  const baseStage = (scene: LumyStagePresentation['scene']): LumyStagePresentation => ({
+    id: 'st-1',
+    title: 'Projection Test',
+    scene,
+    pinned: false,
+    createdAt: 1,
+    updatedAt: 1,
+  });
+
+  it('rend une scène diagramme interactive et permet la fermeture', () => {
+    const onClose = vi.fn();
+    const stage = baseStage({
+      kind: 'diagram',
+      subtitle: 'Architecture Lumio',
+      nodes: [
+        { id: 'a', label: 'Lumy', kind: 'core', status: 'active' },
+        { id: 'b', label: 'MCP', kind: 'service', status: 'ok' },
+      ],
+      edges: [{ from: 'a', to: 'b', label: 'tools', animated: true, tone: 'accent' }],
+    });
+    render(
+      <LumyStage
+        stage={stage}
+        onClose={onClose}
+        onStep={() => {}}
+        onSaveArtifact={async () => {}}
+      />,
+    );
+    expect(screen.getByTestId('lumy-stage')).toHaveAttribute('data-kind', 'diagram');
+    expect(screen.getByText('Projection Test')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('lumy-stage-close'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('rend une scène télémétrie HUD avec jauges et moteurs', () => {
+    const stage = baseStage({
+      kind: 'telemetry',
+      cpuPercent: 42,
+      memUsedMb: 4096,
+      memTotalMb: 16384,
+      uptimeSec: 7200,
+      platform: 'linux',
+      activeSessions: 2,
+      activeTasks: 1,
+      providers: [{ id: 'claude', label: 'Claude', status: 'ok' }],
+    });
+    render(
+      <LumyStage
+        stage={stage}
+        onClose={() => {}}
+        onStep={() => {}}
+        onSaveArtifact={async () => {}}
+      />,
+    );
+    expect(screen.getByText('42 %')).toBeInTheDocument();
+    expect(screen.getByText('Claude')).toBeInTheDocument();
+  });
+
+  it('rend une scène spotlight avec étapes navigables', () => {
+    const onStep = vi.fn();
+    const stage = baseStage({
+      kind: 'spotlight',
+      headline: 'Cycle à 4 temps',
+      body: 'Explication du cycle moteur.',
+      steps: [
+        { title: 'Admission', caption: 'Le piston descend.' },
+        { title: 'Compression', caption: 'Le mélange est comprimé.' },
+      ],
+      activeStep: 0,
+    });
+    render(
+      <LumyStage
+        stage={stage}
+        onClose={() => {}}
+        onStep={onStep}
+        onSaveArtifact={async () => {}}
+      />,
+    );
+    expect(screen.getByText('Cycle à 4 temps')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Étape suivante' }));
+    expect(onStep).toHaveBeenCalledWith(1);
   });
 });

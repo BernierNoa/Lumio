@@ -615,6 +615,9 @@ export const clientCommands = [
   cmd('lumy.space.upsert', { space: LumySpaceDraft }),
   cmd('lumy.space.remove', { spaceId: Id }),
   cmd('lumy.heartbeat.run', {}),
+  cmd('lumy.stage.clear', {}),
+  cmd('lumy.stage.setStep', { step: z.number().int().min(0) }),
+  cmd('lumy.stage.saveArtifact', {}),
 ] as const;
 
 export const ClientMessageSchema = z

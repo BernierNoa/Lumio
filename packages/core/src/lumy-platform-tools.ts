@@ -1,0 +1,767 @@
+import {
+  AppSettings,
+  HOME_TERMINAL_ID,
+  KanbanColumn,
+  KanbanPriority,
+  LumyStageScene,
+  LumyUiAction,
+  type ProviderStatus,
+} from '@lumio/protocol';
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { cpus, freemem, homedir, loadavg, platform, totalmem, uptime } from 'node:os';
+import { z } from 'zod';
+import { text } from './agents-mcp';
+import type { ChatProjectService } from './chat-projects';
+import type { ProjectGit } from './git';
+import type { KanbanService } from './kanban';
+import type { LumyService } from './lumy';
+import type { McpRegistry } from './mcp/registry';
+import type { ProjectService } from './project-service';
+import type { RemoteManager } from './remote/manager';
+import type { SearchService } from './search';
+import type { SessionManager } from './session-manager';
+import type { SettingsService } from './settings';
+import type { SkillsService } from './skills';
+import type { TerminalManager } from './terminal';
+import type { UsageService } from './usage';
+
+export interface LumyPlatformDeps {
+  projects: ProjectService;
+  gitOf: (projectId: string) => ProjectGit;
+  kanban: KanbanService;
+  terminals: () => TerminalManager;
+  manager: SessionManager;
+  search: SearchService;
+  chatProjects: ChatProjectService;
+  skills: SkillsService;
+  mcp: McpRegistry;
+  settings: SettingsService;
+  usage: UsageService;
+  providerStatuses: (refresh?: boolean) => Promise<ProviderStatus[]>;
+  remote?: RemoteManager;
+}
+
+const errText = (e: unknown) => text(e instanceof Error ? e.message : String(e), true);
+const json = (v: unknown) => text(JSON.stringify(v, null, 2));
+
+const NAV_ROUTES = z.enum([
+  'chat',
+  'projects',
+  'lumy',
+  'agents',
+  'code',
+  'browser',
+  'tools',
+  'usage',
+  'servers',
+  'workflows',
+  'artifacts',
+  'memory',
+  'settings',
+]);
+
+/** Enregistre les outils de scène holographique (animations en direct façon J.A.R.V.I.S.). */
+export function registerLumyStageTools(server: McpServer, lumy: LumyService): void {
+  server.registerTool(
+    'lumy_stage_present',
+    {
+      description:
+        'Projette immédiatement une scène visuelle ou une animation interactive EN DIRECT sur l’écran holographique de Lumy (mode J.A.R.V.I.S.). ' +
+        'Types de scènes (`scene.kind`) : ' +
+        '« html » (animation live HTML5 Canvas/WebGL/SVG/CSS/JS autonome 60 fps : simulations physiques, schémas animés, visualisations 3D, démos interactives — fond sombre `#080a0f`, accents `#ffa94d` / `#52b6ff`), ' +
+        '« diagram » (graphe holographique animé avec impulsions lumineuses sur les liens), ' +
+        '« telemetry » (HUD système & Lumio temps réel avec jauges radiales), ' +
+        '« metrics » (barres/jauges comparatives animées), ' +
+        '« timeline » (chronologie lumineuse pas-à-pas), ' +
+        '« spotlight » (explication visuelle avec SVG optionnel et points clés), ' +
+        '« code » (code commenté avec lignes mises en valeur).',
+      inputSchema: {
+        title: z.string().trim().min(1).max(160).describe('Titre affiché dans la barre de projection'),
+        scene: LumyStageScene.describe('Définition de la scène à projeter en direct'),
+        pinned: z.boolean().optional().describe('Garder épinglée'),
+      },
+    },
+    ({ title, scene, pinned }) => {
+      try {
+        const presented = lumy.presentStage({
+          title,
+          scene,
+          ...(pinned !== undefined ? { pinned } : {}),
+        });
+        return text(
+          `Scène « ${presented.title} » (${presented.scene.kind}) projetée en direct (id: ${presented.id}). Commente maintenant brièvement ce que l’utilisateur voit.`,
+        );
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumy_stage_update',
+    {
+      description:
+        'Met à jour la projection holographique en cours (changer d’étape, mettre en surbrillance un nœud, changer la légende ou remplacer la scène) sans fermer la vue.',
+      inputSchema: {
+        title: z.string().trim().min(1).max(160).optional(),
+        scene: LumyStageScene.optional(),
+        activeStep: z.number().int().min(0).optional().describe('Étape active (html/spotlight)'),
+        activeNodeId: z.string().max(64).optional().describe('Nœud actif (diagram)'),
+        activeIndex: z.number().int().min(0).optional().describe('Élément actif (timeline)'),
+        caption: z.string().max(1_000).optional().describe('Légende en bas de scène'),
+        pinned: z.boolean().optional(),
+      },
+    },
+    (input) => {
+      try {
+        const patch = Object.fromEntries(
+          Object.entries(input).filter(([, v]) => v !== undefined),
+        ) as Parameters<LumyService['updateStage']>[0];
+        const updated = lumy.updateStage(patch);
+        return text(`Projection « ${updated.title} » mise à jour.`);
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumy_stage_clear',
+    {
+      description:
+        'Referme la projection holographique en direct et ramène l’icône de Lumy au centre.',
+      inputSchema: {},
+    },
+    () => {
+      lumy.clearStage();
+      return text('Projection fermée : retour à la présence centrale de Lumy.');
+    },
+  );
+}
+
+/** Enregistre l’accès intégral aux outils de toute la plateforme Lumio pour Lumy. */
+export function registerLumyPlatformTools(
+  server: McpServer,
+  lumy: LumyService,
+  deps: LumyPlatformDeps,
+): void {
+  // ---------- Projets & fichiers ----------
+
+  server.registerTool(
+    'lumio_list_projects',
+    {
+      description: 'Liste tous les projets de code enregistrés dans Lumio (id, nom, chemin, branche Git).',
+      inputSchema: {},
+    },
+    () => json(deps.projects.list()),
+  );
+
+  server.registerTool(
+    'lumio_project_files',
+    {
+      description: 'Liste ou recherche les fichiers d’un projet de code Lumio.',
+      inputSchema: {
+        projectId: z.string().min(1).describe('Identifiant du projet (via lumio_list_projects)'),
+        query: z.string().max(200).optional().describe('Filtre de recherche sur le chemin'),
+        limit: z.number().int().min(1).max(200).optional().describe('Nombre max de fichiers (défaut : 60)'),
+      },
+    },
+    ({ projectId, query, limit }) => {
+      try {
+        return json(deps.projects.files(projectId, query ?? '', limit ?? 60));
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumio_list_chat_projects',
+    {
+      description: 'Liste tous les projets du Chat Lumio (instructions et bases de connaissances).',
+      inputSchema: {},
+    },
+    () => json(deps.chatProjects.list()),
+  );
+
+  server.registerTool(
+    'lumio_get_chat_project',
+    {
+      description: 'Lit les détails et la liste des documents d’un projet du Chat.',
+      inputSchema: {
+        chatProjectId: z.string().min(1),
+      },
+    },
+    ({ chatProjectId }) => {
+      try {
+        return json(deps.chatProjects.get(chatProjectId));
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  // ---------- Git (tout projet) ----------
+
+  server.registerTool(
+    'lumio_git_status',
+    {
+      description: 'Lit le statut Git complet d’un projet Lumio (branche, fichiers modifiés, indexés, non suivis).',
+      inputSchema: { projectId: z.string().min(1) },
+    },
+    async ({ projectId }) => {
+      try {
+        return json(await deps.gitOf(projectId).status());
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumio_git_diff',
+    {
+      description: 'Lit le diff Git d’un projet Lumio (global ou sur un fichier précis).',
+      inputSchema: {
+        projectId: z.string().min(1),
+        path: z.string().max(400).optional().describe('Chemin relatif d’un fichier'),
+      },
+    },
+    async ({ projectId, path }) => {
+      try {
+        return json(await deps.gitOf(projectId).diff(path));
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumio_git_log',
+    {
+      description: 'Lit l’historique des commits récents d’un projet Lumio.',
+      inputSchema: {
+        projectId: z.string().min(1),
+        ref: z.string().max(120).optional(),
+        limit: z.number().int().min(1).max(100).optional(),
+      },
+    },
+    async ({ projectId, ref, limit }) => {
+      try {
+        return json(await deps.gitOf(projectId).log(ref, limit ?? 20, 0));
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumio_git_branches',
+    {
+      description: 'Liste les branches locales et distantes d’un projet Lumio.',
+      inputSchema: { projectId: z.string().min(1) },
+    },
+    async ({ projectId }) => {
+      try {
+        return json(await deps.gitOf(projectId).branches());
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumio_git_action',
+    {
+      description:
+        'Exécute une action Git sur un projet Lumio : stage, unstage, commit, checkout, createBranch, fetch, pull, push, stash. Demande d’abord validation avec `lumy_request_approval` pour push ou toute action sensible selon tes règles.',
+      inputSchema: {
+        projectId: z.string().min(1),
+        action: z.enum([
+          'stage',
+          'unstage',
+          'commit',
+          'checkout',
+          'createBranch',
+          'fetch',
+          'pull',
+          'push',
+          'stash',
+        ]),
+        paths: z.array(z.string().min(1)).optional().describe('Pour stage/unstage'),
+        message: z.string().max(2_000).optional().describe('Pour commit ou stash'),
+        branch: z.string().max(200).optional().describe('Pour checkout ou createBranch'),
+      },
+    },
+    async ({ projectId, action, paths, message, branch }) => {
+      try {
+        const git = deps.gitOf(projectId);
+        switch (action) {
+          case 'stage':
+            return json(await git.stage(paths ?? ['.']));
+          case 'unstage':
+            return json(await git.unstage(paths ?? ['.']));
+          case 'commit':
+            if (!message?.trim()) return text('Message de commit requis.', true);
+            return json(await git.commit(message.trim(), { amend: false }));
+          case 'checkout':
+            if (!branch?.trim()) return text('Nom de branche requis.', true);
+            return json(await git.checkout(branch.trim()));
+          case 'createBranch':
+            if (!branch?.trim()) return text('Nom de branche requis.', true);
+            return json(await git.createBranch(branch.trim(), undefined, true));
+          case 'fetch':
+            return json(await git.fetch());
+          case 'pull':
+            return json(await git.pull('ff-only'));
+          case 'push':
+            return json(await git.push(false));
+          case 'stash':
+            return json(await git.stash(message, true));
+        }
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  // ---------- Kanban & file autonome ----------
+
+  server.registerTool(
+    'lumio_kanban_list',
+    {
+      description: 'Lit le tableau Kanban et la configuration de file autonome d’un projet Lumio.',
+      inputSchema: { projectId: z.string().min(1) },
+    },
+    ({ projectId }) => {
+      try {
+        return json(deps.kanban.list(projectId));
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumio_kanban_create',
+    {
+      description: 'Crée une tâche dans le Kanban d’un projet Lumio.',
+      inputSchema: {
+        projectId: z.string().min(1),
+        title: z.string().trim().min(1).max(200),
+        description: z.string().max(10_000).optional(),
+        column: KanbanColumn.optional(),
+        priority: KanbanPriority.optional(),
+      },
+    },
+    ({ projectId, title, description, column, priority }) => {
+      try {
+        const task = deps.kanban.create({
+          projectId,
+          title,
+          ...(description !== undefined ? { description } : {}),
+          ...(column ? { column } : {}),
+          ...(priority ? { priority } : {}),
+        });
+        return json(task);
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumio_kanban_move',
+    {
+      description: 'Déplace une tâche Kanban vers une autre colonne (todo, in_progress, review, done).',
+      inputSchema: {
+        taskId: z.string().min(1),
+        column: KanbanColumn,
+        position: z.number().int().min(0).optional(),
+      },
+    },
+    ({ taskId, column, position }) => {
+      try {
+        return json(deps.kanban.move(taskId, column, position ?? 0));
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumio_kanban_start',
+    {
+      description: 'Démarre l’exécution autonome (worktree + agent de code) d’une tâche Kanban.',
+      inputSchema: { taskId: z.string().min(1) },
+    },
+    async ({ taskId }) => {
+      try {
+        return json(await deps.kanban.startTask(taskId));
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumio_kanban_stop',
+    {
+      description: 'Arrête une tâche Kanban en cours d’exécution.',
+      inputSchema: { taskId: z.string().min(1) },
+    },
+    async ({ taskId }) => {
+      try {
+        return json(await deps.kanban.stopTask(taskId));
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumio_kanban_ci',
+    {
+      description: 'Vérifie le statut CI GitHub d’une tâche Kanban ayant une PR.',
+      inputSchema: { taskId: z.string().min(1) },
+    },
+    async ({ taskId }) => {
+      try {
+        return json(await deps.kanban.checkCi(taskId));
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  // ---------- Terminaux PTY ----------
+
+  server.registerTool(
+    'lumio_terminal_list',
+    {
+      description: 'Liste les terminaux ouverts pour un projet (ou le dossier personnel si projectId omis).',
+      inputSchema: { projectId: z.string().min(1).optional() },
+    },
+    ({ projectId }) => {
+      try {
+        const pid = projectId ?? HOME_TERMINAL_ID;
+        if (projectId) deps.projects.pathOf(projectId);
+        return json(deps.terminals().list(pid));
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumio_terminal_open',
+    {
+      description: 'Ouvre un terminal interactif dans un projet Lumio (ou le dossier personnel).',
+      inputSchema: { projectId: z.string().min(1).optional() },
+    },
+    async ({ projectId }) => {
+      try {
+        const term = projectId
+          ? await deps.terminals().open(projectId, deps.projects.pathOf(projectId), 120, 32)
+          : await deps.terminals().open(HOME_TERMINAL_ID, homedir(), 120, 32);
+        return json(term);
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumio_terminal_write',
+    {
+      description: 'Envoie du texte ou une commande (ajouter `\\r` pour valider) dans un terminal ouvert.',
+      inputSchema: {
+        terminalId: z.string().min(1),
+        data: z.string().min(1).max(20_000),
+      },
+    },
+    ({ terminalId, data }) => {
+      try {
+        deps.terminals().write(terminalId, data);
+        return text(`Envoyé au terminal ${terminalId}.`);
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumio_terminal_close',
+    {
+      description: 'Ferme un terminal ouvert.',
+      inputSchema: { terminalId: z.string().min(1) },
+    },
+    async ({ terminalId }) => {
+      try {
+        await deps.terminals().close(terminalId);
+        return text(`Terminal ${terminalId} fermé.`);
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  // ---------- Sessions & Recherche globale ----------
+
+  server.registerTool(
+    'lumio_list_sessions',
+    {
+      description: 'Liste les conversations Chat et sessions Code récentes de Lumio (titre, statut, projet, modèle).',
+      inputSchema: {
+        kind: z.enum(['all', 'chat', 'code']).optional(),
+        limit: z.number().int().min(1).max(100).optional(),
+      },
+    },
+    ({ kind, limit }) => {
+      const list = deps.manager
+        .list()
+        .filter((s) => !kind || kind === 'all' || s.kind === kind)
+        .slice(0, limit ?? 30)
+        .map((s) => ({
+          id: s.id,
+          kind: s.kind,
+          title: s.title,
+          status: s.status,
+          projectId: s.projectId,
+          provider: s.provider,
+          model: s.model,
+          branch: s.branch,
+          updatedAt: s.updatedAt,
+          preview: s.preview,
+        }));
+      return json(list);
+    },
+  );
+
+  server.registerTool(
+    'lumio_read_session',
+    {
+      description: 'Lit les derniers échanges (messages utilisateur / assistant) d’une session Lumio.',
+      inputSchema: {
+        sessionId: z.string().min(1),
+        maxMessages: z.number().int().min(1).max(60).optional(),
+      },
+    },
+    ({ sessionId, maxMessages }) => {
+      try {
+        const { session, events } = deps.manager.get(sessionId);
+        const msgs = events
+          .filter(
+            (e): e is Extract<typeof e, { type: 'message.user' | 'message.completed' }> =>
+              e.type === 'message.user' || e.type === 'message.completed',
+          )
+          .slice(-(maxMessages ?? 20))
+          .map((e) => ({
+            role: e.type === 'message.user' ? 'user' : 'assistant',
+            text: e.text.slice(0, 2_000),
+            ts: e.ts,
+          }));
+        return json({
+          session: { id: session.id, title: session.title, kind: session.kind, status: session.status },
+          messages: msgs,
+        });
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumio_search_history',
+    {
+      description: 'Recherche plein texte dans tout l’historique des conversations Lumio.',
+      inputSchema: {
+        query: z.string().trim().min(1).max(200),
+        limit: z.number().int().min(1).max(50).optional(),
+      },
+    },
+    ({ query, limit }) => {
+      try {
+        return json(deps.search.query(query, limit ?? 15));
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  // ---------- Skills & Serveurs MCP ----------
+
+  server.registerTool(
+    'lumio_list_skills',
+    {
+      description: 'Liste tous les skills disponibles dans Lumio et leur statut d’activation.',
+      inputSchema: {},
+    },
+    () => json(deps.skills.list()),
+  );
+
+  server.registerTool(
+    'lumio_toggle_skill',
+    {
+      description: 'Active ou désactive un skill Lumio.',
+      inputSchema: {
+        skillId: z.string().min(1),
+        enabled: z.boolean(),
+      },
+    },
+    ({ skillId, enabled }) => {
+      try {
+        deps.skills.setEnabled(skillId, enabled);
+        return text(`Skill « ${skillId} » ${enabled ? 'activé' : 'désactivé'}.`);
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumio_list_mcp_servers',
+    {
+      description: 'Liste tous les serveurs MCP configurés dans le registre Lumio.',
+      inputSchema: {},
+    },
+    () => json(deps.mcp.list()),
+  );
+
+  server.registerTool(
+    'lumio_test_mcp_server',
+    {
+      description: 'Teste la connexion à un serveur MCP enregistré dans Lumio.',
+      inputSchema: { serverId: z.string().min(1) },
+    },
+    async ({ serverId }) => {
+      try {
+        return json(await deps.mcp.test(serverId));
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  // ---------- Télémétrie système, Quotas, Providers & Serveurs distants ----------
+
+  server.registerTool(
+    'lumio_get_telemetry',
+    {
+      description:
+        'Collecte la télémétrie en direct de la machine (CPU, RAM, uptime, OS) et de Lumio (sessions actives, missions Lumy, projets, consommation tokens/coûts, statut des fournisseurs IA et serveurs distants). Idéal à projeter dans une scène `telemetry` !',
+      inputSchema: {
+        days: z.number().int().min(1).max(90).optional().describe('Fenêtre de statistiques d’usage (défaut : 7 jours)'),
+      },
+    },
+    async ({ days }) => {
+      try {
+        const totalMb = Math.round(totalmem() / (1024 * 1024));
+        const freeMb = Math.round(freemem() / (1024 * 1024));
+        const usedMb = Math.max(0, totalMb - freeMb);
+        const cpuCount = Math.max(1, cpus().length);
+        const load1 = loadavg()[0] ?? 0;
+        const cpuPercent = Math.min(100, Math.round((load1 / cpuCount) * 100));
+        const sessions = deps.manager.list();
+        const activeSessions = sessions.filter(
+          (s) => s.status === 'working' || s.status === 'waiting',
+        ).length;
+        const snap = lumy.snapshot();
+        const usageSummary = deps.usage.summary({ days: days ?? 7, utcOffsetMinutes: 0 });
+        const providers = await Promise.race([
+          deps.providerStatuses(false).catch(() => []),
+          new Promise<ProviderStatus[]>((resolve) => {
+            const t = setTimeout(() => resolve([]), 1500);
+            t.unref?.();
+          }),
+        ]);
+        const remotes = deps.remote ? await deps.remote.list().catch(() => null) : null;
+        return json({
+          system: {
+            platform: platform(),
+            cpuCount,
+            cpuPercent,
+            memUsedMb: usedMb,
+            memTotalMb: totalMb,
+            uptimeSec: Math.round(uptime()),
+          },
+          lumio: {
+            projectsCount: deps.projects.list().length,
+            sessionsCount: sessions.length,
+            activeSessions,
+            lumyStatus: snap.status,
+            lumyActiveTasks: snap.activeTasksCount,
+            lumyPendingApprovals: snap.pendingApprovalsCount,
+            mcpServersCount: deps.mcp.list().length,
+            skillsCount: deps.skills.list().length,
+          },
+          usage: {
+            days: days ?? 7,
+            totals: usageSummary.totals,
+          },
+          providers: providers.map((p) => ({
+            id: p.provider,
+            state: p.state,
+            version: p.version,
+          })),
+          ...(remotes ? { remotes: remotes.statuses } : {}),
+        });
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  // ---------- Réglages & Pilotage direct de l’interface ----------
+
+  server.registerTool(
+    'lumio_get_settings',
+    {
+      description: 'Lit les réglages globaux actuels de Lumio (thème, voix, fournisseurs, mémoire, outils…).',
+      inputSchema: {},
+    },
+    () => json(deps.settings.get()),
+  );
+
+  server.registerTool(
+    'lumio_update_settings',
+    {
+      description:
+        'Modifie un ou plusieurs réglages globaux de Lumio (ex. `theme`, `voiceAutoSpeak`, `voiceInputMode`, `voiceSpeed`, `defaultChatProvider`, etc.).',
+      inputSchema: {
+        patch: AppSettings.partial().describe('Champs de réglage à modifier'),
+      },
+    },
+    ({ patch }) => {
+      try {
+        const updated = deps.settings.update(patch);
+        return text(`Réglages Lumio mis à jour (thème : ${updated.theme}).`);
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumio_navigate',
+    {
+      description:
+        'Navigue directement dans l’interface de Lumio vers un espace précis (`chat`, `code`, `projects`, `agents`, `workflows`, `artifacts`, `memory`, `tools`, `browser`, `usage`, `servers`, `settings`, `lumy`), avec session ou projet optionnel.',
+      inputSchema: {
+        route: NAV_ROUTES.describe('Vue cible dans Lumio'),
+        sessionId: z.string().min(1).optional(),
+        projectId: z.string().min(1).optional(),
+      },
+    },
+    ({ route, sessionId, projectId }) => {
+      const action = LumyUiAction.parse({
+        type: 'navigate',
+        route,
+        ...(sessionId ? { sessionId } : {}),
+        ...(projectId ? { projectId } : {}),
+      });
+      lumy.emitAction(action);
+      return text(`Interface orientée vers « ${route} ».`);
+    },
+  );
+}

@@ -407,7 +407,10 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       contextOf: (id) => chatProjects.contextOf(id),
     },
     agents: { contextOf: (sessionId) => ref.agents?.contextOf(sessionId) },
-    lumy: { contextOf: (sessionId) => ref.lumy?.contextOf(sessionId) },
+    lumy: {
+      contextOf: (sessionId) => ref.lumy?.contextOf(sessionId),
+      isLumy: (sessionId) => ref.lumy?.isLumySession(sessionId) ?? false,
+    },
     orchestrator: {
       contextOf: (session) => ref.orchestrator?.contextOf(session),
       onInterrupt: (sessionId) =>
@@ -515,7 +518,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       launch.secretValues.push(token);
     };
     if (lumyAccess) {
-      // Lumy : MCP globaux selon son réglage, MCP `lumio_lumy` toujours présent, mémoire selon son mode.
+      // Lumy (mode J.A.R.V.I.S.) : accès complet à tous les outils de Lumio.
       if (!lumyAccess.mcp) {
         launch.servers = {};
         launch.statuses = [];
@@ -540,12 +543,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         launch.statuses.push({ name: MEMORY_MCP_NAME, status: 'pending' });
         launch.secretValues.push(token);
       }
-      if (
-        lumyAccess.mcp &&
-        bound.agentsUrl &&
-        ref.agents?.list().length &&
-        !launch.servers[AGENTS_MCP_NAME]
-      ) {
+      if (lumyAccess.mcp && bound.agentsUrl && !launch.servers[AGENTS_MCP_NAME]) {
         launch.servers[AGENTS_MCP_NAME] = {
           type: 'http',
           url: bound.agentsUrl,
@@ -563,8 +561,27 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         launch.statuses.push({ name: WORKFLOWS_MCP_NAME, status: 'pending' });
         launch.secretValues.push(token);
       }
+      if (lumyAccess.mcp && bound.orchestratorUrl && !launch.servers[ORCHESTRATOR_MCP_NAME]) {
+        launch.servers[ORCHESTRATOR_MCP_NAME] = {
+          type: 'http',
+          url: bound.orchestratorUrl,
+          headers: { Authorization: `Bearer ${token}`, [AGENTS_SESSION_HEADER]: session.id },
+        };
+        launch.statuses.push({ name: ORCHESTRATOR_MCP_NAME, status: 'pending' });
+        launch.secretValues.push(token);
+      }
       if (lumyAccess.mcp) addArtifacts();
       if (!lumyAccess.mcp) return finish(launch);
+      if (browser.available && bound.url && !launch.servers[BROWSER_MCP_NAME]) {
+        launch.servers[BROWSER_MCP_NAME] = {
+          type: 'http',
+          url: bound.url,
+          headers: { Authorization: `Bearer ${browserToken}` },
+        };
+        launch.statuses.push({ name: BROWSER_MCP_NAME, status: 'pending' });
+        launch.secretValues.push(browserToken);
+      }
+      return finish(launch);
     } else if (agent) {
       // Agent : MCP globaux selon son réglage (indépendant de « Outils dans le Chat »), et le MCP des agents.
       if (!agent.mcp) {
@@ -764,23 +781,23 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       }),
   });
   ref.agents = agents;
+  const artifactPreviews = new ArtifactStore();
   const lumy = new LumyService(storage.db, manager, {
     engineFor: (provider) => (adapters[provider] ? provider : 'fake'),
     logger,
     onNotify: (ev) => push.notify(ev),
+    onAction: (action) => {
+      for (const ws of wss.clients) send(ws, { type: 'lumy.action', action });
+    },
+    putStagePreview: (html) => artifactPreviews.put(html),
+    saveArtifact: (input) => artifactService.create(input),
   });
   ref.lumy = lumy;
-  const lumyMcpHandler = createLumyMcpHandler(lumy, agentsSecret, logger);
-  const lumyMcp = (req: IncomingMessage, res: ServerResponse): boolean => {
-    const path = new URL(req.url ?? '/', 'http://localhost').pathname;
-    if (path !== LUMY_MCP_PATH) return false;
-    void lumyMcpHandler(req, res);
-    return true;
-  };
   const agentsMcp = createAgentsMcpHandler({
     agents,
     secret: agentsSecret,
     logger,
+    isLumySession: (sid) => lumy.isLumySession(sid),
     isChatSession: (sid) => repo.getSession(sid)?.kind === 'chat' && !agents.ofSession(sid),
   });
 
@@ -860,6 +877,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     secret: agentsSecret,
     logger,
     isEligibleSession: (sid) => {
+      if (lumy.isLumySession(sid)) return true;
       const s = repo.getSession(sid);
       return Boolean(s && s.kind === 'code' && s.orchestratorEnabled);
     },
@@ -868,7 +886,6 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const workflowWebhook = createWorkflowWebhookHandler({ workflows, logger });
   const kanbanWebhook = createKanbanWebhookHandler({ kanban, logger });
   const browserMcp = createBrowserMcpHandler({ backend: browser, token: browserToken, logger });
-  const artifactPreviews = new ArtifactStore();
   const artifactPage = createArtifactHandler(artifactPreviews);
   const sharedArtifactPage = createSharedArtifactHandler(artifactService);
   const artifactsMcp = createArtifactsMcpHandler({
@@ -892,6 +909,27 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     tokenMatches(options.token, tokenOf(req)) || (web?.authenticated(req) ?? false);
   const pushHttp = createPushHttpHandler({ push, logger, authorized });
   const widgetPage = createWidgetHandler({ workflows, agents, push, authorized });
+  const lumyMcpHandler = createLumyMcpHandler(lumy, agentsSecret, logger, {
+    projects,
+    gitOf,
+    kanban,
+    terminals: () => terminals,
+    manager,
+    search,
+    chatProjects,
+    skills,
+    mcp,
+    settings,
+    usage,
+    providerStatuses,
+    ...(options.remote ? { remote: options.remote } : {}),
+  });
+  const lumyMcp = (req: IncomingMessage, res: ServerResponse): boolean => {
+    const path = new URL(req.url ?? '/', 'http://localhost').pathname;
+    if (path !== LUMY_MCP_PATH) return false;
+    void lumyMcpHandler(req, res);
+    return true;
+  };
   const http = createServer((req, res) => {
     if (
       browserMcp(req, res) ||
@@ -1274,6 +1312,23 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       case 'lumy.space.remove':
         lumy.removeSpace(m.spaceId);
         return { type: 'reply', id: m.id, command: m.type, data: { ok: true } };
+      case 'lumy.stage.clear':
+        lumy.clearStage();
+        return { type: 'reply', id: m.id, command: m.type, data: { ok: true } };
+      case 'lumy.stage.setStep':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { stage: lumy.setStageStep(m.step) },
+        };
+      case 'lumy.stage.saveArtifact':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { artifact: lumy.saveStageAsArtifact() },
+        };
       case 'agent.list':
         return { type: 'reply', id: m.id, command: m.type, data: { agents: agents.list() } };
       case 'agent.create':

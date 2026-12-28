@@ -382,6 +382,7 @@ describe('MCP lumio_lumy + RPC WebSocket', () => {
     const core: CoreHandle = await startCore({
       dataDir: ':memory:',
       token: TOKEN,
+      providersCheck: async () => [],
       adapters: {
         fake: {
           engine: 'fake',
@@ -524,6 +525,139 @@ describe('MCP lumio_lumy + RPC WebSocket', () => {
     expect(space.isError).toBeFalsy();
     const state = await client.callTool({ name: 'lumy_get_state', arguments: {} });
     expect(JSON.stringify(state.content)).toContain('via-mcp');
+    await client.close();
+  });
+
+  it('mode J.A.R.V.I.S. : accès complet aux outils Lumio, restrictTools=false, scène live et navigation UI', async () => {
+    const { call, messages, starts } = await setupCore();
+    const sess = await call<{ session: { id: string } }>('lumy.session');
+    const sessionId = sess.data.session.id;
+    await call('session.send', { sessionId, text: 'montre-moi la télémétrie' });
+    await waitFor(() => starts.length > 0 || undefined, 5000, 'démarrage Lumy JARVIS');
+
+    // Lumy n'a jamais les outils natifs bridés, même sans projet de code lié.
+    expect(starts[0]!.restrictTools).toBe(false);
+    // Tous les serveurs MCP internes de Lumio sont injectés.
+    const servers = starts[0]!.mcpServers ?? {};
+    expect(Object.keys(servers)).toEqual(
+      expect.arrayContaining([
+        'lumio_lumy',
+        'lumio_memory',
+        'lumio_agents',
+        'lumio_workflows',
+        'lumio_artifacts',
+        'lumio_orchestrator',
+      ]),
+    );
+
+    const srv = servers['lumio_lumy'] as {
+      type: string;
+      url: string;
+      headers: Record<string, string>;
+    };
+    const client = new Client({ name: 'lumy-jarvis-test', version: '1.0.0' });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(srv.url), { requestInit: { headers: srv.headers } }),
+    );
+    const names = (await client.listTools()).tools.map((t) => t.name);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'lumy_stage_present',
+        'lumy_stage_update',
+        'lumy_stage_clear',
+        'lumio_list_projects',
+        'lumio_git_status',
+        'lumio_kanban_list',
+        'lumio_terminal_list',
+        'lumio_list_sessions',
+        'lumio_search_history',
+        'lumio_get_telemetry',
+        'lumio_get_settings',
+        'lumio_update_settings',
+        'lumio_navigate',
+      ]),
+    );
+
+    // Télémétrie temps réel
+    const tel = await client.callTool({ name: 'lumio_get_telemetry', arguments: {} });
+    expect(tel.isError).toBeFalsy();
+    expect(JSON.stringify(tel.content)).toContain('memTotalMb');
+
+    // Projection holographique HTML animée en direct (génère previewPath sécurisé)
+    const present = await client.callTool({
+      name: 'lumy_stage_present',
+      arguments: {
+        title: 'Réacteur Arc',
+        scene: {
+          kind: 'html',
+          html: '<canvas id="c"></canvas>',
+          steps: [
+            { title: 'Étape 1', caption: 'Allumage' },
+            { title: 'Étape 2', caption: 'Stabilisation' },
+          ],
+          activeStep: 0,
+        },
+      },
+    });
+    expect(present.isError).toBeFalsy();
+
+    const snap1 = (await call<{ snapshot: LumySnapshot }>('lumy.get')).data.snapshot;
+    expect(snap1.stage?.title).toBe('Réacteur Arc');
+    expect(snap1.stage?.scene.kind).toBe('html');
+    if (snap1.stage?.scene.kind === 'html') {
+      expect(snap1.stage.scene.previewPath).toMatch(/^\/artifact\/[0-9a-f]{48}$/);
+      expect(snap1.stage.scene.activeStep).toBe(0);
+    }
+
+    // Changement d'étape côté utilisateur via RPC
+    const stepped = await call<{ stage: LumySnapshot['stage'] }>('lumy.stage.setStep', { step: 1 });
+    expect(stepped.data.stage?.scene.kind === 'html' && stepped.data.stage.scene.activeStep).toBe(1);
+
+    // Sauvegarde de la scène comme artéfact persistant
+    const saved = await call<{ artifact: { title: string; kind: string } }>('lumy.stage.saveArtifact');
+    expect(saved.data.artifact).toMatchObject({ title: 'Réacteur Arc', kind: 'html' });
+
+    // Navigation UI pilotée par Lumy -> broadcast WS lumy.action
+    const mark = messages.length;
+    const nav = await client.callTool({
+      name: 'lumio_navigate',
+      arguments: { route: 'code' },
+    });
+    expect(nav.isError).toBeFalsy();
+    await waitFor(
+      () =>
+        messages
+          .slice(mark)
+          .find(
+            (m) =>
+              m['type'] === 'lumy.action' &&
+              (m['action'] as { type?: string; route?: string })?.route === 'code',
+          ),
+      5000,
+      'lumy.action navigate',
+    );
+
+    // Fermeture de la projection via RPC
+    await call('lumy.stage.clear');
+    const snap2 = (await call<{ snapshot: LumySnapshot }>('lumy.get')).data.snapshot;
+    expect(snap2.stage).toBeNull();
+
+    // Accès à lumio_agents (même sans agent pré-existant : Lumy peut créer un agent)
+    const agentsSrv = servers['lumio_agents'] as {
+      url: string;
+      headers: Record<string, string>;
+    };
+    const agentsClient = new Client({ name: 'lumy-agents-test', version: '1.0.0' });
+    await agentsClient.connect(
+      new StreamableHTTPClientTransport(new URL(agentsSrv.url), {
+        requestInit: { headers: agentsSrv.headers },
+      }),
+    );
+    const agentTools = (await agentsClient.listTools()).tools.map((t) => t.name);
+    expect(agentTools).toEqual(
+      expect.arrayContaining(['list_agents', 'create_agent', 'run_agent', 'ask_agent']),
+    );
+    await agentsClient.close();
     await client.close();
   });
 });

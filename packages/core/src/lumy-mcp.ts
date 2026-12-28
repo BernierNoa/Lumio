@@ -12,6 +12,11 @@ import { z } from 'zod';
 import { authorized, readJson, text } from './agents-mcp';
 import type { LumyService } from './lumy';
 import type { Logger } from './logger';
+import {
+  registerLumyPlatformTools,
+  registerLumyStageTools,
+  type LumyPlatformDeps,
+} from './lumy-platform-tools';
 
 /** Nom du serveur dans les sessions de Lumy (outils `mcp__lumio_lumy__*`). */
 export const LUMY_MCP_NAME = 'lumio_lumy';
@@ -30,9 +35,16 @@ const compactTask = (t: ReturnType<LumyService['listTasks']>[number]) => ({
   source: t.source,
 });
 
-export async function createLumyMcpServer(lumy: LumyService, sessionId: string): Promise<McpServer> {
+export async function createLumyMcpServer(
+  lumy: LumyService,
+  sessionId: string,
+  platform?: LumyPlatformDeps,
+): Promise<McpServer> {
   const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
   const server = new McpServer({ name: LUMY_MCP_NAME, version: '1.0.0' });
+
+  registerLumyStageTools(server, lumy);
+  if (platform) registerLumyPlatformTools(server, lumy, platform);
 
   server.registerTool(
     'lumy_get_state',
@@ -312,6 +324,7 @@ export function createLumyMcpHandler(
   lumy: LumyService,
   secret: string,
   logger: Logger,
+  platform?: LumyPlatformDeps,
 ): (req: IncomingMessage, res: ServerResponse) => Promise<void> {
   return async (req, res) => {
     const sessionId = authorized(secret, req);
@@ -326,7 +339,7 @@ export function createLumyMcpHandler(
     try {
       const { StreamableHTTPServerTransport } =
         await import('@modelcontextprotocol/sdk/server/streamableHttp.js');
-      const server = await createLumyMcpServer(lumy, sessionId);
+      const server = await createLumyMcpServer(lumy, sessionId, platform);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
       res.on('close', () => {
         void transport.close();

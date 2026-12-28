@@ -33,6 +33,8 @@ export interface VoiceUiState {
   mics: MicDevice[];
   phase: VoicePhase;
   voiceChatOpen: boolean;
+  /** Session vocale intégrée dans la présence JARVIS de Lumy (sans recouvrir par VoiceChatOverlay). */
+  lumyVoiceActive: boolean;
   dictating: boolean;
   muted: boolean;
   pttPressed: boolean;
@@ -50,6 +52,7 @@ const INITIAL_STATE: VoiceUiState = {
   mics: [],
   phase: 'idle',
   voiceChatOpen: false,
+  lumyVoiceActive: false,
   dictating: false,
   muted: false,
   pttPressed: false,
@@ -65,6 +68,8 @@ export interface VoiceChatSendContext {
   model: string;
   provider?: Provider;
   effort?: Effort | null;
+  /** Session cible explicite (ex. conversation principale de Lumy). */
+  sessionId?: string | null;
 }
 
 /**
@@ -91,14 +96,15 @@ export class VoiceController {
     private readonly chat: ChatController,
   ) {
     this.player = new VoicePlayer((speaking) => {
+      const active = this.state.voiceChatOpen || this.state.lumyVoiceActive;
       if (speaking) {
         this.set({ phase: 'speaking' });
       } else {
         this.set({
           speakingMessageId: null,
-          phase: this.state.voiceChatOpen ? (this.state.muted ? 'idle' : 'listening') : 'idle',
+          phase: active ? (this.state.muted ? 'idle' : 'listening') : 'idle',
         });
-        if (this.state.voiceChatOpen && !this.state.muted) {
+        if (active && !this.state.muted) {
           this.recorder.setPaused(false);
         }
       }
@@ -269,11 +275,12 @@ export class VoiceController {
   /** Ouvre le mode Chat Vocal direct. */
   async openVoiceChat(ctx: VoiceChatSendContext): Promise<void> {
     this.sendCtx = ctx;
-    this.activeSessionId = this.store.getState().selectedId;
+    this.activeSessionId = ctx.sessionId ?? this.store.getState().selectedId;
     this.sentenceBuffer.reset();
     this.player.stop();
     this.set({
       voiceChatOpen: true,
+      lumyVoiceActive: false,
       muted: false,
       liveTranscript: '',
       liveReply: '',
@@ -289,8 +296,46 @@ export class VoiceController {
     }
   }
 
+  /** Démarre la voix directe intégrée dans la présence JARVIS de Lumy (sans modale par-dessus). */
+  async startLumyVoice(sessionId: string, ctx?: Partial<VoiceChatSendContext>): Promise<void> {
+    this.sendCtx = { ...this.sendCtx, ...ctx, sessionId };
+    this.activeSessionId = sessionId;
+    this.sentenceBuffer.reset();
+    this.player.stop();
+    this.set({
+      voiceChatOpen: false,
+      lumyVoiceActive: true,
+      muted: false,
+      liveTranscript: '',
+      liveReply: '',
+      error: null,
+      phase: 'listening',
+    });
+    void this.refreshStatus();
+    void this.refreshMics();
+
+    const settings = this.store.getState().settings;
+    if (settings.voiceInputMode === 'vad') {
+      await this.startVadLoop();
+    }
+  }
+
+  stopLumyVoice(): void {
+    if (!this.state.lumyVoiceActive) return;
+    this.recorder.stop();
+    this.player.stop();
+    this.sentenceBuffer.reset();
+    this.set({
+      lumyVoiceActive: false,
+      phase: 'idle',
+      level: 0,
+      pttPressed: false,
+    });
+  }
+
   updateSendContext(ctx: VoiceChatSendContext): void {
     this.sendCtx = ctx;
+    if (ctx.sessionId) this.activeSessionId = ctx.sessionId;
   }
 
   closeVoiceChat(): void {
@@ -299,6 +344,7 @@ export class VoiceController {
     this.sentenceBuffer.reset();
     this.set({
       voiceChatOpen: false,
+      lumyVoiceActive: false,
       phase: 'idle',
       level: 0,
       pttPressed: false,
@@ -310,10 +356,11 @@ export class VoiceController {
   toggleMute(): void {
     const next = !this.state.muted;
     this.set({ muted: next });
+    const active = this.state.voiceChatOpen || this.state.lumyVoiceActive;
     if (next) {
       this.recorder.setPaused(true);
       if (this.state.phase === 'listening') this.set({ phase: 'idle', level: 0 });
-    } else if (this.state.voiceChatOpen) {
+    } else if (active) {
       const settings = this.store.getState().settings;
       if (settings.voiceInputMode === 'vad') {
         if (!this.recorder.active) void this.startVadLoop();
@@ -325,7 +372,8 @@ export class VoiceController {
 
   /** Mode Push-to-Talk : début de prise de parole. */
   async startPtt(): Promise<void> {
-    if (!this.state.voiceChatOpen || this.state.pttPressed) return;
+    const active = this.state.voiceChatOpen || this.state.lumyVoiceActive;
+    if (!active || this.state.pttPressed) return;
     this.interrupt();
     this.set({ pttPressed: true, phase: 'listening', error: null });
     const settings = this.store.getState().settings;
@@ -364,7 +412,8 @@ export class VoiceController {
       const s = this.store.getState().sessions[sid];
       if (s?.status === 'working') void this.chat.interrupt(sid);
     }
-    if (this.state.voiceChatOpen && !this.state.muted) {
+    const active = this.state.voiceChatOpen || this.state.lumyVoiceActive;
+    if (active && !this.state.muted) {
       this.recorder.setPaused(false);
       this.set({ phase: 'listening' });
     }
@@ -398,8 +447,9 @@ export class VoiceController {
     this.recorder.setPaused(true);
     this.set({ phase: 'transcribing', error: null });
     const text = await this.transcribeWav(wavBase64);
+    const active = this.state.voiceChatOpen || this.state.lumyVoiceActive;
     if (!text) {
-      if (this.state.voiceChatOpen && !this.state.muted) {
+      if (active && !this.state.muted) {
         this.recorder.setPaused(false);
         this.set({ phase: 'listening' });
       } else {
@@ -412,15 +462,20 @@ export class VoiceController {
     this.streamedForMessage = false;
     this.set({ liveTranscript: text, liveReply: '', phase: 'thinking' });
 
-    await this.chat.send(
-      text,
-      this.sendCtx.model,
-      this.sendCtx.provider,
-      this.sendCtx.effort,
-      [],
-      true,
-    );
-    this.activeSessionId = this.store.getState().selectedId;
+    if (this.sendCtx.sessionId) {
+      await this.chat.sendCode(this.sendCtx.sessionId, text, [], [], true);
+      this.activeSessionId = this.sendCtx.sessionId;
+    } else {
+      await this.chat.send(
+        text,
+        this.sendCtx.model,
+        this.sendCtx.provider,
+        this.sendCtx.effort,
+        [],
+        true,
+      );
+      this.activeSessionId = this.store.getState().selectedId;
+    }
   }
 
   private async transcribeWav(audioBase64: string): Promise<string> {
@@ -486,7 +541,8 @@ export class VoiceController {
     if (m.type !== 'event') return;
     const ev = m.event;
     const settings = this.store.getState().settings;
-    const shouldSpeak = this.state.voiceChatOpen || settings.voiceAutoSpeak;
+    const liveVoice = this.state.voiceChatOpen || this.state.lumyVoiceActive;
+    const shouldSpeak = liveVoice || settings.voiceAutoSpeak;
     if (!shouldSpeak) return;
 
     const targetSession = this.activeSessionId ?? this.store.getState().selectedId;
@@ -494,7 +550,7 @@ export class VoiceController {
 
     if (ev.type === 'message.delta') {
       this.streamedForMessage = true;
-      if (this.state.voiceChatOpen) {
+      if (liveVoice) {
         this.set({ liveReply: this.state.liveReply + ev.text });
       }
       const sentences = this.sentenceBuffer.push(ev.text);
@@ -504,14 +560,14 @@ export class VoiceController {
         for (const s of this.sentenceBuffer.flush()) this.enqueueSentence(s);
         this.streamedForMessage = false;
       } else if (ev.text.trim()) {
-        if (this.state.voiceChatOpen) this.set({ liveReply: ev.text });
+        if (liveVoice) this.set({ liveReply: ev.text });
         const cleaned = cleanSpeechText(ev.text);
         if (cleaned) this.enqueueSentence(cleaned);
       }
     } else if (ev.type === 'turn.completed') {
       for (const s of this.sentenceBuffer.flush()) this.enqueueSentence(s);
       this.streamedForMessage = false;
-      if (this.state.voiceChatOpen && !this.player.isSpeaking && !this.state.muted) {
+      if (liveVoice && !this.player.isSpeaking && !this.state.muted) {
         this.recorder.setPaused(false);
         this.set({ phase: 'listening' });
       }

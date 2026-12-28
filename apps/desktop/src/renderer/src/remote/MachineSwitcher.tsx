@@ -60,7 +60,7 @@ export function MachineSwitcher() {
           if (!open) void remote.refresh();
           setOpen(!open);
         }}
-        className={`flex h-7 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium transition hover:bg-panel-3/80 ${active ? 'border-accent/45 bg-accent/10 text-fg' : 'border-transparent text-fg-2 hover:text-fg'} [&_svg]:size-3.5`}
+        className={`flex h-7 items-center gap-1.5 rounded-[9px] border px-2.5 text-xs font-medium transition hover:bg-panel-3/80 ${active ? 'border-accent/45 bg-accent/12 text-fg' : 'border-line/75 bg-panel/60 text-fg-2 hover:border-line-strong hover:text-fg'} [&_svg]:size-3.5`}
         data-testid="machine-switcher"
         data-link={link}
       >

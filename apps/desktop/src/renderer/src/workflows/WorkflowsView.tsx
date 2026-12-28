@@ -1531,7 +1531,7 @@ function WorkflowItem({ workflow, active }: { workflow: WorkflowInfo; active: bo
           openMobileDetail('workflows');
           void workflows.open(workflow.id);
         }}
-        className={`flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${active ? 'bg-panel-3 text-fg shadow-[inset_2px_0_0_var(--accent)]' : 'hover:bg-panel-3/65'}`}
+        className={`flex w-full items-start gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-all ${active ? 'bg-accent/12 text-fg ring-1 ring-inset ring-accent/25' : 'hover:bg-panel-3/65'}`}
       >
         <span className={`mt-1.5 size-2 shrink-0 rounded-full ${st.dot}`} title={st.label} />
         <span className="min-w-0 flex-1">
@@ -1577,10 +1577,10 @@ export function WorkflowsView() {
   return (
     <>
       <nav
-        className={`flex w-[264px] shrink-0 flex-col border-r border-line/70 bg-panel ${cls.list}`}
+        className={`flex w-[268px] shrink-0 flex-col border-r border-line/75 bg-panel/80 ${cls.list}`}
         aria-label="Liste des workflows"
       >
-        <div className="flex h-11 shrink-0 items-center justify-between border-b border-line/70 px-3">
+        <div className="flex h-12 shrink-0 items-center justify-between border-b border-line/70 px-3.5">
           <h2 className="text-[13px] font-semibold tracking-tight text-fg">Workflows</h2>
           <Button
             variant="ghost"

@@ -140,7 +140,7 @@ function ThemeCard({
       onFocus={onPreview}
       className={`group flex flex-col rounded-[var(--radius-card)] border p-3 text-left transition ${
         selected
-          ? 'border-accent bg-panel-3 shadow-accent'
+          ? 'border-accent/70 bg-panel-3 ring-1 ring-inset ring-accent/35'
           : 'border-line bg-panel hover:border-line-strong hover:bg-panel-3/60'
       }`}
     >
@@ -213,7 +213,7 @@ export function AppearanceSection() {
         onClick={() => choose('system')}
         className={`mt-4 flex w-full items-center justify-between gap-4 rounded-[var(--radius-card)] border px-4 py-3 text-left transition ${
           current === 'system'
-            ? 'border-accent bg-panel-3 shadow-accent'
+            ? 'border-accent/70 bg-panel-3 ring-1 ring-inset ring-accent/35'
             : 'border-line bg-panel hover:border-line-strong hover:bg-panel-3/60'
         }`}
       >
@@ -227,8 +227,8 @@ export function AppearanceSection() {
           <div>
             <div className="text-sm font-medium text-fg">Suivre le thème du système</div>
             <div className="mt-0.5 text-xs text-fg-2">
-              Bascule automatiquement entre Néon (sombre) et Encre &amp; Lin (clair) selon l’OS
-              (actuellement {systemPrefersDark() ? 'sombre' : 'clair'} → {resolved.name}).
+              Bascule automatiquement entre Atelier Lumina (sombre) et Encre &amp; Lin (clair) selon
+              l’OS (actuellement {systemPrefersDark() ? 'sombre' : 'clair'} → {resolved.name}).
             </div>
           </div>
         </div>

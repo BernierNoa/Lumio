@@ -255,9 +255,9 @@ export function McpView() {
     <>
       <section
         aria-label="Serveurs MCP"
-        className={`flex w-[264px] shrink-0 flex-col border-r border-line/70 bg-panel ${cls.list}`}
+        className={`flex w-[268px] shrink-0 flex-col border-r border-line/75 bg-panel/80 ${cls.list}`}
       >
-        <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-line/70 px-3">
+        <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line/70 px-3.5">
           <h2 className="text-[13px] font-semibold tracking-tight whitespace-nowrap text-fg">
             Serveurs MCP
           </h2>
@@ -301,9 +301,9 @@ export function McpView() {
                     data-status={st}
                     aria-current={selectedId === s.id}
                     onClick={() => select(s.id)}
-                    className={`flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
+                    className={`flex w-full flex-col gap-0.5 rounded-[10px] px-2.5 py-2 text-left transition-all ${
                       selectedId === s.id
-                        ? 'bg-panel-3 text-fg shadow-[inset_2px_0_0_var(--accent)]'
+                        ? 'bg-accent/12 text-fg ring-1 ring-inset ring-accent/25'
                         : 'hover:bg-panel-3/65'
                     }`}
                   >

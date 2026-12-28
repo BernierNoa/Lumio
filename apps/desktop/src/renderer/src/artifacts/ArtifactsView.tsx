@@ -51,7 +51,7 @@ function ArtifactItem({
           openMobileDetail('artifacts');
           void artifacts.open(artifact.id);
         }}
-        className={`flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${active ? 'bg-panel-3 text-fg shadow-[inset_2px_0_0_var(--accent)]' : 'hover:bg-panel-3/65'}`}
+        className={`flex w-full items-start gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-all ${active ? 'bg-accent/12 text-fg ring-1 ring-inset ring-accent/25' : 'hover:bg-panel-3/65'}`}
       >
         <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-accent/12 text-accent [&_svg]:size-3.5">
           <IconFileText />
@@ -254,12 +254,15 @@ export function ArtifactsView() {
   return (
     <>
       <nav
-        className={`flex w-[272px] shrink-0 flex-col border-r border-line/70 bg-panel ${cls.list}`}
+        className={`flex w-[268px] shrink-0 flex-col border-r border-line/75 bg-panel/80 ${cls.list}`}
         aria-label="Liste des artéfacts"
       >
-        <div className="flex h-11 shrink-0 items-center justify-between border-b border-line/70 px-3">
+        <div className="flex h-12 shrink-0 items-center justify-between border-b border-line/70 px-3.5">
           <h2 className="text-[13px] font-semibold tracking-tight text-fg">Artéfacts</h2>
-          <span className="text-[11px] text-fg-2" data-testid="artifact-count">
+          <span
+            className="rounded-full bg-panel-3 px-2 py-0.5 font-mono text-[10px] font-medium text-fg-2 tabular-nums"
+            data-testid="artifact-count"
+          >
             {list.length}
           </span>
         </div>

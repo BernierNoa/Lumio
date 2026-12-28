@@ -79,17 +79,9 @@ function LumyEmptyState({
   heartbeat: number | null;
   onSend: (prompt: string) => void;
 }) {
-  const auraToken = status === 'waiting_approval' ? 'var(--color-warn)' : 'var(--accent)';
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col items-center justify-center px-4 py-8 text-center">
       <div className="relative flex items-center justify-center">
-        <span
-          aria-hidden
-          className="pointer-events-none absolute -inset-6 rounded-full blur-2xl"
-          style={{
-            background: `radial-gradient(circle, color-mix(in srgb, ${auraToken} 22%, transparent), transparent 70%)`,
-          }}
-        />
         <LumyOrb style={profile.orbStyle} status={status} size="lg" />
       </div>
 

@@ -80,7 +80,7 @@ export function VoiceChatOverlay() {
       {/* Barre supérieure : sélecteur de voix rapide + mode + fermeture */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <span className="size-2.5 rounded-full bg-accent shadow-accent" />
+          <span className="size-2.5 rounded-full bg-accent" />
           <span className="text-sm font-semibold text-fg">Chat vocal</span>
           <span className="rounded-full border border-line bg-panel px-2 py-0.5 text-[11px] text-fg-2">
             100 % local
@@ -143,14 +143,14 @@ export function VoiceChatOverlay() {
           <div
             aria-hidden
             style={{ transform: `scale(${orbScale.toFixed(3)})` }}
-            className={`absolute inset-4 rounded-full bg-accent/20 blur-xl transition-transform duration-100 ${
+            className={`absolute inset-4 rounded-full border border-accent/25 bg-accent/8 transition-transform duration-100 ${
               phase === 'speaking' || phase === 'thinking' ? 'animate-pulse' : ''
             }`}
           />
           <div
             aria-hidden
             style={{ transform: `scale(${(1 + level * 0.2).toFixed(3)})` }}
-            className={`relative flex size-28 items-center justify-center rounded-full border-2 bg-panel shadow-accent transition-transform duration-100 ${
+            className={`relative flex size-28 items-center justify-center rounded-full border-2 bg-panel shadow-[var(--shadow-card)] transition-transform duration-100 ${
               muted
                 ? 'border-line text-fg-2'
                 : phase === 'speaking'

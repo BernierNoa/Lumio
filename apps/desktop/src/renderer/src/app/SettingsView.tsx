@@ -183,15 +183,15 @@ export function SettingsView() {
     <>
       <nav
         aria-label="Sections des réglages"
-        className={`flex w-[228px] shrink-0 flex-col border-r border-line/70 bg-panel ${cls.list}`}
+        className={`flex w-[236px] shrink-0 flex-col border-r border-line/75 bg-panel/80 ${cls.list}`}
       >
-        <div className="flex h-11 shrink-0 items-center border-b border-line/70 px-4">
+        <div className="flex h-12 shrink-0 items-center border-b border-line/70 px-4">
           <h2 className="text-[13px] font-semibold tracking-tight text-fg">Réglages</h2>
         </div>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-2.5">
           {SECTION_GROUPS.map((group) => (
             <div key={group.label} className="space-y-0.5">
-              <div className="px-2.5 pb-1 text-[10px] font-medium tracking-wider text-fg-muted uppercase select-none">
+              <div className="px-2.5 pb-1 text-[10px] font-semibold tracking-[0.06em] text-fg-muted uppercase select-none">
                 {group.label}
               </div>
               {group.items.map((s) => (
@@ -204,10 +204,10 @@ export function SettingsView() {
                     openMobileDetail('settings');
                     setSection(s.id);
                   }}
-                  className={`flex h-8.5 w-full items-center justify-between rounded-lg px-2.5 text-left text-[13px] transition-colors max-md:h-12 max-md:text-[15px] max-md:text-fg max-md:shadow-none ${
+                  className={`flex h-8.5 w-full items-center justify-between rounded-[10px] px-2.5 text-left text-[13px] transition-all max-md:h-12 max-md:text-[15px] max-md:text-fg max-md:ring-0 ${
                     section === s.id
-                      ? 'bg-accent/12 font-medium text-fg shadow-[inset_2px_0_0_var(--accent)] max-md:bg-transparent'
-                      : 'text-fg-2 hover:bg-panel-3/70 hover:text-fg'
+                      ? 'bg-accent/14 font-medium text-fg ring-1 ring-inset ring-accent/25 max-md:bg-transparent'
+                      : 'text-fg-2 hover:bg-panel-3/65 hover:text-fg'
                   }`}
                 >
                   {s.label}

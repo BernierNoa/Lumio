@@ -54,8 +54,9 @@ export function NotificationToasts() {
         <div
           key={n.id}
           role="status"
-          className="pointer-events-auto flex w-80 items-start gap-3 rounded-xl border border-line bg-panel p-3 shadow-[var(--shadow-card)]"
+          className="pointer-events-auto flex w-84 items-start gap-3 rounded-2xl border border-line-strong bg-panel p-3.5 shadow-[var(--shadow-pop)] lumio-pop"
         >
+          <span aria-hidden className="mt-1.5 size-2 shrink-0 rounded-full bg-accent" />
           <button
             type="button"
             className="min-w-0 flex-1 text-left"

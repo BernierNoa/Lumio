@@ -252,7 +252,7 @@ function MachineCard({
   const busy = status && BUSY.has(status.state);
   return (
     <li
-      className={`rounded-2xl border bg-panel p-4 transition ${active ? 'border-accent/60 shadow-[inset_2px_0_0_var(--accent)]' : 'border-line'}`}
+      className={`rounded-2xl border bg-panel p-4 transition ${active ? 'border-accent/60 bg-accent/[0.05] ring-1 ring-inset ring-accent/25' : 'border-line/85'}`}
       data-testid={testId}
     >
       <div className="flex items-center gap-3">

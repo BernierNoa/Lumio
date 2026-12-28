@@ -359,12 +359,12 @@ function ProjectBlock({
 
   return (
     <section aria-label={`Projet ${project.name}`} data-testid="project" className="mb-1">
-      <div className="group/proj flex items-center gap-1 px-2 py-1">
+      <div className="group/proj relative flex items-center gap-1 px-2 py-1">
         <button
           type="button"
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-panel-3"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-[10px] px-2 py-1.5 text-left transition hover:bg-panel-3/70"
         >
           <span className={`text-fg-2 transition ${open ? 'rotate-90' : ''}`}>
             <IconChevron />
@@ -373,7 +373,7 @@ function ProjectBlock({
             <IconFolder />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium">{project.name}</span>
+            <span className="block truncate text-[13px] font-medium text-fg">{project.name}</span>
             <span className="flex items-center gap-1.5 text-[11px] text-fg-2">
               {!project.available ? (
                 <span className="text-danger">dossier introuvable</span>
@@ -391,7 +391,7 @@ function ProjectBlock({
             </span>
           </span>
           {waiting > 0 && (
-            <span className="rounded-full bg-warn px-1.5 text-[10px] font-semibold text-ink">
+            <span className="rounded-full bg-warn px-1.5 text-[10px] font-semibold text-ink tabular-nums">
               {waiting}
             </span>
           )}
@@ -416,72 +416,80 @@ function ProjectBlock({
             )
           );
         })()}
-        <button
-          type="button"
-          aria-label={`Ouvrir le Kanban de ${project.name}`}
-          title={
-            project.queueActive
-              ? 'Tableau Kanban (file autonome active)'
-              : 'Tableau Kanban du projet'
-          }
-          data-testid="open-project-kanban"
-          onClick={() => {
-            store.actions.setCodeViewMode('kanban', project.id);
-            openMobileDetail('code');
-          }}
-          className={`relative rounded-md p-1.5 transition hover:bg-panel-3 hover:text-accent focus-visible:opacity-100 ${
-            codeViewMode === 'kanban' && kanbanProjectId === project.id
-              ? 'bg-panel-3 text-accent opacity-100'
-              : project.queueActive
-                ? 'text-accent opacity-100'
-                : 'text-fg-2 opacity-0 pointer-coarse:opacity-100 group-focus-within/proj:opacity-100 group-hover/proj:opacity-100'
+        <div
+          className={`flex items-center gap-0.5 rounded-lg border border-line/85 bg-panel/95 p-0.5 shadow-xs backdrop-blur-xs transition-opacity pointer-coarse:static pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:opacity-100 pointer-coarse:shadow-none ${
+            (codeViewMode === 'kanban' && kanbanProjectId === project.id) || project.queueActive
+              ? 'opacity-100'
+              : 'absolute right-2.5 opacity-0 group-focus-within/proj:opacity-100 group-hover/proj:opacity-100'
           }`}
         >
-          <IconKanban />
-          {project.queueActive && (
-            <span
-              aria-hidden
-              className="thinking-dot absolute top-0.5 right-0.5 size-1.5 rounded-full bg-ok"
-            />
-          )}
-        </button>
-        {project.isGit && (
           <button
             type="button"
-            aria-label={`Nouvelle session isolée (worktree) dans ${project.name}`}
-            title="Nouvelle session isolée (worktree Git)"
-            data-testid="new-worktree-session"
+            aria-label={`Ouvrir le Kanban de ${project.name}`}
+            title={
+              project.queueActive
+                ? 'Tableau Kanban (file autonome active)'
+                : 'Tableau Kanban du projet'
+            }
+            data-testid="open-project-kanban"
+            onClick={() => {
+              store.actions.setCodeViewMode('kanban', project.id);
+              openMobileDetail('code');
+            }}
+            className={`relative rounded-md p-1 transition hover:bg-panel-3 hover:text-accent ${
+              codeViewMode === 'kanban' && kanbanProjectId === project.id
+                ? 'bg-panel-3 text-accent'
+                : project.queueActive
+                  ? 'text-accent'
+                  : 'text-fg-2'
+            }`}
+          >
+            <IconKanban />
+            {project.queueActive && (
+              <span
+                aria-hidden
+                className="thinking-dot absolute top-0.5 right-0.5 size-1.5 rounded-full bg-ok"
+              />
+            )}
+          </button>
+          {project.isGit && (
+            <button
+              type="button"
+              aria-label={`Nouvelle session isolée (worktree) dans ${project.name}`}
+              title="Nouvelle session isolée (worktree Git)"
+              data-testid="new-worktree-session"
+              disabled={!project.available || link !== 'open'}
+              onClick={() =>
+                void controller.newCodeSession(project.id, undefined, newProvider, newModel, {
+                  useWorktree: true,
+                })
+              }
+              className="rounded-md p-1 text-fg-2 transition hover:bg-panel-3 hover:text-accent disabled:opacity-40"
+            >
+              <IconBranch />
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label={`Nouvelle session dans ${project.name}`}
+            data-testid="new-session"
             disabled={!project.available || link !== 'open'}
             onClick={() =>
-              void controller.newCodeSession(project.id, undefined, newProvider, newModel, {
-                useWorktree: true,
-              })
+              void controller.newCodeSession(project.id, undefined, newProvider, newModel)
             }
-            className="rounded-md p-1.5 text-fg-2 opacity-0 pointer-coarse:opacity-100 transition group-focus-within/proj:opacity-100 group-hover/proj:opacity-100 hover:bg-panel-3 hover:text-accent focus-visible:opacity-100 disabled:opacity-40"
+            className="rounded-md p-1 text-fg-2 transition hover:bg-panel-3 hover:text-accent disabled:opacity-40"
           >
-            <IconBranch />
+            <IconPlus />
           </button>
-        )}
-        <button
-          type="button"
-          aria-label={`Nouvelle session dans ${project.name}`}
-          data-testid="new-session"
-          disabled={!project.available || link !== 'open'}
-          onClick={() =>
-            void controller.newCodeSession(project.id, undefined, newProvider, newModel)
-          }
-          className="rounded-md p-1.5 text-fg-2 opacity-0 pointer-coarse:opacity-100 transition group-focus-within/proj:opacity-100 group-hover/proj:opacity-100 hover:bg-panel-3 hover:text-accent focus-visible:opacity-100 disabled:opacity-40"
-        >
-          <IconPlus />
-        </button>
-        <button
-          type="button"
-          aria-label={`Réglages du projet ${project.name}`}
-          onClick={() => setSettings(true)}
-          className="rounded-md p-1.5 text-fg-2 opacity-0 pointer-coarse:opacity-100 transition group-focus-within/proj:opacity-100 group-hover/proj:opacity-100 hover:bg-panel-3 hover:text-fg focus-visible:opacity-100"
-        >
-          <IconSettings />
-        </button>
+          <button
+            type="button"
+            aria-label={`Réglages du projet ${project.name}`}
+            onClick={() => setSettings(true)}
+            className="rounded-md p-1 text-fg-2 transition hover:bg-panel-3 hover:text-fg"
+          >
+            <IconSettings />
+          </button>
+        </div>
       </div>
       {(open || query) && (
         <div className="pl-2">

@@ -81,7 +81,7 @@ export function Composer({
         onDragOver={media.onDragOver}
         onDragLeave={media.onDragLeave}
         onDrop={media.onDrop}
-        className={`mx-auto flex max-w-3xl flex-col gap-1.5 rounded-2xl border bg-panel px-3.5 pt-3 pb-2.5 shadow-[var(--shadow-card)] transition focus-within:border-accent/80 focus-within:ring-2 focus-within:ring-accent/15 ${
+        className={`mx-auto flex max-w-3xl flex-col gap-1.5 rounded-2xl border bg-panel px-3.5 pt-3 pb-2.5 shadow-[var(--shadow-card)] transition focus-within:border-accent/55 focus-within:ring-1 focus-within:ring-accent/20 ${
           media.dragging ? 'border-accent ring-2 ring-accent/30' : 'border-line-strong/85'
         }`}
       >

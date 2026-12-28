@@ -86,26 +86,25 @@ export function TitleBar({ route }: { route: Route }) {
       style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
     >
       <div
-        className="flex min-w-0 items-center gap-2 pr-3"
+        className="flex min-w-0 items-center gap-2 pr-3 md:grid md:grid-cols-[minmax(0,1fr)_minmax(0,26rem)_minmax(0,1fr)]"
         style={{
           width: 'env(titlebar-area-width, 100%)',
           paddingLeft: !isWeb() && platform === 'darwin' ? 80 : 14,
         }}
       >
-        {back && (
-          <button
-            type="button"
-            data-testid="mobile-back"
-            onClick={() => setMobilePane(route, 'list')}
-            style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-            className="-ml-1 flex min-h-11 items-center gap-1 rounded-lg pr-3 pl-1 text-[15px] font-medium text-accent active:bg-panel-3 md:hidden [&_svg]:size-5"
-          >
-            <IconArrowLeft />
-            {listName}
-          </button>
-        )}
-
         <div className="flex min-w-0 items-center gap-2">
+          {back && (
+            <button
+              type="button"
+              data-testid="mobile-back"
+              onClick={() => setMobilePane(route, 'list')}
+              style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              className="-ml-1 flex min-h-11 items-center gap-1 rounded-lg pr-3 pl-1 text-[15px] font-medium text-accent active:bg-panel-3 md:hidden [&_svg]:size-5"
+            >
+              <IconArrowLeft />
+              {listName}
+            </button>
+          )}
           <Logo size={19} className={back ? 'max-md:hidden' : undefined} />
           {!isWeb() && (
             <>
@@ -113,7 +112,7 @@ export function TitleBar({ route }: { route: Route }) {
               <MachineSwitcher />
               <span
                 aria-hidden
-                className="hidden items-center rounded-md bg-panel/80 px-2 py-0.5 text-[11px] font-medium text-fg-2 ring-1 ring-inset ring-line/80 lg:inline-flex"
+                className="hidden items-center truncate rounded-md bg-panel/80 px-2 py-0.5 text-[11px] font-medium text-fg-2 ring-1 ring-inset ring-line/80 lg:inline-flex"
               >
                 {ROUTE_LABEL[route]}
               </span>
@@ -129,7 +128,7 @@ export function TitleBar({ route }: { route: Route }) {
             title="Rechercher ou lancer une commande (Ctrl+K)"
             data-testid="titlebar-search"
             style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
-            className="mx-auto hidden h-7.5 w-full max-w-md items-center gap-2.5 rounded-[10px] border border-line/85 bg-panel/85 px-3 text-xs text-fg-2 transition hover:border-line-strong hover:bg-panel hover:text-fg md:flex [&_svg]:size-3.5"
+            className="hidden h-7.5 w-full items-center gap-2.5 rounded-[10px] border border-line/85 bg-panel/85 px-3 text-xs text-fg-2 transition hover:border-line-strong hover:bg-panel hover:text-fg md:flex [&_svg]:size-3.5"
           >
             <IconSearch />
             <span className="min-w-0 flex-1 truncate text-left">
@@ -143,7 +142,7 @@ export function TitleBar({ route }: { route: Route }) {
 
         {!isWeb() && (
           <div
-            className="ml-auto hidden shrink-0 items-center gap-1.5 md:flex"
+            className="hidden shrink-0 items-center justify-end gap-1.5 md:flex"
             style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
           >
             {(totalWaiting > 0 || totalWorking > 0) && (

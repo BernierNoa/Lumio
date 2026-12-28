@@ -118,7 +118,7 @@ export function Sidebar({ route }: { route: Route }) {
             {badge}
           </span>
         ) : expanded && hint ? (
-          <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 font-mono text-[10px] text-fg-muted">
+          <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 font-mono text-[10px] text-fg-muted/75">
             {hint}
           </span>
         ) : !expanded && badge ? (

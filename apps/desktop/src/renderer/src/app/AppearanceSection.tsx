@@ -146,16 +146,11 @@ function ThemeCard({
     >
       <ThemePreview theme={theme} />
       <div className="mt-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-medium text-fg">{theme.name}</span>
-          <span className="rounded-md border border-line bg-panel-2 px-1.5 py-px text-[10px] text-fg-2">
-            {theme.scheme === 'dark' ? 'Sombre' : 'Clair'}
-          </span>
-        </div>
+        <span className="min-w-0 truncate text-[13px] font-semibold text-fg">{theme.name}</span>
         {selected && (
           <span
             aria-hidden
-            className="inline-flex size-5 items-center justify-center rounded-full bg-accent-btn text-ink"
+            className="inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-accent-btn text-ink"
           >
             <IconCheck />
           </span>

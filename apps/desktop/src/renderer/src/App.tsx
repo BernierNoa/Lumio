@@ -28,7 +28,7 @@ import { WorktreeMergeModal } from './code/WorktreeMergeModal';
 // Page /design : chargée uniquement en développement (code mort éliminé du build).
 const DesignPage = import.meta.env.DEV ? lazy(() => import('./pages/Design')) : null;
 
-/** Accent par onglet : Chat violet ; Code et MCP bleu ; Réglages violet. */
+/** Accent par onglet : Chat & création ambre ; Code & outils techniques azur. */
 const ACCENT: Record<Route, 'chat' | 'code'> = {
   chat: 'chat',
   projects: 'chat',
@@ -90,7 +90,7 @@ export function App() {
   return (
     // Le client du core vit toute la durée de l'app : changer d'onglet ne coupe pas le streaming.
     <ChatRuntimeProvider>
-      <div className="flex h-full flex-col">
+      <div className="flex h-full flex-col bg-panel-2">
         <TitleBar route={route} />
         <UpdateBanner />
         <div className="flex min-h-0 flex-1">
@@ -99,32 +99,35 @@ export function App() {
           <TabSync route={route} />
           <GlobalShortcuts route={route} />
           <ClaudeWatcher />
-          {(route === 'chat' || route === 'code') && (
-            <WelcomeGate>{route === 'chat' ? <ChatView /> : <CodeView />}</WelcomeGate>
-          )}
-          {route === 'browser' && (
-            <main className="flex min-w-0 flex-1 flex-col bg-bg" aria-label="Navigateur">
-              <BrowserSurface />
-            </main>
-          )}
-          {route === 'projects' && <ProjectsView />}
-          {route === 'lumy' && <LumyView />}
-          {route === 'agents' && <AgentsView />}
-          {route === 'workflows' && <WorkflowsView />}
-          {route === 'artifacts' && <ArtifactsView />}
-          {route === 'memory' && <MemoryView />}
-          {route === 'tools' && <McpSkillsView />}
-          {route === 'usage' && <UsageView />}
-          {route === 'servers' && <ServersView />}
-          {route === 'settings' && <SettingsView />}
+          {/* Canevas de travail enchâssé dans le cadre chrome (desktop) ; bord à bord sur mobile. */}
+          <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-bg md:mr-2 md:mb-2 md:rounded-2xl md:border md:border-line/90 md:shadow-[var(--shadow-canvas)]">
+            {(route === 'chat' || route === 'code') && (
+              <WelcomeGate>{route === 'chat' ? <ChatView /> : <CodeView />}</WelcomeGate>
+            )}
+            {route === 'browser' && (
+              <main className="flex min-w-0 flex-1 flex-col bg-bg" aria-label="Navigateur">
+                <BrowserSurface />
+              </main>
+            )}
+            {route === 'projects' && <ProjectsView />}
+            {route === 'lumy' && <LumyView />}
+            {route === 'agents' && <AgentsView />}
+            {route === 'workflows' && <WorkflowsView />}
+            {route === 'artifacts' && <ArtifactsView />}
+            {route === 'memory' && <MemoryView />}
+            {route === 'tools' && <McpSkillsView />}
+            {route === 'usage' && <UsageView />}
+            {route === 'servers' && <ServersView />}
+            {route === 'settings' && <SettingsView />}
+            {route === 'design' && DesignPage && (
+              <Suspense fallback={null}>
+                <DesignPage />
+              </Suspense>
+            )}
+          </div>
           <NotificationToasts />
           <WorktreeMergeModal />
           <RemoteFolderPicker />
-          {route === 'design' && DesignPage && (
-            <Suspense fallback={null}>
-              <DesignPage />
-            </Suspense>
-          )}
         </div>
         <MobileTabBar route={route} />
       </div>

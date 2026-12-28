@@ -144,10 +144,7 @@ export function MobileTabBar({ route }: { route: Route }) {
       }`}
     >
       {active && (
-        <span
-          aria-hidden
-          className="absolute top-0 h-0.5 w-8 rounded-full bg-accent shadow-accent"
-        />
+        <span aria-hidden className="absolute top-0 h-0.5 w-8 rounded-full bg-accent" />
       )}
       {icon}
       <span>{label}</span>

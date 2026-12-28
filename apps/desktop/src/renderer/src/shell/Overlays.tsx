@@ -280,7 +280,7 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade pt-[14vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-bg/70 p-4 pt-[12vh] backdrop-blur-[3px] lumio-fade"
       onClick={onClose}
     >
       <div
@@ -288,11 +288,11 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
         aria-modal="true"
         aria-label="Palette de commandes"
         data-testid="palette"
-        className="w-full max-w-lg overflow-hidden rounded-2xl border border-line-strong bg-panel lumio-pop shadow-[var(--shadow-pop)]"
+        className="w-full max-w-xl overflow-hidden rounded-2xl border border-line-strong bg-panel lumio-pop shadow-[var(--shadow-pop)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2.5 border-b border-line/80 px-4">
-          <span aria-hidden className="shrink-0 text-fg-2 [&_svg]:size-4">
+        <div className="flex items-center gap-3 border-b border-line/85 bg-panel-2/40 px-4">
+          <span aria-hidden className="shrink-0 text-accent [&_svg]:size-4">
             <IconSearch />
           </span>
           <input
@@ -324,7 +324,7 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
                 onClose();
               }
             }}
-            className="h-12 min-w-0 flex-1 bg-transparent text-sm text-fg outline-none placeholder:text-fg-2/80"
+            className="h-13 min-w-0 flex-1 bg-transparent text-[15px] text-fg outline-none placeholder:text-fg-muted"
           />
           <Kbd>Échap</Kbd>
         </div>
@@ -332,15 +332,15 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
           id="palette-list"
           role="listbox"
           aria-label="Commandes"
-          className="max-h-80 overflow-y-auto p-1.5"
+          className="max-h-88 overflow-y-auto p-2"
         >
           {results.length === 0 && (
-            <li className="px-3 py-6 text-center text-sm text-fg-2" data-testid="palette-empty">
+            <li className="px-3 py-8 text-center text-sm text-fg-2" data-testid="palette-empty">
               Aucun résultat pour « {query} ».
             </li>
           )}
           {results.map((it, i) => {
-            const cls = `flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 text-sm ${i === active ? 'bg-panel-3 text-fg shadow-[inset_2px_0_0_var(--accent)]' : 'text-fg-2'}`;
+            const cls = `flex cursor-pointer items-center gap-3 rounded-[10px] px-3 py-2 text-[13px] transition-colors ${i === active ? 'bg-accent/14 text-fg ring-1 ring-inset ring-accent/25' : 'text-fg-2 hover:bg-panel-3/60 hover:text-fg'}`;
             if (it.kind === 'cmd')
               return (
                 <li
@@ -428,44 +428,56 @@ function ShortcutsHelp({ onClose }: { onClose: () => void }) {
       className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade"
       onClick={onClose}
     >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="help-title"
-        data-testid="shortcuts-help"
-        className="max-h-[85vh] w-full max-w-xl overflow-y-auto rounded-2xl border border-line-strong bg-panel lumio-pop p-5 shadow-[var(--shadow-pop)]"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between">
-          <h2 id="help-title" className="text-base font-semibold">
-            Raccourcis clavier
-          </h2>
-          <button
-            ref={close}
-            type="button"
-            aria-label="Fermer l’aide"
-            onClick={onClose}
-            className="rounded px-2 py-1 text-fg-2 hover:text-fg"
-          >
-            ×
-          </button>
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="help-title"
+          data-testid="shortcuts-help"
+          className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line-strong bg-panel p-6 shadow-[var(--shadow-pop)] lumio-pop"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between border-b border-line/80 pb-3">
+            <div>
+              <h2 id="help-title" className="text-base font-semibold tracking-tight text-fg">
+                Raccourcis clavier
+              </h2>
+              <p className="mt-0.5 text-xs text-fg-2">
+                Tout le poste de travail reste pilotable au clavier.
+              </p>
+            </div>
+            <button
+              ref={close}
+              type="button"
+              aria-label="Fermer l’aide"
+              onClick={onClose}
+              className="flex size-8 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg"
+            >
+              ×
+            </button>
+          </div>
+          <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {groups.map((g) => (
+              <section key={g} aria-label={g}>
+                <h3 className="mb-1.5 px-1 text-[10px] font-semibold tracking-[0.06em] text-fg-muted uppercase">
+                  {g}
+                </h3>
+                <dl className="divide-y divide-line/70 overflow-hidden rounded-xl border border-line/85 bg-panel-2/60">
+                  {SHORTCUTS.filter((s) => s.group === g).map((s) => (
+                    <div
+                      key={s.id}
+                      className="flex items-center justify-between gap-3 px-3 py-2 text-[13px]"
+                    >
+                      <dt className="truncate text-fg-2">{s.label}</dt>
+                      <dd className="shrink-0">
+                        <Kbd>{displayKeys(s.keys, platform)}</Kbd>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </section>
+            ))}
+          </div>
         </div>
-        {groups.map((g) => (
-          <section key={g} className="mt-4" aria-label={g}>
-            <h3 className="mb-1 text-[11px] font-medium tracking-wider text-fg-2 uppercase">{g}</h3>
-            <dl className="divide-y divide-line rounded-lg border border-line">
-              {SHORTCUTS.filter((s) => s.group === g).map((s) => (
-                <div key={s.id} className="flex items-center justify-between px-3 py-1.5 text-sm">
-                  <dt>{s.label}</dt>
-                  <dd>
-                    <Kbd>{displayKeys(s.keys, platform)}</Kbd>
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </section>
-        ))}
-      </div>
     </div>
   );
 }

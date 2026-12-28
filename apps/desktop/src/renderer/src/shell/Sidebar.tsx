@@ -42,15 +42,8 @@ export const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> 
 ];
 
 const WORKSPACE_IDS = new Set<Route>(['chat', 'code', 'projects']);
-const TOOLS_IDS = new Set<Route>([
-  'lumy',
-  'agents',
-  'workflows',
-  'artifacts',
-  'memory',
-  'tools',
-  'browser',
-]);
+const AUTONOMY_IDS = new Set<Route>(['lumy', 'agents', 'workflows']);
+const LIBRARY_IDS = new Set<Route>(['artifacts', 'memory', 'tools', 'browser']);
 const SYSTEM_IDS = new Set<Route>(['usage', 'servers', 'settings']);
 
 /** Interface web : pas de navigateur intégré (vue native d'Electron) ni de gestion de serveurs. */
@@ -83,12 +76,11 @@ export function Sidebar({ route }: { route: Route }) {
   const lumySessions = useLumySessionIds();
   const lumyBadge = useLumyBadge();
   const pendingApprovals = usePendingApprovals();
+
   const item = (it: (typeof ACTIVE)[number]) => {
     const keys = keysOfRoute(it.id);
     const hint = keys ? displayKeys(keys, window.lumio.platform) : '';
     const activity = activityOf(list, it.id, agentSessions, lumySessions);
-    // Workflows : les validations humaines en attente comptent comme des « en attente de ta réponse ».
-    // Lumy : approbations en attente + éléments non lus, et indicateur d'activité en cours.
     const waiting =
       it.id === 'lumy'
         ? lumyBadge.waiting
@@ -99,7 +91,7 @@ export function Sidebar({ route }: { route: Route }) {
         <span
           data-testid={`rail-waiting-${it.id}`}
           title={`${waiting} en attente de ta réponse`}
-          className="grid min-w-4 place-items-center rounded-full bg-warn px-1 text-[10px] leading-4 font-semibold text-bg"
+          className="grid min-w-4 place-items-center rounded-full bg-warn px-1 text-[10px] leading-4 font-semibold text-ink tabular-nums ring-2 ring-panel-2"
         >
           {waiting}
         </span>
@@ -107,31 +99,31 @@ export function Sidebar({ route }: { route: Route }) {
         <span
           data-testid={`rail-working-${it.id}`}
           title={`${working} en cours`}
-          className="size-2 animate-pulse rounded-full bg-accent"
+          className="thinking-dot size-2 rounded-full bg-accent ring-2 ring-panel-2"
         />
       ) : null;
+
     const inner = (
-      <div key={it.id} className="relative w-full">
+      <div key={it.id} className="relative flex w-full items-center justify-center">
         <SidebarItem
           compact={!expanded}
           icon={it.icon}
           label={it.label}
           active={route === it.id}
           onClick={() => navigate(it.id)}
-          className={expanded ? 'pr-12' : undefined}
+          className={expanded && (badge || hint) ? 'pr-12' : undefined}
         />
-        {expanded && hint && (
-          <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[10px] text-fg-2">
-            {hint}
-          </span>
-        )}
-        {badge && (
-          <span
-            className={`pointer-events-none absolute ${expanded ? 'top-1 left-7' : 'top-0.5 right-0.5'}`}
-          >
+        {expanded && badge ? (
+          <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2">
             {badge}
           </span>
-        )}
+        ) : expanded && hint ? (
+          <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 font-mono text-[10px] text-fg-muted">
+            {hint}
+          </span>
+        ) : !expanded && badge ? (
+          <span className="pointer-events-none absolute top-0.5 right-0.5">{badge}</span>
+        ) : null}
       </div>
     );
     return expanded ? (
@@ -142,36 +134,42 @@ export function Sidebar({ route }: { route: Route }) {
       </Tooltip>
     );
   };
+
   const visible = ACTIVE.filter((it) => !(isWeb() && WEB_HIDDEN.has(it.id)));
   const workspaceItems = visible.filter((it) => WORKSPACE_IDS.has(it.id));
-  const toolItems = visible.filter((it) => TOOLS_IDS.has(it.id));
+  const autonomyItems = visible.filter((it) => AUTONOMY_IDS.has(it.id));
+  const libraryItems = visible.filter((it) => LIBRARY_IDS.has(it.id));
   const systemItems = visible.filter((it) => SYSTEM_IDS.has(it.id));
 
   const sectionLabel = (title: string) =>
     expanded ? (
-      <div className="w-full px-2.5 pt-2.5 pb-0.5 text-[10px] font-medium tracking-wider text-fg-muted uppercase select-none">
+      <div className="w-full px-2.5 pt-3 pb-1 text-[10px] font-semibold tracking-[0.06em] text-fg-muted uppercase select-none">
         {title}
       </div>
     ) : (
-      <div aria-hidden className="my-1.5 h-px w-6 bg-line/80" />
+      <div aria-hidden className="my-1.5 h-px w-5 rounded-full bg-line/90" />
     );
 
   return (
     <nav
       aria-label="Fonctionnalités"
       onKeyDown={onNavKey}
-      className={`flex shrink-0 flex-col items-center gap-1 border-r border-line/80 bg-panel-2 px-2 py-2.5 transition-[width] duration-150 max-md:hidden ${expanded ? 'w-[204px]' : 'w-[56px]'}`}
+      className={`flex shrink-0 flex-col items-center gap-0.5 bg-panel-2 px-2 pt-1 pb-2.5 transition-[width] duration-150 max-md:hidden ${expanded ? 'w-[212px]' : 'w-[58px]'}`}
     >
-      {expanded && (
-        <div className="w-full px-2.5 pt-0.5 pb-0.5 text-[10px] font-medium tracking-wider text-fg-muted uppercase select-none">
-          Espace
-        </div>
-      )}
-      {workspaceItems.map(item)}
-      {sectionLabel('Autonomie & Outils')}
-      {toolItems.map(item)}
-      <div className="mt-auto flex w-full flex-col items-center gap-1 pt-2">
-        {sectionLabel('Système')}
+      <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-0.5 overflow-y-auto no-scrollbar">
+        {expanded && (
+          <div className="w-full px-2.5 pt-1 pb-1 text-[10px] font-semibold tracking-[0.06em] text-fg-muted uppercase select-none">
+            Espace
+          </div>
+        )}
+        {workspaceItems.map(item)}
+        {sectionLabel('Autonomie')}
+        {autonomyItems.map(item)}
+        {sectionLabel('Outils')}
+        {libraryItems.map(item)}
+      </div>
+
+      <div className="mt-2 flex w-full shrink-0 flex-col items-center gap-0.5 border-t border-line/70 pt-2">
         {import.meta.env.DEV && (
           <Tooltip content="Design (dev)" side="right">
             <SidebarItem
@@ -184,7 +182,12 @@ export function Sidebar({ route }: { route: Route }) {
           </Tooltip>
         )}
         {systemItems.map(item)}
-        <div className={`mt-1 flex w-full ${expanded ? 'justify-end px-1' : 'justify-center'}`}>
+        <div className={`mt-1 flex w-full ${expanded ? 'justify-between px-1.5' : 'justify-center'}`}>
+          {expanded && (
+            <span className="self-center font-mono text-[10px] text-fg-muted">
+              {displayKeys('Ctrl+B', window.lumio.platform)}
+            </span>
+          )}
           <Tooltip
             content={`${expanded ? 'Réduire' : 'Déplier'} le menu · ${displayKeys('Ctrl+B', window.lumio.platform)}`}
             side="right"
@@ -195,7 +198,7 @@ export function Sidebar({ route }: { route: Route }) {
               aria-label={expanded ? 'Réduire le menu' : 'Déplier le menu'}
               aria-pressed={expanded}
               onClick={toggleRail}
-              className="grid size-8 place-items-center rounded-lg text-fg-2 transition hover:bg-panel-3/70 hover:text-fg"
+              className="grid size-8 place-items-center rounded-[10px] text-fg-2 transition hover:bg-panel-3/80 hover:text-fg"
             >
               <span className={`transition-transform duration-150 ${expanded ? 'rotate-180' : ''}`}>
                 <IconChevron />

@@ -278,6 +278,7 @@ function summarizeCi(checks: KanbanCiCheck[]): { status: KanbanCiStatus; summary
 export class KanbanService {
   private readonly listeners = new Set<(change: KanbanBoardChange) => void>();
   private readonly logger: Logger;
+  private disposed = false;
   private readonly now: () => number;
   private readonly runVerify: (
     command: string,
@@ -712,11 +713,12 @@ export class KanbanService {
 
   /** Dépile automatiquement les tâches `todo` jusqu'à `maxConcurrentTasks` quand `queueActive` est vrai. */
   async pumpQueue(projectId: string): Promise<number> {
-    if (this.pumpingProjects.has(projectId)) return 0;
+    if (this.disposed || this.pumpingProjects.has(projectId)) return 0;
     this.pumpingProjects.add(projectId);
     let started = 0;
     try {
       for (;;) {
+        if (this.disposed) break;
         const project = this.repo.getProject(projectId);
         if (!project || !project.queueActive) break;
         const limit = Math.min(4, Math.max(1, project.maxConcurrentTasks ?? 2));
@@ -738,6 +740,7 @@ export class KanbanService {
           await this.startTask(next.id);
           started++;
         } catch (e) {
+          if (this.disposed) break;
           this.logger.warn('file kanban : impossible de démarrer la tâche', {
             taskId: next.id,
             error: errMessage(e),
@@ -1303,6 +1306,7 @@ export class KanbanService {
   }
 
   dispose(): void {
+    this.disposed = true;
     for (const ac of this.verifyAborts.values()) ac.abort();
     this.verifyAborts.clear();
   }

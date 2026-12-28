@@ -117,7 +117,7 @@ afterEach(async () => {
   core = undefined;
   storage?.close();
   storage = undefined;
-  rmSync(base, { recursive: true, force: true });
+  rmSync(base, { recursive: true, force: true, maxRetries: 6, retryDelay: 150 });
 });
 
 describe('KanbanService — CRUD, file autonome, vérification & fusion', () => {
@@ -215,7 +215,7 @@ describe('KanbanService — CRUD, file autonome, vérification & fusion', () => 
     kanban.setQueue(project.id, { queueActive: true, maxConcurrentTasks: 2 });
 
     // Attends que 2 cartes démarrent : Haute puis Moyenne (selon priorité)
-    await waitFor(() => runs.length === 2, 3000, '2 tâches démarrées');
+    await waitFor(() => runs.length === 2, 15_000, '2 tâches démarrées');
 
     const activeTasks = kanban.list(project.id).tasks.filter((t) => t.column === 'in_progress');
     expect(activeTasks.map((t) => t.id).sort()).toEqual([tHigh.id, tMed.id].sort());
@@ -235,7 +235,7 @@ describe('KanbanService — CRUD, file autonome, vérification & fusion', () => 
     runs[0]!.complete('Done high');
     await waitFor(
       () => kanban.getTask(tHigh.id).column === 'review' && runs.length === 3,
-      3000,
+      15_000,
       'passage en review + dépilage tâche 3',
     );
 

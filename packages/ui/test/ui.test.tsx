@@ -43,8 +43,8 @@ describe('@lumio/ui — contrastes (≥ 4.5:1, PLAN §4)', () => {
     });
   }
 
-  it('tokens par défaut = thème Néon et tous les tokens couleur sont des hex valides', () => {
-    expect(tokens.bg).toBe('#09090E');
+  it('tokens par défaut = thème Atelier Lumina et tous les tokens couleur sont des hex valides', () => {
+    expect(tokens.bg).toBe('#11141B');
     for (const theme of THEME_LIST) {
       const { shadowCard, ...colors } = theme.tokens;
       expect(shadowCard.length).toBeGreaterThan(0);

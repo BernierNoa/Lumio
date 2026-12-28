@@ -28,7 +28,7 @@ const badgeToneClass: Record<NonNullable<TabItem['badgeTone']>, string> = {
   warn: 'bg-warn/20 text-warn',
 };
 
-/** Onglets accessibles : flèches ←/→, Début/Fin, `roving tabindex`. */
+/** Contrôle segmenté accessible : flèches ←/→, Début/Fin, `roving tabindex`. */
 export function Tabs({ items, value, onChange, label = 'Onglets', className }: TabsProps) {
   const refs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -56,7 +56,7 @@ export function Tabs({ items, value, onChange, label = 'Onglets', className }: T
       role="tablist"
       aria-label={label}
       className={cn(
-        'inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border border-line/70 bg-panel-2/90 p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
+        'inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-[11px] border border-line/85 bg-panel-2/95 p-[3px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',
         className,
       )}
     >
@@ -77,10 +77,10 @@ export function Tabs({ items, value, onChange, label = 'Onglets', className }: T
             onClick={() => onChange(item.id)}
             onKeyDown={(e) => onKey(e, i)}
             className={cn(
-              'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-medium transition-all h-7.5 max-md:h-9 max-md:px-3 [&_svg]:size-3.5',
+              'inline-flex h-7.5 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] px-3 text-xs font-medium transition-all max-md:h-9 max-md:px-3 [&_svg]:size-3.5',
               selected
-                ? 'bg-panel-3 text-fg shadow-xs ring-1 ring-line/60'
-                : 'text-fg-2 hover:text-fg hover:bg-panel-3/40',
+                ? 'bg-panel-3 text-fg shadow-xs ring-1 ring-inset ring-line-strong/70'
+                : 'text-fg-2 hover:bg-panel-3/45 hover:text-fg',
             )}
           >
             {item.icon}
@@ -95,7 +95,7 @@ export function Tabs({ items, value, onChange, label = 'Onglets', className }: T
             {showBadge ? (
               <span
                 className={cn(
-                  'rounded-full px-1.5 py-px text-[10px] leading-4 font-semibold',
+                  'rounded-full px-1.5 py-px text-[10px] leading-4 font-semibold tabular-nums',
                   badgeToneClass[item.badgeTone ?? 'neutral'],
                 )}
               >

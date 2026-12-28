@@ -2,12 +2,10 @@ import { useId } from 'react';
 import { cn } from '../cn';
 
 /**
- * Marque Lumio : un « L » qui tient une source de lumière. Dessinée avec les tokens du thème (surface, trait, texte)
- * et le dégradé de marque pour la lumière (un des deux seuls endroits où il est autorisé), elle suit chaque thème.
- * Même géométrie que l'icône de l'application (`apps/desktop/build/icon.svg`).
+ * Marque Lumio : un « L » architectural abritant une source lumineuse nette.
+ * Dessinée uniquement avec les tokens du thème, sans flou décoratif.
  */
 export function LogoMark({ size = 24, className }: { size?: number; className?: string }) {
-  // Les identifiants de `useId` contiennent des caractères mal acceptés dans `url(#…)`.
   const id = `lumio-logo-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
   return (
     <svg
@@ -22,35 +20,26 @@ export function LogoMark({ size = 24, className }: { size?: number; className?: 
           <stop offset="0" style={{ stopColor: 'var(--color-chat-btn)' }} />
           <stop offset="1" style={{ stopColor: 'var(--color-code-btn)' }} />
         </linearGradient>
-        <filter id={`${id}-glow`} x="-1" y="-1" width="3" height="3">
-          <feGaussianBlur stdDeviation="1.3" />
-        </filter>
       </defs>
       <rect
-        x="0.5"
-        y="0.5"
-        width="23"
-        height="23"
+        x="0.75"
+        y="0.75"
+        width="22.5"
+        height="22.5"
         rx="6.5"
         style={{ fill: 'var(--color-panel-3)', stroke: 'var(--color-line-strong)' }}
+        strokeWidth="1.2"
       />
       <path
-        d="M7.5 6V17H17"
+        d="M7.5 6.2V16.8H16.8"
         fill="none"
-        strokeWidth="2.8"
+        strokeWidth="2.6"
         strokeLinecap="round"
         strokeLinejoin="round"
         style={{ stroke: 'var(--color-fg)' }}
       />
-      <circle
-        cx="14.8"
-        cy="9.4"
-        r="5"
-        fill={`url(#${id}-light)`}
-        opacity="0.45"
-        filter={`url(#${id}-glow)`}
-      />
-      <circle cx="14.8" cy="9.4" r="3" fill={`url(#${id}-light)`} />
+      <circle cx="15" cy="9.2" r="4.8" fill={`url(#${id}-light)`} opacity="0.2" />
+      <circle cx="15" cy="9.2" r="2.75" fill={`url(#${id}-light)`} />
     </svg>
   );
 }

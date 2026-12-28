@@ -9,7 +9,7 @@ test('chat : aperçu HTML/Markdown, barre d’effort, outils', async () => {
     // Attend que le cœur soit joint (l'interface se remonte une fois au démarrage)
     await expect(page.getByLabel('Message', { exact: true })).toBeEnabled();
     // Écran d'accueil et suggestions
-    await expect(page.getByText('Comment puis-je t’aider ?')).toBeVisible();
+    await expect(page.getByText('Sur quoi on avance ?')).toBeVisible();
     await expect(page.getByTestId('suggestion')).toHaveCount(4);
 
     // Barre d'effort Claude : moyen par défaut, choix « Élevé »

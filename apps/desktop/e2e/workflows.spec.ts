@@ -1,9 +1,9 @@
 import { expect, test } from '@playwright/test';
-import { launch, newUserData } from './helpers';
+import { launch, newUserData, openToolRoute } from './helpers';
 
 test('workflows : créer depuis un modèle, activer, lancer, historique', async () => {
   const { app, page, errors } = await launch(newUserData());
-  await page.getByRole('button', { name: 'Workflows', exact: true }).click();
+  await openToolRoute(page, 'Workflows');
 
   await page.getByTestId('wf-new').click();
   await page.getByTestId('wf-template-Résumé quotidien').click();

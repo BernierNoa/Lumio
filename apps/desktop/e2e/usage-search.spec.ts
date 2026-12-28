@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { launch, newUserData, send } from './helpers';
+import { launch, newUserData, openToolRoute, send } from './helpers';
 
 test('quotas : tableau de bord ; recherche globale dans la palette', async () => {
   const { app, page, errors } = await launch(newUserData());
@@ -21,7 +21,7 @@ test('quotas : tableau de bord ; recherche globale dans la palette', async () =>
   await expect(page.getByTestId('msg-user').first()).toContainText('girafes');
 
   // Quotas : le tour du chat est compté (fixture : 30 + 60 + 21 400 + 1 800 tokens).
-  await page.getByRole('button', { name: 'Quotas' }).click();
+  await openToolRoute(page, 'Quotas');
   await expect(page.getByTestId('usage-totals')).toContainText('23,3 k');
   await expect(page.getByTestId('usage-totals')).toContainText('1 tours');
   await expect(page.getByTestId('usage-no-limits')).toBeVisible();

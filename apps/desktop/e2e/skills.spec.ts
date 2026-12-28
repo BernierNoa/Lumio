@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { launch, newUserData, screenshotsDir } from './helpers';
+import { launch, newUserData, openToolRoute, screenshotsDir } from './helpers';
 
 const shoot = process.env['LUMIO_SCREENSHOTS'] === '1';
 const snap = async (page: Page, name: string) => {
@@ -8,7 +8,7 @@ const snap = async (page: Page, name: string) => {
 
 test('skills : créer, modifier, désactiver, économie de tokens', async () => {
   const { app, page, errors } = await launch(newUserData());
-  await page.getByRole('button', { name: 'MCP & Skills', exact: true }).click();
+  await openToolRoute(page, 'MCP & Skills');
   await page.getByRole('tab', { name: 'Skills', exact: true }).click();
   await expect(page.getByTestId('skills-empty')).toBeVisible();
   await expect(page.getByTestId('skills-claude-empty')).toBeVisible();

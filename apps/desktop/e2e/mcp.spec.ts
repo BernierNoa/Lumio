@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
-import { fixtures, launch, makeProject, newUserData, screenshotsDir } from './helpers';
+import { fixtures, launch, makeProject, newUserData, openToolRoute, screenshotsDir } from './helpers';
 
 const shoot = process.env['LUMIO_SCREENSHOTS'] === '1';
 const snap = async (page: Page, name: string) => {
@@ -21,7 +21,7 @@ const claudeJson = `{
   "projects": { "/x": { "mcpServers": { "local-only": { "command": "CANARY-PROJECT-SERVER" } } } }
 }`;
 
-const goMcp = (page: Page) => page.getByRole('button', { name: 'MCP & Skills', exact: true }).click();
+const goMcp = (page: Page) => openToolRoute(page, 'MCP & Skills');
 const goCode = (page: Page) => page.getByRole('button', { name: 'Code', exact: true }).click();
 const waitIdle = (page: Page) =>
   expect(page.getByRole('button', { name: 'Envoyer' })).toBeVisible();

@@ -9,7 +9,7 @@ import { expect, test } from '@playwright/test';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fixtures, launch, newUserData, openCodeTab } from './helpers';
+import { fixtures, launch, newUserData, openCodeTab, openToolRoute } from './helpers';
 
 test.skip(
   !process.env['LUMIO_E2E_CLAUDE'],
@@ -33,7 +33,7 @@ test('Claude appelle un outil du serveur MCP déclaré dans Lumio, avec permissi
   await expect(page.getByTestId('project')).toBeVisible();
 
   // Serveur MCP déclaré une seule fois dans l'onglet MCP (stdio : le serveur de test du dépôt, avec un secret)
-  await page.getByRole('button', { name: 'MCP', exact: true }).click();
+  await openToolRoute(page, 'MCP & Skills');
   await page.getByTestId('mcp-add').click();
   await page.getByTestId('mcp-name').fill('lumio_test');
   await page.getByTestId('mcp-command').fill(process.execPath);

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { AddressInfo } from 'node:net';
 import ssh2 from 'ssh2';
-import { launch, newUserData, screenshotsDir } from './helpers';
+import { launch, newUserData, openToolRoute, screenshotsDir } from './helpers';
 
 const { Server: SshServer, utils: sshUtils } = ssh2; // module CommonJS
 
@@ -43,7 +43,7 @@ test('serveurs : ajout, empreinte à confirmer, erreur claire, sélecteur de mac
 
   await expect(page.getByTestId('machine-switcher')).toContainText('Ce PC');
   await expect(page.getByTestId('machine-switcher')).toHaveAttribute('data-link', 'open');
-  await page.getByRole('button', { name: 'Serveurs', exact: true }).click();
+  await openToolRoute(page, 'Serveurs');
   await expect(page.getByTestId('remote-empty')).toBeVisible();
 
   await page.getByTestId('remote-add').click();

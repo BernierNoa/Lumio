@@ -86,6 +86,14 @@ export async function openCodeTab(page: Page): Promise<void> {
   await page.waitForSelector('[data-testid="add-project"]');
 }
 
+/** Ouvre une vue secondaire via le lanceur Bento « Outils » de la barre supérieure. */
+export async function openToolRoute(page: Page, label: string): Promise<void> {
+  await page.getByTestId('tools-launcher').click();
+  const popover = page.getByTestId('tools-popover');
+  await expect(popover).toBeVisible();
+  await popover.getByRole('menuitem', { name: new RegExp(`^${label}`) }).click();
+}
+
 /** Vrai dépôt Git (identité locale, un commit initial) pour les tests de diff et de commit. */
 export function makeRealRepo(name: string): string {
   const dir = join(mkdtempSync(join(tmpdir(), 'lumio-e2e-repo-')), name);

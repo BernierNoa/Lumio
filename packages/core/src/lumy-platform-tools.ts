@@ -1,11 +1,15 @@
 import {
   AppSettings,
+  Effort,
   HOME_TERMINAL_ID,
   KanbanColumn,
   KanbanPriority,
   LumyStageScene,
   LumyUiAction,
+  PermissionMode,
+  Provider,
   type ProviderStatus,
+  type SessionInfo,
 } from '@lumio/protocol';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { cpus, freemem, homedir, loadavg, platform, totalmem, uptime } from 'node:os';
@@ -39,10 +43,114 @@ export interface LumyPlatformDeps {
   usage: UsageService;
   providerStatuses: (refresh?: boolean) => Promise<ProviderStatus[]>;
   remote?: RemoteManager;
+  /** Crée une vraie session de code dans un projet (worktree Git optionnel). Fourni par le cœur. */
+  startCodeSession: (input: {
+    projectId: string;
+    title?: string;
+    provider?: Provider;
+    model?: string;
+    effort?: Effort;
+    useWorktree?: boolean;
+    permissionMode?: PermissionMode;
+  }) => Promise<SessionInfo>;
 }
 
 const errText = (e: unknown) => text(e instanceof Error ? e.message : String(e), true);
 const json = (v: unknown) => text(JSON.stringify(v, null, 2));
+
+function compactSession(s: SessionInfo) {
+  return {
+    sessionId: s.id,
+    kind: s.kind,
+    title: s.title,
+    projectId: s.projectId,
+    status: s.status,
+    provider: s.provider,
+    model: s.model,
+    permissionMode: s.permissionMode,
+    worktreeBranch: s.worktreeBranch ?? null,
+    worktreePath: s.worktreePath ?? null,
+  };
+}
+
+/** Dernier message assistant complet d'une session (tronqué). */
+function lastAssistantText(manager: SessionManager, sessionId: string, max = 4_000): string {
+  try {
+    const { events } = manager.get(sessionId);
+    for (let i = events.length - 1; i >= 0; i--) {
+      const ev = events[i];
+      if (ev && ev.type === 'message.completed') {
+        const t = ev.text.trim();
+        return t.length > max ? `${t.slice(0, max)}…` : t;
+      }
+    }
+  } catch {
+    /* session illisible : pas de dernier message */
+  }
+  return '';
+}
+
+/** Attend la fin d'un tour (ou une demande de permission) avec un plafond de temps. */
+function waitForSessionSettled(
+  manager: SessionManager,
+  sessionId: string,
+  timeoutMs: number,
+): Promise<'idle' | 'waiting' | 'error' | 'timeout'> {
+  const statusOf = (): string => manager.find(sessionId)?.status ?? 'error';
+  const initial = statusOf();
+  if (initial === 'idle') return Promise.resolve('idle');
+  if (initial === 'waiting') return Promise.resolve('waiting');
+  if (initial === 'error') return Promise.resolve('error');
+  return new Promise((resolve) => {
+    let settled = false;
+    let off: () => void = () => {};
+    const finish = (outcome: 'idle' | 'waiting' | 'error' | 'timeout') => {
+      if (settled) return;
+      settled = true;
+      off();
+      clearTimeout(timer);
+      resolve(outcome);
+    };
+    const timer = setTimeout(() => finish('timeout'), timeoutMs);
+    timer.unref?.();
+    off = manager.subscribe((e) => {
+      if (e.sessionId !== sessionId) return;
+      if (e.type === 'permission.request') {
+        finish('waiting');
+      } else if (e.type === 'turn.completed' || e.type === 'error') {
+        const st = statusOf();
+        finish(st === 'waiting' ? 'waiting' : e.type === 'error' || st === 'error' ? 'error' : 'idle');
+      } else if (e.type === 'session.status' && e.status !== 'working') {
+        finish(e.status === 'waiting' ? 'waiting' : e.status === 'error' ? 'error' : 'idle');
+      }
+    });
+    // Un tour a pu se terminer entre la lecture du statut et l'abonnement.
+    const now = statusOf();
+    if (now !== 'working' && now !== 'waiting') {
+      finish(now === 'error' ? 'error' : 'idle');
+    }
+  });
+}
+
+function settlementReport(
+  manager: SessionManager,
+  sessionId: string,
+  outcome: 'idle' | 'waiting' | 'error' | 'timeout',
+) {
+  const session = manager.find(sessionId);
+  const notes: Record<typeof outcome, string> = {
+    idle: 'Tour terminé : la session est au repos.',
+    waiting: 'La session attend une validation (permission) de l’utilisateur dans Lumio.',
+    error: 'La session s’est terminée en erreur.',
+    timeout: 'Délai d’attente atteint : la session travaille encore en arrière-plan.',
+  };
+  return {
+    ...(session ? compactSession(session) : { sessionId }),
+    outcome,
+    note: notes[outcome],
+    lastAssistantMessage: lastAssistantText(manager, sessionId),
+  };
+}
 
 const NAV_ROUTES = z.enum([
   'chat',
@@ -154,6 +262,38 @@ export function registerLumyPlatformTools(
       inputSchema: {},
     },
     () => json(deps.projects.list()),
+  );
+
+  server.registerTool(
+    'lumio_project_add',
+    {
+      description:
+        'Ajoute un dossier local comme projet de code Lumio (pour lancer des sessions de code dedans). Refuse un dossier inexistant.',
+      inputSchema: {
+        path: z.string().min(1).max(1_000).describe('Chemin absolu du dossier du projet'),
+        name: z
+          .string()
+          .trim()
+          .min(1)
+          .max(120)
+          .optional()
+          .describe('Nom affiché (défaut : nom du dossier)'),
+      },
+    },
+    ({ path, name }) => {
+      try {
+        const project = deps.projects.add(path, name);
+        return json({
+          id: project.id,
+          name: project.name,
+          path: project.path,
+          isGit: project.isGit,
+          branch: project.branch,
+        });
+      } catch (e) {
+        return errText(e);
+      }
+    },
   );
 
   server.registerTool(
@@ -565,6 +705,139 @@ export function registerLumyPlatformTools(
           session: { id: session.id, title: session.title, kind: session.kind, status: session.status },
           messages: msgs,
         });
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  // ---------- Sessions de code pilotées par Lumy ----------
+
+  server.registerTool(
+    'lumio_code_start',
+    {
+      description:
+        'Lance une VRAIE session de code dans un projet Lumio : crée la session (agent de code complet avec outils, MCP et skills), envoie la consigne et la laisse travailler en arrière-plan. La session apparaît dans l’onglet Code. Utilise `lumio_list_projects` pour obtenir projectId ; appelle ensuite `lumio_navigate` ({ route: "code", sessionId }) pour la montrer à l’utilisateur, puis suis-la avec `lumio_read_session` ou `lumio_session_wait`.',
+      inputSchema: {
+        projectId: z.string().min(1).describe('Projet cible (via lumio_list_projects)'),
+        prompt: z
+          .string()
+          .trim()
+          .min(1)
+          .max(20_000)
+          .describe('Consigne complète et autonome pour l’agent de code'),
+        title: z.string().trim().min(1).max(160).optional().describe('Titre de la session'),
+        provider: Provider.optional().describe('Fournisseur (défaut : réglage Code de Lumio)'),
+        model: z.string().max(120).optional().describe('Modèle (défaut : réglage Code de Lumio)'),
+        effort: Effort.optional().describe('Effort de réflexion'),
+        useWorktree: z
+          .boolean()
+          .optional()
+          .describe('Créer un worktree Git isolé avec sa branche dédiée (défaut : non)'),
+        permissionMode: PermissionMode.optional().describe(
+          'Mode de permission (défaut : réglage Lumio)',
+        ),
+      },
+    },
+    async (input) => {
+      try {
+        const session = await deps.startCodeSession({
+          projectId: input.projectId,
+          ...(input.title ? { title: input.title } : {}),
+          ...(input.provider ? { provider: input.provider } : {}),
+          ...(input.model ? { model: input.model } : {}),
+          ...(input.effort ? { effort: input.effort } : {}),
+          ...(input.useWorktree !== undefined ? { useWorktree: input.useWorktree } : {}),
+          ...(input.permissionMode ? { permissionMode: input.permissionMode } : {}),
+        });
+        deps.manager.send(session.id, input.prompt);
+        const current = deps.manager.find(session.id) ?? session;
+        return json({
+          ...compactSession(current),
+          started: true,
+          hint: 'Session de code lancée en arrière-plan. Montre-la avec lumio_navigate({ route: "code", sessionId }), puis suis-la avec lumio_read_session ou lumio_session_wait.',
+        });
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumio_session_send',
+    {
+      description:
+        'Envoie un message ou une consigne à une session Lumio existante (Code ou Chat) et redémarre l’agent si besoin. Avec `waitSeconds`, attend la fin du tour (ou une demande de permission) et renvoie le statut et la dernière réponse.',
+      inputSchema: {
+        sessionId: z.string().min(1),
+        text: z.string().trim().min(1).max(20_000),
+        waitSeconds: z
+          .number()
+          .int()
+          .min(0)
+          .max(120)
+          .optional()
+          .describe('Attendre la fin du tour jusqu’à N secondes (défaut : 0)'),
+      },
+    },
+    async ({ sessionId, text: message, waitSeconds }) => {
+      try {
+        const session = deps.manager.find(sessionId);
+        if (!session) return text(`Session inconnue : ${sessionId}`, true);
+        deps.manager.send(sessionId, message);
+        if (!waitSeconds) return json({ sessionId, sent: true });
+        const outcome = await waitForSessionSettled(deps.manager, sessionId, waitSeconds * 1000);
+        return json(settlementReport(deps.manager, sessionId, outcome));
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumio_session_wait',
+    {
+      description:
+        'Attend qu’une session Lumio (typiquement une session de code lancée avec lumio_code_start) termine son tour, demande une permission ou s’arrête, puis renvoie son statut et sa dernière réponse. Ne bloque pas indéfiniment (plafond 120 s).',
+      inputSchema: {
+        sessionId: z.string().min(1),
+        timeoutSeconds: z
+          .number()
+          .int()
+          .min(1)
+          .max(120)
+          .optional()
+          .describe('Plafond d’attente en secondes (défaut : 60)'),
+      },
+    },
+    async ({ sessionId, timeoutSeconds }) => {
+      try {
+        const session = deps.manager.find(sessionId);
+        if (!session) return text(`Session inconnue : ${sessionId}`, true);
+        const outcome = await waitForSessionSettled(
+          deps.manager,
+          sessionId,
+          (timeoutSeconds ?? 60) * 1000,
+        );
+        return json(settlementReport(deps.manager, sessionId, outcome));
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
+    'lumio_session_interrupt',
+    {
+      description: 'Interrompt le tour en cours d’une session Lumio (Code ou Chat).',
+      inputSchema: { sessionId: z.string().min(1) },
+    },
+    async ({ sessionId }) => {
+      try {
+        const session = deps.manager.find(sessionId);
+        if (!session) return text(`Session inconnue : ${sessionId}`, true);
+        await deps.manager.interrupt(sessionId);
+        return text(`Session ${sessionId} interrompue.`);
       } catch (e) {
         return errText(e);
       }

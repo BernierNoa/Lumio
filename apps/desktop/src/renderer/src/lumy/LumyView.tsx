@@ -171,7 +171,7 @@ function SlideDrawer({
         aria-label={title}
         data-testid={testId}
         onClick={(e) => e.stopPropagation()}
-        className={`flex h-full w-full flex-col border-l border-line-strong bg-bg shadow-[var(--shadow-pop)] max-md:max-w-none max-md:border-l-0 ${
+        className={`lumy-drawer-in flex h-full w-full flex-col border-l border-line-strong bg-bg shadow-[var(--shadow-pop)] max-md:max-w-none max-md:border-l-0 ${
           wide ? 'max-w-3xl' : 'max-w-2xl'
         }`}
       >
@@ -589,7 +589,7 @@ export function LumyView() {
 
             <p
               data-testid="lumy-status-whisper"
-              className={`text-xs font-medium tracking-wide transition-colors ${
+              className={`flex items-center justify-center text-xs font-medium tracking-wide transition-colors duration-500 ${
                 pendingApproval
                   ? 'text-warn'
                   : mode === 'idle'
@@ -597,7 +597,17 @@ export function LumyView() {
                     : 'text-accent'
               }`}
             >
-              {statusWhisper}
+              {(mode === 'working' ||
+                mode === 'listening' ||
+                mode === 'speaking' ||
+                mode === 'transcribing') && (
+                <span aria-hidden className="lumy-eq">
+                  <i />
+                  <i />
+                  <i />
+                </span>
+              )}
+              <span className="truncate">{statusWhisper}</span>
             </p>
           </div>
 
@@ -616,8 +626,9 @@ export function LumyView() {
           {/* Sous-titres cinématiques en direct (apparaissent pendant l'échange) */}
           {(spokenReply || spokenUser) && (
             <div
+              key={spokenUser || 'reply'}
               data-testid="lumy-subtitles"
-              className={`w-full space-y-1.5 text-center ${
+              className={`lumy-rise w-full space-y-1.5 text-center ${
                 stage ? 'max-h-44 overflow-y-auto text-left' : 'max-w-xl'
               }`}
             >
@@ -797,7 +808,7 @@ function WhisperBar({
         e.preventDefault();
         onSubmit();
       }}
-      className={`flex w-full items-center gap-1.5 rounded-full border border-line/85 bg-panel/80 p-1.5 shadow-[var(--shadow-card)] backdrop-blur-md transition focus-within:border-accent/55 ${
+      className={`lumy-whisper flex w-full items-center gap-1.5 rounded-full border border-line/85 bg-panel/80 p-1.5 shadow-[var(--shadow-card)] backdrop-blur-md ${
         compact ? 'text-xs' : 'text-sm'
       }`}
     >

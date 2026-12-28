@@ -625,10 +625,34 @@ export function LumyPresenceCore({
       data-mode={mode}
       className={`group relative grid shrink-0 place-items-center rounded-full text-accent transition-transform duration-300 hover:scale-[1.03] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-accent ${boxCls}`}
     >
+      <span
+        aria-hidden
+        className={`pointer-events-none absolute inset-[3%] rounded-full border ${
+          mode === 'waiting_approval' ? 'border-warn/25' : 'border-accent/10'
+        }`}
+      />
+      {mode === 'working' && (
+        <span
+          aria-hidden
+          className="lumy-spin pointer-events-none absolute inset-0 rounded-full border border-transparent border-t-accent/60 border-r-accent/25"
+        />
+      )}
+      {(mode === 'listening' || mode === 'speaking') && (
+        <span
+          aria-hidden
+          className="lumy-ping pointer-events-none absolute inset-[6%] rounded-full border border-accent/35"
+        />
+      )}
+      {mode === 'waiting_approval' && (
+        <span
+          aria-hidden
+          className="lumy-ping pointer-events-none absolute inset-[3%] rounded-full border border-warn/40"
+        />
+      )}
       <canvas
         ref={canvasRef}
         aria-hidden
-        className="pointer-events-none size-full"
+        className="pointer-events-none relative size-full"
       />
     </button>
   );

@@ -575,6 +575,11 @@ describe('MCP lumio_lumy + RPC WebSocket', () => {
         'lumio_get_settings',
         'lumio_update_settings',
         'lumio_navigate',
+        'lumio_project_add',
+        'lumio_code_start',
+        'lumio_session_send',
+        'lumio_session_wait',
+        'lumio_session_interrupt',
       ]),
     );
 
@@ -641,6 +646,59 @@ describe('MCP lumio_lumy + RPC WebSocket', () => {
     await call('lumy.stage.clear');
     const snap2 = (await call<{ snapshot: LumySnapshot }>('lumy.get')).data.snapshot;
     expect(snap2.stage).toBeNull();
+
+    // Pilotage de vraies sessions de code : création dans un projet, consigne, suivi et relance
+    const dir = mkdtempSync(join(tmpdir(), 'lumio-lumy-code-'));
+    try {
+      const proj = await call<{ project: { id: string } }>('project.add', {
+        path: dir,
+        name: 'LumyCode',
+      });
+      const projectId = proj.data.project.id;
+      const started = await client.callTool({
+        name: 'lumio_code_start',
+        arguments: { projectId, prompt: 'Range le projet', title: 'Mission code test' },
+      });
+      expect(started.isError).toBeFalsy();
+      const startedBody = JSON.parse(
+        (started.content as Array<{ text?: string }>)[0]?.text ?? '{}',
+      ) as { kind?: string; title?: string; sessionId?: string; status?: string };
+      expect(startedBody.kind).toBe('code');
+      expect(startedBody.title).toBe('Mission code test');
+      expect(startedBody.sessionId).toBeTruthy();
+      const codeSessionId = startedBody.sessionId!;
+
+      const waited = await client.callTool({
+        name: 'lumio_session_wait',
+        arguments: { sessionId: codeSessionId, timeoutSeconds: 10 },
+      });
+      expect(waited.isError).toBeFalsy();
+      const waitedBody = JSON.parse(
+        (waited.content as Array<{ text?: string }>)[0]?.text ?? '{}',
+      ) as { outcome?: string; lastAssistantMessage?: string; title?: string };
+      expect(waitedBody.outcome).toBe('idle');
+      expect(waitedBody.title).toBe('Mission code test');
+      expect(waitedBody.lastAssistantMessage).toContain('Range le projet');
+
+      const sentMore = await client.callTool({
+        name: 'lumio_session_send',
+        arguments: { sessionId: codeSessionId, text: 'Continue', waitSeconds: 10 },
+      });
+      expect(sentMore.isError).toBeFalsy();
+      const sentBody = JSON.parse(
+        (sentMore.content as Array<{ text?: string }>)[0]?.text ?? '{}',
+      ) as { outcome?: string; lastAssistantMessage?: string };
+      expect(sentBody.outcome).toBe('idle');
+      expect(sentBody.lastAssistantMessage).toContain('Continue');
+
+      const listed = await client.callTool({
+        name: 'lumio_list_sessions',
+        arguments: { kind: 'code', limit: 5 },
+      });
+      expect(JSON.stringify(listed.content)).toContain(codeSessionId);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
 
     // Accès à lumio_agents (même sans agent pré-existant : Lumy peut créer un agent)
     const agentsSrv = servers['lumio_agents'] as {

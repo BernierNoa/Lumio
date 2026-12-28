@@ -985,6 +985,34 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     usage,
     providerStatuses,
     ...(options.remote ? { remote: options.remote } : {}),
+    startCodeSession: async (input) => {
+      const prefs = settings.get();
+      const provider = input.provider ?? prefs.defaultCodeProvider ?? 'claude';
+      const model =
+        input.model ??
+        (provider === prefs.defaultCodeProvider && prefs.defaultCodeModel
+          ? prefs.defaultCodeModel
+          : undefined);
+      const effort = input.effort ?? prefs.defaultCodeEffort ?? undefined;
+      let worktree: { worktreePath: string; branch: string; baseBranch: string } | undefined;
+      if (input.useWorktree) {
+        const shortId = randomUUID().slice(0, 8);
+        const branchName = `lumio/${shortId}`;
+        const wtPath = join(worktreesDir, input.projectId, shortId);
+        worktree = await wtGitOf(input.projectId).createWorktree(wtPath, branchName);
+      }
+      return manager.create({
+        kind: 'code',
+        provider,
+        engine: adapters[provider] ? provider : adapters.fake ? 'fake' : provider,
+        projectId: input.projectId,
+        ...(input.title ? { title: input.title } : {}),
+        ...(model ? { model } : {}),
+        ...(effort ? { effort } : {}),
+        ...(worktree ? { worktree } : {}),
+        permissionMode: input.permissionMode ?? prefs.defaultPermissionMode,
+      });
+    },
   });
   const lumyMcp = (req: IncomingMessage, res: ServerResponse): boolean => {
     const path = new URL(req.url ?? '/', 'http://localhost').pathname;

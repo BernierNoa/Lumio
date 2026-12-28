@@ -386,6 +386,222 @@
   animation: lumy-flow 1.4s linear infinite;
 }
 
+/* ───────── Scènes holographiques & présence Lumy ───────── */
+
+/* Entrée en cascade d'un élément de scène (décalage via --i). */
+@keyframes lumy-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+.lumy-rise {
+  animation: lumy-rise 0.55s var(--ease-out) both;
+  animation-delay: calc(var(--i, 0) * 70ms);
+}
+
+/* Apparition douce sans mouvement (listes denses). */
+@keyframes lumy-fade-in-soft {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.lumy-fade-soft {
+  animation: lumy-fade-in-soft 0.5s ease-out both;
+  animation-delay: calc(var(--i, 0) * 55ms);
+}
+
+/* Balayage lumineux vertical d'une scène. */
+@keyframes lumy-scan {
+  0% {
+    top: 0%;
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.85;
+  }
+  90% {
+    opacity: 0.85;
+  }
+  100% {
+    top: 100%;
+    opacity: 0;
+  }
+}
+.lumy-scanline {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    color-mix(in srgb, var(--accent) 70%, transparent),
+    transparent
+  );
+  filter: drop-shadow(0 0 8px color-mix(in srgb, var(--accent) 55%, transparent));
+  animation: lumy-scan 8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* Grille holographique en fond de scène. */
+.lumy-holo-grid {
+  background-image:
+    radial-gradient(
+      circle at 1px 1px,
+      color-mix(in srgb, var(--color-fg) 10%, transparent) 1px,
+      transparent 0
+    ),
+    linear-gradient(color-mix(in srgb, var(--accent) 5%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--accent) 5%, transparent) 1px, transparent 1px);
+  background-size:
+    22px 22px,
+    88px 88px,
+    88px 88px;
+  mask-image: radial-gradient(ellipse at center, black 25%, transparent 82%);
+  -webkit-mask-image: radial-gradient(ellipse at center, black 25%, transparent 82%);
+}
+
+.lumy-holo-vignette {
+  background: radial-gradient(
+    ellipse at 50% 0%,
+    color-mix(in srgb, var(--accent) 12%, transparent),
+    transparent 62%
+  );
+}
+
+/* Pulsation douce d'un halo ou d'un point actif. */
+@keyframes lumy-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 0.85;
+    transform: scale(1.06);
+  }
+}
+.lumy-pulse {
+  animation: lumy-pulse 2.6s ease-in-out infinite;
+}
+
+/* Onde d'attention qui s'élargit puis s'efface. */
+@keyframes lumy-ping {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.6;
+  }
+  80%,
+  100% {
+    transform: scale(1.9);
+    opacity: 0;
+  }
+}
+.lumy-ping {
+  animation: lumy-ping 2.2s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+/* Rotations lentes (anneaux, arc de travail). */
+@keyframes lumy-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.lumy-spin {
+  animation: lumy-spin 16s linear infinite;
+}
+.lumy-spin-rev {
+  animation: lumy-spin 24s linear infinite reverse;
+}
+
+/* Reflet qui traverse un élément (barre, bouton). */
+@keyframes lumy-sheen {
+  0% {
+    transform: translateX(-130%);
+  }
+  55%,
+  100% {
+    transform: translateX(280%);
+  }
+}
+.lumy-sheen {
+  animation: lumy-sheen 3.2s var(--ease-out) infinite;
+}
+
+/* Entrée latérale des tiroirs Lumy. */
+@keyframes lumy-drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(34px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+.lumy-drawer-in {
+  animation: lumy-drawer-in 0.34s var(--ease-out) both;
+}
+
+/* Égaliseur d'activité (écoute, réflexion, parole). */
+@keyframes lumy-eq {
+  0%,
+  100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+.lumy-eq {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 10px;
+  margin-right: 6px;
+  vertical-align: -1px;
+}
+.lumy-eq i {
+  display: block;
+  width: 2px;
+  height: 100%;
+  border-radius: 999px;
+  background: currentColor;
+  transform-origin: bottom;
+  animation: lumy-eq 0.9s ease-in-out infinite;
+}
+.lumy-eq i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.lumy-eq i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+/* Champ de commande Lumy : halo doux au focus. */
+.lumy-whisper {
+  transition:
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    background-color 0.25s ease;
+}
+.lumy-whisper:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--color-line));
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent),
+    0 0 26px -10px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
 /* Masque les barres de défilement tout en gardant le défilement. */
 .no-scrollbar {
   scrollbar-width: none;
@@ -400,7 +616,17 @@
   .lumy-orbit,
   .lumy-sheet,
   .lumy-stage-in,
-  .lumy-flow {
+  .lumy-flow,
+  .lumy-rise,
+  .lumy-fade-soft,
+  .lumy-scanline,
+  .lumy-pulse,
+  .lumy-ping,
+  .lumy-spin,
+  .lumy-spin-rev,
+  .lumy-sheen,
+  .lumy-drawer-in,
+  .lumy-eq i {
     animation: none;
   }
 }

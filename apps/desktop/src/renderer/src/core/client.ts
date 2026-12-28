@@ -112,7 +112,7 @@ export class CoreClient {
       return this.scheduleReconnect();
     }
     this.httpBase = connection.url.replace(/^ws/, 'http');
-    const url = `${connection.url}/?token=${encodeURIComponent(connection.token)}`;
+    const url = `${connection.url}/?token=${encodeURIComponent(connection.token)}&caps=push-refresh`;
     const socket = (
       this.o.createSocket ?? ((u: string) => new WebSocket(u) as unknown as SocketLike)
     )(url);
@@ -193,20 +193,22 @@ export class CoreClient {
     this.o.store.actions.pushEvents(batch);
   }
 
-  /** Après (re)connexion : liste des sessions, et rattrapage des sessions ouvertes. */
+  /** Après (re)connexion : listes en parallèle, puis rattrapage des sessions ouvertes. */
   private async resync(): Promise<void> {
     const { store } = this.o;
     try {
-      const list = await this.request({ type: 'session.list' });
+      const [list, projects, settings, mcp] = await Promise.all([
+        this.request({ type: 'session.list' }),
+        this.request({ type: 'project.list' }),
+        this.request({ type: 'settings.get' }),
+        this.request({ type: 'mcp.list' }),
+      ]);
       if (list.command === 'session.list') store.actions.setSessions(list.data.sessions);
-      const projects = await this.request({ type: 'project.list' });
       if (projects.command === 'project.list') store.actions.setProjects(projects.data.projects);
-      const s = store.getState();
-      for (const id of Object.keys(s.loaded)) await this.loadHistory(id);
-      const settings = await this.request({ type: 'settings.get' });
       if (settings.command === 'settings.get') store.actions.setSettings(settings.data.settings);
-      const mcp = await this.request({ type: 'mcp.list' });
       if (mcp.command === 'mcp.list') store.actions.setMcpServers(mcp.data.servers);
+      const s = store.getState();
+      await Promise.all(Object.keys(s.loaded).map((id) => this.loadHistory(id)));
     } catch {
       /* la perte du lien relancera resync à la reconnexion */
     }

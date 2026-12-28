@@ -1,5 +1,6 @@
 import {
   AgentEventSchema,
+  UsageLimit as UsageLimitSchema,
   type Provider,
   type ProviderRollingUsage,
   type SessionKind,
@@ -9,6 +10,7 @@ import {
   type UsageTotals,
 } from '@lumio/protocol';
 import type Database from 'better-sqlite3';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { readCodexRolloutLimits } from './quotas';
 
 const DAY_MS = 86_400_000;
@@ -23,6 +25,8 @@ export interface UsageServiceOptions {
   probeAgy?: () => Promise<UsageLimit[]>;
   /** Sonde manuelle des quotas OpenCode Go (API officielle avec la clé API du trousseau), sur action explicite. */
   probeOpencode?: () => Promise<UsageLimit[]>;
+  /** Fichier JSON de cache persistant des sondes (absent en tests isolés). */
+  cacheFile?: string;
 }
 
 interface TurnRow {
@@ -96,6 +100,8 @@ function localMidnight(ts: number, utcOffsetMinutes: number): number {
  */
 export class UsageService {
   private readonly probedLimits = new Map<string, UsageLimit>();
+  private lastProbedAt = 0;
+  private probing: Promise<UsageLimit[]> | null = null;
   private stmtSummary: Database.Statement | undefined;
   private stmtRolling: Database.Statement | undefined;
   private stmtLimits: Database.Statement | undefined;
@@ -103,7 +109,76 @@ export class UsageService {
   constructor(
     private readonly raw: Database.Database,
     private readonly options: UsageServiceOptions = {},
-  ) {}
+  ) {
+    this.loadCache();
+  }
+
+  private loadCache(): void {
+    const file = this.options.cacheFile;
+    if (!file || !existsSync(file)) return;
+    try {
+      const parsed = JSON.parse(readFileSync(file, 'utf8')) as {
+        at?: unknown;
+        limits?: unknown;
+      };
+      if (typeof parsed.at === 'number' && Number.isFinite(parsed.at)) {
+        this.lastProbedAt = parsed.at;
+      }
+      if (Array.isArray(parsed.limits)) {
+        for (const item of parsed.limits) {
+          const valid = UsageLimitSchema.safeParse(item);
+          if (valid.success) {
+            this.probedLimits.set(`${valid.data.provider}:${valid.data.window}`, valid.data);
+          }
+        }
+      }
+    } catch {
+      /* cache corrompu ou illisible : ignoré */
+    }
+  }
+
+  private saveCache(): void {
+    const file = this.options.cacheFile;
+    if (!file) return;
+    try {
+      const tmp = `${file}.tmp`;
+      writeFileSync(
+        tmp,
+        JSON.stringify({ at: this.lastProbedAt, limits: [...this.probedLimits.values()] }),
+        { mode: 0o600 },
+      );
+      renameSync(tmp, file);
+    } catch {
+      /* écriture de cache best-effort */
+    }
+  }
+
+  hasFreshProbe(ttlMs = 300_000, now = Date.now()): boolean {
+    return this.lastProbedAt > 0 && now - this.lastProbedAt < ttlMs;
+  }
+
+  /**
+   * Lance une sonde en arrière-plan (dédupliquée) et notifie `onUpdated` une fois terminée.
+   * Retourne `true` si une sonde a été démarrée ou était déjà en cours.
+   */
+  probeLimitsBackground(
+    opts: { force?: boolean; ttlMs?: number; onUpdated?: (limits: UsageLimit[]) => void } = {},
+  ): boolean {
+    if (!this.options.probeAgy && !this.options.probeOpencode) return false;
+    if (!opts.force && this.hasFreshProbe(opts.ttlMs ?? 300_000)) return false;
+    if (this.probing) return true;
+    const p = this.probeLimits()
+      .then((limits) => {
+        opts.onUpdated?.(limits);
+        return limits;
+      })
+      .finally(() => {
+        if (this.probing === p) this.probing = null;
+      });
+    this.probing = p;
+    void p.catch(() => undefined);
+    return true;
+  }
 
   summary(
     opts: { days: number; utcOffsetMinutes: number; provider?: Provider | undefined },
@@ -249,6 +324,8 @@ export class UsageService {
         this.probedLimits.set(`${lim.provider}:${lim.window}`, lim);
       }
     }
+    this.lastProbedAt = now;
+    this.saveCache();
     return this.limits(now);
   }
 

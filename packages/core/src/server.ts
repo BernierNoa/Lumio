@@ -17,7 +17,7 @@ import {
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
@@ -212,15 +212,54 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     smokeTest: options.providerSmokeTest ?? (async () => true),
   });
   void providerSetup.ready();
-  // Vérifier les CLI prend des dizaines de secondes : un seul passage à la fois, résultat gardé 10 min.
-  let statusCache: { at: number; list: Promise<ProviderStatus[]> } | undefined;
-  const providerStatuses = (refresh = false): Promise<ProviderStatus[]> => {
-    if (statusCache && !refresh && Date.now() - statusCache.at < 600_000) return statusCache.list;
-    const list = (async () => {
+  // Vérifier les CLI prend des dizaines de secondes : état persisté sur disque + rafraîchissement en arrière-plan.
+  const providersCacheFile =
+    options.dataDir !== ':memory:' && !isFakeOnly && !options.providersCheck
+      ? join(options.dataDir, 'providers-cache.json')
+      : undefined;
+  let statusValue: { at: number; providers: ProviderStatus[]; live: boolean } | undefined;
+  let statusInflight: Promise<ProviderStatus[]> | undefined;
+  let closed = false;
+  if (providersCacheFile && existsSync(providersCacheFile)) {
+    try {
+      const rawCache = JSON.parse(readFileSync(providersCacheFile, 'utf8')) as {
+        at?: unknown;
+        providers?: unknown;
+      };
+      if (
+        typeof rawCache.at === 'number' &&
+        Array.isArray(rawCache.providers) &&
+        rawCache.providers.length > 0
+      ) {
+        statusValue = {
+          at: rawCache.at,
+          providers: rawCache.providers as ProviderStatus[],
+          live: false,
+        };
+      }
+    } catch {
+      /* cache disque illisible : ignoré */
+    }
+  }
+  const filterProviders = (list: ProviderStatus[]): ProviderStatus[] =>
+    options.serverMode ? list.filter((p) => p.provider !== 'ollama') : list;
+  const saveProvidersCache = (at: number, providers: ProviderStatus[]): void => {
+    if (!providersCacheFile) return;
+    try {
+      const tmp = `${providersCacheFile}.tmp`;
+      writeFileSync(tmp, JSON.stringify({ at, providers }), { mode: 0o600 });
+      renameSync(tmp, providersCacheFile);
+    } catch {
+      /* écriture best-effort */
+    }
+  };
+  const refreshProviderStatuses = (): Promise<ProviderStatus[]> => {
+    if (statusInflight) return statusInflight;
+    const p = (async () => {
       await providerSetup.ready();
-      return options.providersCheck
-        ? options.providersCheck()
-        : checkAllProviders({
+      const list = options.providersCheck
+        ? await options.providersCheck()
+        : await checkAllProviders({
             settings: settings.get(),
             includeOllama: !options.serverMode,
             opencodeBinary: providerSetup.binary(),
@@ -232,13 +271,33 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
               ? { claudeCheck: options.claudeCheck }
               : { claudeModels: () => listClaudeModels() }),
           });
-    })();
-    const entry = { at: Date.now(), list };
-    statusCache = entry;
-    list.catch(() => {
-      if (statusCache === entry) statusCache = undefined;
+      const at = Date.now();
+      statusValue = { at, providers: list, live: true };
+      saveProvidersCache(at, list);
+      if (!closed) {
+        const filtered = filterProviders(list);
+        for (const ws of wss.clients) {
+          if (pushRefreshClients.has(ws)) send(ws, { type: 'providers.updated', providers: filtered });
+        }
+      }
+      return list;
+    })().finally(() => {
+      if (statusInflight === p) statusInflight = undefined;
     });
-    return list;
+    statusInflight = p;
+    return p;
+  };
+  const providerStatuses = (refresh = false): Promise<ProviderStatus[]> => {
+    if (refresh) return refreshProviderStatuses();
+    if (statusValue) {
+      if (!statusValue.live || Date.now() - statusValue.at >= 600_000) {
+        setImmediate(() => {
+          if (!closed) void refreshProviderStatuses().catch(() => undefined);
+        });
+      }
+      return Promise.resolve(statusValue.providers);
+    }
+    return refreshProviderStatuses();
   };
   const usage = new UsageService(
     storage.raw,
@@ -246,6 +305,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       ? undefined
       : {
           codexSessionsDir: join(codexHome, 'sessions'),
+          cacheFile: join(options.dataDir, 'quotas-cache.json'),
           probeAgy: () => probeAgyQuotas(),
           probeOpencode: async () => {
             await providerSetup.ready();
@@ -954,6 +1014,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     res.end('WebSocket requis');
   });
   const wss = new WebSocketServer({ noServer: true, maxPayload: 24 * 1024 * 1024 });
+  /** Clients ayant annoncé le support des mises à jour poussées (`providers.updated`, `usage.limitsUpdated`). */
+  const pushRefreshClients = new WeakSet<WebSocket>();
 
   http.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     if (!tokenMatches(options.token, tokenOf(req)) && !web?.authorizeUpgrade(req)) {
@@ -962,7 +1024,12 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       socket.destroy();
       return;
     }
-    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws));
+    const caps = new URL(req.url ?? '/', 'http://localhost').searchParams.get('caps') ?? '';
+    const supportsPushRefresh = caps.split(',').includes('push-refresh');
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      if (supportsPushRefresh) pushRefreshClients.add(ws);
+      wss.emit('connection', ws);
+    });
   });
 
   const strictWire = Boolean(process.env['VITEST'] || process.env['LUMIO_STRICT_WIRE']);
@@ -2281,7 +2348,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         return { type: 'reply', id: m.id, command: m.type, data: { settings: settings.get() } };
       case 'settings.update': {
         const updated = settings.update(m.patch);
-        statusCache = undefined;
+        if (statusValue) statusValue.at = 0;
         embeddings.setEnabled(updated.memoryLocalEmbeddings && !isFakeOnly);
         if (m.patch.orchestrator !== undefined || m.patch.enabledProviders !== undefined) {
           for (const s of manager.list()) {
@@ -2311,7 +2378,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           id: m.id,
           command: m.type,
           data: {
-            providers: options.serverMode ? list.filter((p) => p.provider !== 'ollama') : list,
+            providers: filterProviders(list),
           },
         };
       }
@@ -2339,7 +2406,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         };
       case 'providers.install': {
         const r = await providerSetup.install(m.provider);
-        statusCache = undefined;
+        statusValue = undefined;
         return {
           type: 'reply',
           id: m.id,
@@ -2349,7 +2416,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       }
       case 'providers.setKey': {
         const hasKey = await providerSetup.setKey(m.provider, m.key);
-        statusCache = undefined;
+        statusValue = undefined;
         return { type: 'reply', id: m.id, command: m.type, data: { hasKey } };
       }
       case 'core.info':
@@ -2420,7 +2487,21 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           data: { servers: mcp.active(m.projectId) },
         };
       case 'usage.summary': {
-        if (m.probe) await usage.probeLimits();
+        if (m.probe) {
+          setImmediate(() => {
+            if (closed) return;
+            usage.probeLimitsBackground({
+              force: !usage.hasFreshProbe(60_000),
+              onUpdated: (limits) => {
+                if (closed) return;
+                for (const ws of wss.clients) {
+                  if (pushRefreshClients.has(ws))
+                    send(ws, { type: 'usage.limitsUpdated', limits });
+                }
+              },
+            });
+          });
+        }
         return {
           type: 'reply',
           id: m.id,
@@ -2620,6 +2701,18 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     lumy.startScheduler();
     workflows.startScheduler();
   }
+  // Réchauffage différé et basse priorité du cache des fournisseurs (sans bloquer le démarrage).
+  let warmProvidersTimer: ReturnType<typeof setTimeout> | undefined;
+  if (
+    providersCacheFile &&
+    !process.env['VITEST'] &&
+    (!statusValue || Date.now() - statusValue.at >= 600_000)
+  ) {
+    warmProvidersTimer = setTimeout(() => {
+      if (!closed) void refreshProviderStatuses().catch(() => undefined);
+    }, 3_000);
+    warmProvidersTimer.unref?.();
+  }
   logger.info('core démarré', { host, port });
 
   return {
@@ -2629,6 +2722,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     manager,
     secretStore,
     async close() {
+      closed = true;
+      if (warmProvidersTimer) clearTimeout(warmProvidersTimer);
       unsubscribeBrowser();
       unsubscribeRemote();
       await remote?.dispose();

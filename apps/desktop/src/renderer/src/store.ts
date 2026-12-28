@@ -679,6 +679,7 @@ export function createChatStore() {
       else if (m.type === 'session.updated') actions.upsertSession(m.session);
       else if (m.type === 'session.removed') actions.removeSession(m.sessionId);
       else if (m.type === 'providers.setup') actions.setProviderSetup(m.progress);
+      else if (m.type === 'providers.updated') actions.setProviders(m.providers);
       else if (m.type === 'project.updated') actions.upsertProject(m.project);
       else if (m.type === 'project.removed') actions.removeProject(m.projectId);
       else if (m.type === 'terminal.exit') actions.markTerminalExited(m.terminalId, m.code);

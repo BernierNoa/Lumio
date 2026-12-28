@@ -4,6 +4,7 @@ import type { ChatStore } from '../store';
 
 /** Réglages globaux, état de connexion à Claude Code et informations du cœur. Aucun identifiant ne passe ici. */
 export class AppController {
+  private checkingProviders: Promise<void> | null = null;
   constructor(
     private readonly client: CoreClient,
     private readonly store: ChatStore,
@@ -41,18 +42,28 @@ export class AppController {
   }
 
   async checkProviders(refresh = false): Promise<void> {
-    try {
-      // Vérifier tous les CLI prend 10 à 20 s : bien au-delà du délai standard.
-      const r = await this.client.request(
-        { type: 'providers.status', ...(refresh ? { refresh } : {}) },
-        { timeoutMs: 90_000 },
-      );
-      if (r.command === 'providers.status') {
-        this.store.actions.setProviders(r.data.providers);
+    if (!refresh && this.checkingProviders) return this.checkingProviders;
+    const run = (async () => {
+      try {
+        // Vérifier tous les CLI prend 10 à 20 s : bien au-delà du délai standard.
+        const r = await this.client.request(
+          { type: 'providers.status', ...(refresh ? { refresh } : {}) },
+          { timeoutMs: 90_000 },
+        );
+        if (r.command === 'providers.status') {
+          this.store.actions.setProviders(r.data.providers);
+        }
+      } catch (e) {
+        this.store.actions.addNotice('request', e instanceof Error ? e.message : String(e));
       }
-    } catch (e) {
-      this.store.actions.addNotice('request', e instanceof Error ? e.message : String(e));
+    })();
+    if (!refresh) {
+      this.checkingProviders = run.finally(() => {
+        if (this.checkingProviders === run) this.checkingProviders = null;
+      });
+      return this.checkingProviders;
     }
+    return run;
   }
 
   /** Télécharge et installe un fournisseur sur la machine du cœur (PC local ou serveur distant). */

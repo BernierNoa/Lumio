@@ -1,5 +1,5 @@
 import { EFFORT_ORDER, type Effort, type ProviderModelInfo } from '@lumio/protocol';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -14,6 +14,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { gunzip } from 'node:zlib';
 import { extractFromTar, isMusl, verifyIntegrity, type SetupFetch } from './provider-setup';
+import { cliProbeLimit, lowerPriority } from './process-utils';
 
 const require_ = createRequire(import.meta.url);
 const REGISTRY = 'https://registry.npmjs.org';
@@ -82,7 +83,8 @@ export interface ClaudeUpdateOptions {
 const exec = (file: string, args: string[], timeout: number) =>
   new Promise<boolean>((resolve) => {
     try {
-      execFile(file, args, { timeout, windowsHide: true }, (err) => resolve(!err));
+      const child = execFile(file, args, { timeout, windowsHide: true }, (err) => resolve(!err));
+      lowerPriority(child.pid, 15);
     } catch {
       resolve(false);
     }
@@ -181,39 +183,52 @@ export function toClaudeModels(infos: readonly SdkModelInfo[]): ProviderModelInf
 }
 
 async function querySupportedModels(): Promise<SdkModelInfo[]> {
-  const { query } = await import('@anthropic-ai/claude-agent-sdk');
-  let release = () => {};
-  const closed = new Promise<void>((resolve) => (release = resolve));
-  // Aucun message envoyé : on interroge seulement le CLI.
-  // eslint-disable-next-line require-yield
-  async function* idle(): AsyncGenerator<never> {
-    await closed;
-  }
-  const env = { ...process.env };
-  delete env['ANTHROPIC_API_KEY'];
-  delete env['ANTHROPIC_AUTH_TOKEN'];
-  const managed = managedClaudeBinary();
-  const q = query({
-    prompt: idle(),
-    options: {
-      settingSources: [],
-      env,
-      ...(managed ? { pathToClaudeCodeExecutable: managed } : {}),
-    },
+  return cliProbeLimit(async () => {
+    const { query } = await import('@anthropic-ai/claude-agent-sdk');
+    let release = () => {};
+    const closed = new Promise<void>((resolve) => (release = resolve));
+    // Aucun message envoyé : on interroge seulement le CLI.
+    // eslint-disable-next-line require-yield
+    async function* idle(): AsyncGenerator<never> {
+      await closed;
+    }
+    const env = { ...process.env };
+    delete env['ANTHROPIC_API_KEY'];
+    delete env['ANTHROPIC_AUTH_TOKEN'];
+    const managed = managedClaudeBinary();
+    const q = query({
+      prompt: idle(),
+      options: {
+        settingSources: [],
+        env,
+        ...(managed ? { pathToClaudeCodeExecutable: managed } : {}),
+        spawnClaudeCodeProcess: (o) => {
+          const child = spawn(o.command, o.args, {
+            cwd: o.cwd,
+            env: o.env,
+            stdio: ['pipe', 'pipe', 'pipe'],
+            signal: o.signal,
+            windowsHide: true,
+          });
+          lowerPriority(child.pid, 15);
+          return child;
+        },
+      },
+    });
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        q.supportedModels(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('délai dépassé')), 20_000);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+      release();
+      q.close();
+    }
   });
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([
-      q.supportedModels(),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error('délai dépassé')), 20_000);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-    release();
-    q.close();
-  }
 }
 
 /** Modèles Claude annoncés par le CLI (cache d'une heure) ; liste vide s'il ne répond pas. */

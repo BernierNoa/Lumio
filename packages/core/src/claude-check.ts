@@ -4,6 +4,7 @@ import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { managedClaudeBinary } from './claude-cli';
+import { cliProbeLimit, lowerPriority } from './process-utils';
 
 const require_ = createRequire(import.meta.url);
 
@@ -45,30 +46,34 @@ export type Runner = (
 ) => Promise<{ stdout: string; code: number | null; error?: string }>;
 
 const run: Runner = (file, args, timeoutMs) =>
-  new Promise((resolve) => {
-    try {
-      execFile(
-        file,
-        args,
-        { timeout: timeoutMs, windowsHide: true, maxBuffer: 256 * 1024, env: cleanEnv() },
-        (err, stdout) => {
-          const code = (err as { code?: unknown } | null)?.code;
+  cliProbeLimit(
+    () =>
+      new Promise((resolve) => {
+        try {
+          const child = execFile(
+            file,
+            args,
+            { timeout: timeoutMs, windowsHide: true, maxBuffer: 256 * 1024, env: cleanEnv() },
+            (err, stdout) => {
+              const code = (err as { code?: unknown } | null)?.code;
+              resolve({
+                stdout: String(stdout),
+                code: err ? (typeof code === 'number' ? code : null) : 0,
+                ...(err ? { error: (err as { code?: string }).code ?? err.message } : {}),
+              });
+            },
+          );
+          lowerPriority(child.pid, 15);
+        } catch (e) {
+          // Windows : un binaire invalide fait lever `spawn` de façon synchrone.
           resolve({
-            stdout: String(stdout),
-            code: err ? (typeof code === 'number' ? code : null) : 0,
-            ...(err ? { error: (err as { code?: string }).code ?? err.message } : {}),
+            stdout: '',
+            code: null,
+            error: (e as { code?: string }).code ?? (e instanceof Error ? e.message : String(e)),
           });
-        },
-      );
-    } catch (e) {
-      // Windows : un binaire invalide fait lever `spawn` de façon synchrone.
-      resolve({
-        stdout: '',
-        code: null,
-        error: (e as { code?: string }).code ?? (e instanceof Error ? e.message : String(e)),
-      });
-    }
-  });
+        }
+      }),
+  );
 
 /** Environnement du contrôle : jamais de clé API (seule la connexion `claude login` compte). */
 function cleanEnv(): NodeJS.ProcessEnv {
@@ -90,16 +95,16 @@ export async function checkClaude(
   const runner = options.runner ?? run;
   const timeoutMs = options.timeoutMs ?? 10_000;
 
-  const version = await runner(binary, ['--version'], timeoutMs);
-  if (version.error === 'ENOENT')
+  const [version, status] = await Promise.all([
+    runner(binary, ['--version'], timeoutMs),
+    runner(binary, ['auth', 'status'], timeoutMs),
+  ]);
+  if (version.error === 'ENOENT' || status.error === 'ENOENT')
     return {
       state: 'not_found',
       message: 'Claude Code est introuvable : réinstalle Lumio ou installe Claude Code.',
     };
   const v = /\d+\.\d+\.\d+/.exec(version.stdout)?.[0];
-
-  const status = await runner(binary, ['auth', 'status'], timeoutMs);
-  if (status.error === 'ENOENT') return { state: 'not_found' };
   let loggedIn: boolean | undefined;
   try {
     const parsed: unknown = JSON.parse(status.stdout);

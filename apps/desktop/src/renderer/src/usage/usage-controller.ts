@@ -22,7 +22,13 @@ export class UsageController {
     error: null,
   }));
 
-  constructor(private readonly client: CoreClient) {}
+  constructor(private readonly client: CoreClient) {
+    this.client.subscribe((m) => {
+      if (m.type !== 'usage.limitsUpdated') return;
+      const cur = this.store.getState().summary;
+      if (cur) this.store.setState({ summary: { ...cur, limits: m.limits }, probing: false });
+    });
+  }
 
   async refresh(
     days = this.store.getState().days,

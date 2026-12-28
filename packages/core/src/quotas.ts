@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Runner } from './claude-check';
+import { cliProbeLimit, lowerPriority } from './process-utils';
 
 type Obj = Record<string, unknown>;
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -410,24 +411,28 @@ export function parseAgyQuotaOutput(stdout: string, now = Date.now()): UsageLimi
 }
 
 const runAgyProbe: Runner = (file, args, timeoutMs) =>
-  new Promise((resolve) => {
-    const env = { ...process.env };
-    delete env['GEMINI_API_KEY'];
-    delete env['GOOGLE_API_KEY'];
-    execFile(
-      file,
-      args,
-      { timeout: timeoutMs, windowsHide: true, maxBuffer: 512 * 1024, env },
-      (err, stdout) => {
-        const code = (err as { code?: unknown } | null)?.code;
-        resolve({
-          stdout: String(stdout),
-          code: err ? (typeof code === 'number' ? code : null) : 0,
-          ...(err ? { error: (err as { code?: string }).code ?? err.message } : {}),
-        });
-      },
-    );
-  });
+  cliProbeLimit(
+    () =>
+      new Promise((resolve) => {
+        const env = { ...process.env };
+        delete env['GEMINI_API_KEY'];
+        delete env['GOOGLE_API_KEY'];
+        const child = execFile(
+          file,
+          args,
+          { timeout: timeoutMs, windowsHide: true, maxBuffer: 512 * 1024, env },
+          (err, stdout) => {
+            const code = (err as { code?: unknown } | null)?.code;
+            resolve({
+              stdout: String(stdout),
+              code: err ? (typeof code === 'number' ? code : null) : 0,
+              ...(err ? { error: (err as { code?: string }).code ?? err.message } : {}),
+            });
+          },
+        );
+        lowerPriority(child.pid, 15);
+      }),
+  );
 
 /**
  * Interroge Antigravity CLI (`agy -p "/usage" --output-format json`) UNIQUEMENT sur demande manuelle

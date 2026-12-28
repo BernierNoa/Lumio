@@ -30,7 +30,7 @@ import {
   LumyTask,
   LumyUiAction,
 } from './lumy';
-import { SearchHit, UsageSummary } from './usage';
+import { SearchHit, UsageLimit, UsageSummary } from './usage';
 import { DirListing, RemoteConnectResult, RemoteHostInfo, RemoteStatus } from './remote';
 import {
   AppSettings,
@@ -418,6 +418,8 @@ export const ServerMessageSchema = z.union([
   z.object({ type: z.literal('artifact.removed'), artifactId: Id }),
   z.object({ type: z.literal('voice.downloadProgress'), progress: VoiceDownloadProgress }),
   z.object({ type: z.literal('providers.setup'), progress: ProviderSetupProgress }),
+  z.object({ type: z.literal('providers.updated'), providers: z.array(ProviderStatus) }),
+  z.object({ type: z.literal('usage.limitsUpdated'), limits: z.array(UsageLimit) }),
   z.object({ type: z.literal('notification'), notification: NotificationInfo }),
   z.object({ type: z.literal('worktree.mergePrompt'), prompt: WorktreeMergePrompt }),
   z.object({
@@ -465,6 +467,8 @@ export type ServerMessage =
   | { type: 'artifact.removed'; artifactId: string }
   | { type: 'voice.downloadProgress'; progress: VoiceDownloadProgress }
   | { type: 'providers.setup'; progress: ProviderSetupProgress }
+  | { type: 'providers.updated'; providers: ProviderStatus[] }
+  | { type: 'usage.limitsUpdated'; limits: UsageLimit[] }
   | { type: 'notification'; notification: NotificationInfo }
   | { type: 'worktree.mergePrompt'; prompt: WorktreeMergePrompt }
   | { type: 'checkpoint.updated'; sessionId: string; checkpoints: CheckpointInfo[] }

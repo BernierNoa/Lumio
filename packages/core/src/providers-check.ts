@@ -13,40 +13,45 @@ import { execFile } from 'node:child_process';
 import { CAPABILITIES_BY_PROVIDER } from './adapter';
 import { normalizeOllamaUrl, type OllamaFetch } from './adapters/ollama';
 import { checkClaude, type Runner } from './claude-check';
+import { cliProbeLimit, lowerPriority } from './process-utils';
 
 const run: Runner = (file, args, timeoutMs, extraEnv) =>
-  new Promise((resolve) => {
-    const env = { ...process.env };
-    delete env['ANTHROPIC_API_KEY'];
-    delete env['ANTHROPIC_AUTH_TOKEN'];
-    delete env['OPENAI_API_KEY'];
-    delete env['GEMINI_API_KEY'];
-    delete env['GOOGLE_API_KEY'];
-    delete env['DEEPSEEK_API_KEY'];
-    Object.assign(env, extraEnv);
-    try {
-      execFile(
-        file,
-        args,
-        { timeout: timeoutMs, windowsHide: true, maxBuffer: 8 * 1024 * 1024, env },
-        (err, stdout) => {
-          const code = (err as { code?: unknown } | null)?.code;
+  cliProbeLimit(
+    () =>
+      new Promise((resolve) => {
+        const env = { ...process.env };
+        delete env['ANTHROPIC_API_KEY'];
+        delete env['ANTHROPIC_AUTH_TOKEN'];
+        delete env['OPENAI_API_KEY'];
+        delete env['GEMINI_API_KEY'];
+        delete env['GOOGLE_API_KEY'];
+        delete env['DEEPSEEK_API_KEY'];
+        Object.assign(env, extraEnv);
+        try {
+          const child = execFile(
+            file,
+            args,
+            { timeout: timeoutMs, windowsHide: true, maxBuffer: 8 * 1024 * 1024, env },
+            (err, stdout) => {
+              const code = (err as { code?: unknown } | null)?.code;
+              resolve({
+                stdout: String(stdout),
+                code: err ? (typeof code === 'number' ? code : null) : 0,
+                ...(err ? { error: (err as { code?: string }).code ?? err.message } : {}),
+              });
+            },
+          );
+          lowerPriority(child.pid, 15);
+        } catch (e) {
+          // Windows : un binaire invalide fait lever `spawn` de façon synchrone.
           resolve({
-            stdout: String(stdout),
-            code: err ? (typeof code === 'number' ? code : null) : 0,
-            ...(err ? { error: (err as { code?: string }).code ?? err.message } : {}),
+            stdout: '',
+            code: null,
+            error: (e as { code?: string }).code ?? (e instanceof Error ? e.message : String(e)),
           });
-        },
-      );
-    } catch (e) {
-      // Windows : un binaire invalide fait lever `spawn` de façon synchrone.
-      resolve({
-        stdout: '',
-        code: null,
-        error: (e as { code?: string }).code ?? (e instanceof Error ? e.message : String(e)),
-      });
-    }
-  });
+        }
+      }),
+  );
 
 export function parseAgyModels(stdout: string): ProviderModelInfo[] {
   const models: ProviderModelInfo[] = [];
@@ -129,6 +134,8 @@ export interface ProviderCheckOptions {
   ollamaUrl?: string;
   /** `fetch` injectable pour tester `checkOllama` sans réseau. */
   fetchFn?: OllamaFetch;
+  /** Résultat pré-calculé de `opencode --version` (évite de le lancer 2 fois entre OpenCode et DeepSeek). */
+  opencodeVersion?: Promise<{ stdout: string; code: number | null; error?: string }>;
 }
 
 /** Vérifie Codex CLI via `codex --version` et `codex login status` (aucun jeton lu). */
@@ -503,7 +510,7 @@ const quote = (p: string) => (/\s/.test(p) ? `"${p}"` : p);
 export async function checkOpencode(opts: ProviderCheckOptions = {}): Promise<ProviderStatus> {
   const runner = opts.runner ?? run;
   const binary = opts.opencodeBinary ?? process.env['LUMIO_OPENCODE_BIN'] ?? 'opencode';
-  const timeoutMs = opts.timeoutMs ?? 20_000;
+  const timeoutMs = opts.timeoutMs ?? 35_000;
   const fallback = staticModelsFor('opencode', opts.settings);
   const base = {
     provider: 'opencode' as const,
@@ -513,7 +520,9 @@ export async function checkOpencode(opts: ProviderCheckOptions = {}): Promise<Pr
     needsKey: false,
     hasKey: Boolean(opts.hasOpencodeKey),
   };
-  const version = await runner(binary, ['--version'], timeoutMs);
+  const version = opts.opencodeVersion
+    ? await opts.opencodeVersion
+    : await runner(binary, ['--version'], timeoutMs);
   if (version.error === 'ENOENT') {
     return {
       ...base,
@@ -525,7 +534,8 @@ export async function checkOpencode(opts: ProviderCheckOptions = {}): Promise<Pr
   const v = /\d+\.\d+\.\d+/.exec(version.stdout)?.[0];
   let res = await runner(binary, ['models', '--verbose'], timeoutMs, opts.opencodeEnv);
   let models = res.code === 0 ? parseOpencodeModels(res.stdout) : [];
-  if (models.length === 0) {
+  // Ne relance pas `opencode models` si `--verbose` a expiré (timeout = `code === null` et erreur).
+  if (models.length === 0 && res.code !== null) {
     res = await runner(binary, ['models'], timeoutMs, opts.opencodeEnv);
     models = res.code === 0 ? parseOpencodeModels(res.stdout) : [];
   }
@@ -545,7 +555,7 @@ export async function checkOpencode(opts: ProviderCheckOptions = {}): Promise<Pr
 export async function checkDeepseek(opts: ProviderCheckOptions = {}): Promise<ProviderStatus> {
   const runner = opts.runner ?? run;
   const binary = opts.opencodeBinary ?? process.env['LUMIO_OPENCODE_BIN'] ?? 'opencode';
-  const timeoutMs = opts.timeoutMs ?? 20_000;
+  const timeoutMs = opts.timeoutMs ?? 35_000;
   const fallback = staticModelsFor('deepseek', opts.settings);
   const hasKey = Boolean(opts.hasDeepseekKey);
   const base = {
@@ -556,7 +566,9 @@ export async function checkDeepseek(opts: ProviderCheckOptions = {}): Promise<Pr
     needsKey: true,
     hasKey,
   };
-  const version = await runner(binary, ['--version'], timeoutMs);
+  const version = opts.opencodeVersion
+    ? await opts.opencodeVersion
+    : await runner(binary, ['--version'], timeoutMs);
   if (version.error === 'ENOENT') {
     return {
       ...base,
@@ -585,7 +597,7 @@ export async function checkDeepseek(opts: ProviderCheckOptions = {}): Promise<Pr
   }
   let res = await runner(binary, ['models', 'deepseek', '--verbose'], timeoutMs, opts.deepseekEnv);
   let parsed = res.code === 0 ? parseOpencodeModels(res.stdout) : [];
-  if (parsed.length === 0) {
+  if (parsed.length === 0 && res.code !== null) {
     res = await runner(binary, ['models', 'deepseek'], timeoutMs, opts.deepseekEnv);
     parsed = res.code === 0 ? parseOpencodeModels(res.stdout) : [];
   }
@@ -611,15 +623,22 @@ async function claudeModelList(opts: ProviderCheckOptions): Promise<ProviderMode
 export async function checkAllProviders(
   opts: ProviderCheckOptions = {},
 ): Promise<ProviderStatus[]> {
-  const [claudeRaw, codex, agy, ollama, opencode, deepseek] = await Promise.all([
+  const runner = opts.runner ?? run;
+  const opencodeBin = opts.opencodeBinary ?? process.env['LUMIO_OPENCODE_BIN'] ?? 'opencode';
+  const opencodeVersion =
+    opts.opencodeVersion ?? runner(opencodeBin, ['--version'], opts.timeoutMs ?? 35_000);
+  const sharedOpts: ProviderCheckOptions = { ...opts, opencodeVersion };
+
+  const [claudeRaw, claudeModels, codex, agy, ollama, opencode, deepseek] = await Promise.all([
     opts.claudeCheck
       ? opts.claudeCheck()
       : checkClaude({ ...(opts.runner ? { runner: opts.runner } : {}) }),
+    claudeModelList(opts),
     checkCodex(opts),
     checkAgy(opts),
     opts.includeOllama ? checkOllama(opts) : Promise.resolve(null),
-    checkOpencode(opts),
-    checkDeepseek(opts),
+    checkOpencode(sharedOpts),
+    checkDeepseek(sharedOpts),
   ]);
   const claude: ProviderStatus = {
     provider: 'claude',
@@ -631,7 +650,7 @@ export async function checkAllProviders(
     canInstall: false,
     needsKey: false,
     hasKey: false,
-    models: await claudeModelList(opts),
+    models: claudeModels,
   };
   const all = ollama ? [claude, codex, agy, ollama] : [claude, codex, agy];
   return [...all, opencode, deepseek];

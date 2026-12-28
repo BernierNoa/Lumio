@@ -109,9 +109,16 @@ export const SHORTCUTS: ShortcutDef[] = [
   {
     id: 'rail',
     group: 'Navigation',
-    label: 'Déplier / réduire le menu latéral',
+    label: 'Déplier / réduire la colonne latérale',
     keys: 'Ctrl+B',
     global: { key: 'b' },
+  },
+  {
+    id: 'topbar',
+    group: 'Navigation',
+    label: 'Réduire / afficher la barre supérieure',
+    keys: 'Ctrl+Maj+H',
+    global: { key: 'h', shift: true },
   },
   { id: 'send', group: 'Conversation', label: 'Envoyer le message', keys: 'Entrée' },
   { id: 'newline', group: 'Conversation', label: 'Saut de ligne', keys: 'Maj+Entrée' },

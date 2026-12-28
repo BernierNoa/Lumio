@@ -8,6 +8,7 @@ import {
 } from './window-state';
 
 export const TITLE_BAR_HEIGHT = 52;
+export const COMPACT_TITLE_BAR_HEIGHT = 28;
 export const DEFAULT_WINDOW_BG = '#080A0F';
 export const DEFAULT_TITLEBAR_SYMBOL = '#A8B4C8';
 

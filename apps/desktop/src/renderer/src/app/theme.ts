@@ -8,6 +8,7 @@ import {
 } from '@lumio/ui';
 import { useSyncExternalStore } from 'react';
 import { xtermHost } from '../code/terminal-registry';
+import { COMPACT_TOPBAR_HEIGHT, isTopBarCollapsed } from '../shell/topbar-state';
 
 const STORAGE_KEY = 'lumio:theme';
 
@@ -54,6 +55,17 @@ function notify(): void {
   for (const l of listeners) l();
 }
 
+export function syncWindowChrome(def: ThemeDefinition = THEMES[resolvedTheme]): void {
+  if (typeof window === 'undefined') return;
+  const compact = isTopBarCollapsed();
+  window.lumio?.setWindowTheme?.({
+    backgroundColor: def.tokens.bg,
+    titleBarColor: def.tokens.bg,
+    symbolColor: def.tokens.fg2,
+    ...(compact ? { titleBarHeight: COMPACT_TOPBAR_HEIGHT } : {}),
+  });
+}
+
 function applyResolved(id: ConcreteThemeId): void {
   const def = THEMES[id];
   const changed = resolvedTheme !== id;
@@ -66,11 +78,7 @@ function applyResolved(id: ConcreteThemeId): void {
   xtermHost.refreshTheme();
   if (typeof window !== 'undefined' && (changed || !windowSynced)) {
     windowSynced = true;
-    window.lumio?.setWindowTheme?.({
-      backgroundColor: def.tokens.bg,
-      titleBarColor: def.tokens.panel2,
-      symbolColor: def.tokens.fg2,
-    });
+    syncWindowChrome(def);
   }
   if (changed) notify();
 }

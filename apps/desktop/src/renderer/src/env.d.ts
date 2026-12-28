@@ -38,6 +38,7 @@ declare global {
         backgroundColor: string;
         titleBarColor: string;
         symbolColor: string;
+        titleBarHeight?: number;
       }) => void;
       core: {
         connection(): Promise<{ connection: CoreConnection; status: CoreStatus }>;

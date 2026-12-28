@@ -8,6 +8,7 @@ import { toggleChatList } from '../chat/ChatView';
 import { toggleCodeProjects } from '../code/CodeView';
 import { activeCodePane } from '../code/workspace-logic';
 import { IconSearch } from './icons';
+import { toggleTopBar } from './topbar-state';
 import {
   SHORTCUTS,
   displayKeys,
@@ -125,6 +126,13 @@ function useCommands(): PaletteCommand[] {
         },
       },
       {
+        id: 'toggle-topbar',
+        label: 'Réduire / afficher la barre supérieure',
+        keywords: 'barre haut cacher masquer zen focus espace',
+        keys: 'Ctrl+Maj+H',
+        run: () => toggleTopBar(),
+      },
+      {
         id: 'open-settings',
         label: 'Ouvrir les réglages',
         keywords: 'préférences options',
@@ -200,6 +208,8 @@ export function GlobalShortcuts({ route }: { route: Route }) {
           return act.setOverlay(store.getState().overlay === 'help' ? null : 'help');
         case 'rail':
           return route === 'code' ? toggleCodeProjects() : toggleChatList();
+        case 'topbar':
+          return toggleTopBar();
         case 'settings':
           act.setOverlay(null);
           return navigate('settings');

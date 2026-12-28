@@ -3,6 +3,8 @@ import { navigate, useRoute, type Route } from './router';
 import { UpdateBanner } from './app/update';
 import { TitleBar } from './shell/TitleBar';
 import { MobileTabBar } from './shell/MobileTabBar';
+import { useTopBarCollapsed } from './shell/topbar-state';
+import { isWeb } from './host/web-host';
 import { ChatRuntimeProvider, useChat, useRuntime } from './chat/runtime';
 import { applyTheme } from './app/theme';
 import { ChatView } from './chat/ChatView';
@@ -98,6 +100,8 @@ export function App() {
   }, [route]);
 
   const singlePane = SINGLE_PANE_ROUTES.has(route);
+  const topBarCollapsed = useTopBarCollapsed();
+  const webCompactPad = topBarCollapsed && isWeb() ? 'md:pt-2.5' : '';
 
   return (
     // Le client du core vit toute la durée de l'app : changer d'onglet ne coupe pas le streaming.
@@ -110,7 +114,7 @@ export function App() {
         <GlobalShortcuts route={route} />
         <ClaudeWatcher />
         <div
-          className={`flex min-h-0 flex-1 md:px-2.5 md:pb-2.5 ${singlePane ? '' : 'md:gap-2.5'}`}
+          className={`flex min-h-0 flex-1 md:px-2.5 md:pb-2.5 ${webCompactPad} ${singlePane ? '' : 'md:gap-2.5'}`}
         >
           {(route === 'chat' || route === 'code') && (
             <WelcomeGate>{route === 'chat' ? <ChatView /> : <CodeView />}</WelcomeGate>

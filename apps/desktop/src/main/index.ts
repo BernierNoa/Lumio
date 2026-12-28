@@ -39,7 +39,7 @@ import { checkForUpdateNow, installUpdateNow, startAutoUpdate, updateState } fro
 import { RotatingLog } from './log-file';
 import { installApplicationMenu } from './menu';
 import { createAppTray, destroyAppTray } from './tray';
-import { TITLE_BAR_HEIGHT, windowOptions } from './window-options';
+import { COMPACT_TITLE_BAR_HEIGHT, TITLE_BAR_HEIGHT, windowOptions } from './window-options';
 import { loadWindowState, saveWindowState } from './window-state';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -440,6 +440,7 @@ void app.whenReady().then(async () => {
       backgroundColor?: unknown;
       titleBarColor?: unknown;
       symbolColor?: unknown;
+      titleBarHeight?: unknown;
     } | null;
     if (
       typeof p?.backgroundColor !== 'string' ||
@@ -450,10 +451,15 @@ void app.whenReady().then(async () => {
       !HEX_COLOR.test(p.symbolColor)
     )
       return;
+    const rawHeight =
+      typeof p.titleBarHeight === 'number' && Number.isFinite(p.titleBarHeight)
+        ? Math.round(p.titleBarHeight)
+        : TITLE_BAR_HEIGHT;
+    const height = Math.max(COMPACT_TITLE_BAR_HEIGHT, Math.min(64, rawHeight));
     const w = BrowserWindow.fromWebContents(e.sender);
     if (!w || w.isDestroyed()) return;
-    // Mêmes couleurs : rien à faire (réappliquer fait perdre le focus clavier à la page sous Linux).
-    const sig = `${p.backgroundColor}|${p.titleBarColor}|${p.symbolColor}`;
+    // Mêmes couleurs et hauteur : rien à faire (réappliquer fait perdre le focus clavier à la page sous Linux).
+    const sig = `${p.backgroundColor}|${p.titleBarColor}|${p.symbolColor}|${height}`;
     if (windowThemes.get(w.id) === sig) return;
     windowThemes.set(w.id, sig);
     w.setBackgroundColor(p.backgroundColor);
@@ -461,7 +467,7 @@ void app.whenReady().then(async () => {
       w.setTitleBarOverlay?.({
         color: p.titleBarColor,
         symbolColor: p.symbolColor,
-        height: TITLE_BAR_HEIGHT,
+        height,
       });
     } catch {
       /* titleBarOverlay non pris en charge sur cette plateforme (ex. macOS) */

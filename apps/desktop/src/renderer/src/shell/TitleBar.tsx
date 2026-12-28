@@ -1,6 +1,7 @@
-import { Kbd, Logo } from '@lumio/ui';
+import { Kbd, Logo, LogoMark } from '@lumio/ui';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useAgentSessionIds } from '../agents/hooks';
+import { syncWindowChrome } from '../app/theme';
 import { useChat, useRuntime } from '../chat/runtime';
 import { isWeb } from '../host/web-host';
 import { useLumyBadge, useLumySessionIds } from '../lumy/hooks';
@@ -18,6 +19,7 @@ import {
 import { MASTER_DETAIL, setMobilePane, useMobilePane } from './mobile';
 import { activityOf } from './rail-state';
 import { ACTIVE, WEB_HIDDEN } from './Sidebar';
+import { toggleTopBar, useTopBarCollapsed } from './topbar-state';
 
 /** Les 5 espaces principaux directement accessibles dans le dock de navigation supérieur. */
 const PRIMARY_ROUTES: Route[] = ['chat', 'projects', 'code', 'lumy', 'agents'];
@@ -54,10 +56,9 @@ function onNavKey(e: KeyboardEvent<HTMLElement>): void {
 }
 
 /**
- * Barre de commande supérieure unifiée (52 px) : remplace l'ancien rail latéral de 13 icônes.
- * Gauche : marque + sélecteur de machine.
- * Centre : dock segmenté des 5 espaces principaux + lanceur Bento « Outils ».
- * Droite : recherche Spotlight (Ctrl+K), activité globale en direct et Réglages (Ctrl+,).
+ * Barre de commande supérieure unifiée (52 px) réductible (28 px sous Electron pour conserver
+ * les boutons fenêtre natifs + zone de déplacement, ou 0 px avec languette flottante en mode web).
+ * Raccourci : Ctrl+Maj+H.
  */
 export function TitleBar({ route }: { route: Route }) {
   const { store } = useRuntime();
@@ -66,6 +67,7 @@ export function TitleBar({ route }: { route: Route }) {
   const lumySessions = useLumySessionIds();
   const lumyBadge = useLumyBadge();
   const pendingApprovals = usePendingApprovals();
+  const collapsed = useTopBarCollapsed();
   const [toolsOpen, setToolsOpen] = useState(false);
   const toolsRef = useRef<HTMLDivElement>(null);
 
@@ -74,6 +76,11 @@ export function TitleBar({ route }: { route: Route }) {
   const back = listName && pane === 'detail';
   const web = isWeb();
   const platform = window.lumio?.platform ?? 'linux';
+
+  // Synchronise la hauteur de titleBarOverlay (52 px normal / 28 px réduit) sur Windows/Linux.
+  useEffect(() => {
+    syncWindowChrome();
+  }, [collapsed]);
 
   useEffect(() => {
     if (!toolsOpen) return;
@@ -96,6 +103,7 @@ export function TitleBar({ route }: { route: Route }) {
   const primary = visible.filter((it) => PRIMARY_ROUTES.includes(it.id));
   const secondary = visible.filter((it) => !PRIMARY_ROUTES.includes(it.id) && it.id !== 'settings');
   const activeSecondary = secondary.find((it) => it.id === route);
+  const currentEntry = ACTIVE.find((it) => it.id === route);
 
   const routeBadge = (id: Route) => {
     const act = activityOf(list, id, agentSessions, lumySessions);
@@ -125,9 +133,122 @@ export function TitleBar({ route }: { route: Route }) {
     if (lumyBadge.working) return navigate('lumy');
   };
 
-  // En web mobile sans bouton retour, on laisse la MobileTabBar seule.
-  if (web && !back) {
-    // Sur grand écran web (>= md), on affiche tout de même la barre de navigation supérieure.
+  const toggleHint = displayKeys('Ctrl+Maj+H', platform);
+
+  // Mode réduit sur bureau : 0 px avec languette flottante en mode web, ou micro-bandeau 28 px sous Electron.
+  if (collapsed) {
+    return (
+      <>
+        {/* Mobile (< 768 px) conserve son en-tête retour habituel. */}
+        {back && (
+          <header className="relative z-30 flex box-content h-12 shrink-0 items-center border-b border-line/80 bg-panel-2 px-3 pt-[env(safe-area-inset-top)] select-none md:hidden">
+            <button
+              type="button"
+              data-testid="mobile-back"
+              onClick={() => setMobilePane(route, 'list')}
+              className="-ml-1 flex min-h-11 items-center gap-1 rounded-lg pr-3 pl-1 text-[15px] font-medium text-accent active:bg-panel-3 [&_svg]:size-5"
+            >
+              <IconArrowLeft />
+              {listName}
+            </button>
+          </header>
+        )}
+
+        {web ? (
+          <button
+            type="button"
+            data-testid="topbar-expand"
+            onClick={toggleTopBar}
+            aria-label="Afficher la barre supérieure"
+            title={`Afficher la barre supérieure (${toggleHint})`}
+            className="fixed top-0 left-1/2 z-40 hidden h-5 -translate-x-1/2 items-center gap-1.5 rounded-b-lg border-x border-b border-line-strong/80 bg-panel/90 px-3 text-[10px] font-medium text-fg-2 shadow-xs backdrop-blur-md transition hover:bg-panel-3 hover:text-fg md:inline-flex"
+          >
+            <span aria-hidden className="flex rotate-90 [&_svg]:size-3">
+              <IconChevron />
+            </span>
+            <span>{currentEntry?.label ?? 'Menu'}</span>
+          </button>
+        ) : (
+          <header
+            data-testid="topbar-compact"
+            className="group/compact relative z-30 hidden h-7 shrink-0 items-center select-none md:flex"
+            style={{ WebkitAppRegion: 'drag' } as React.CSSProperties}
+          >
+            <div
+              className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 pr-2"
+              style={{
+                width: 'env(titlebar-area-width, 100%)',
+                paddingLeft: platform === 'darwin' ? 78 : 12,
+              }}
+            >
+              <div className="flex min-w-0 items-center gap-1.5">
+                <LogoMark size={14} className="opacity-85" />
+                <span className="truncate text-[11px] font-medium text-fg-2">
+                  {currentEntry?.label ?? 'Lumio'}
+                </span>
+                {(totalWaiting > 0 || totalWorking > 0) && (
+                  <button
+                    type="button"
+                    onClick={jumpToActivity}
+                    style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                    title={
+                      totalWaiting > 0
+                        ? `${totalWaiting} en attente de ta réponse`
+                        : `${totalWorking} en cours`
+                    }
+                    className={`inline-flex h-4.5 items-center gap-1 rounded-full px-1.5 text-[10px] font-semibold tabular-nums transition ${
+                      totalWaiting > 0
+                        ? 'bg-warn/18 text-warn hover:bg-warn/25'
+                        : 'bg-accent/15 text-accent hover:bg-accent/22'
+                    }`}
+                  >
+                    <span
+                      aria-hidden
+                      className={`size-1.5 rounded-full ${totalWaiting > 0 ? 'bg-warn' : 'thinking-dot bg-accent'}`}
+                    />
+                    {totalWaiting > 0 ? totalWaiting : totalWorking}
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                data-testid="topbar-expand"
+                onClick={toggleTopBar}
+                aria-label="Afficher la barre supérieure"
+                title={`Afficher la barre supérieure (${toggleHint})`}
+                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+                className="inline-flex h-5 items-center gap-1 rounded-full border border-transparent px-2.5 text-[10.5px] font-medium text-fg-muted transition hover:border-line-strong/80 hover:bg-panel/90 hover:text-fg focus-visible:border-accent"
+              >
+                <span aria-hidden className="flex rotate-90 [&_svg]:size-3">
+                  <IconChevron />
+                </span>
+                <span className="opacity-0 transition-opacity group-hover/compact:opacity-100 focus-visible:opacity-100">
+                  Afficher la barre
+                </span>
+              </button>
+
+              <div
+                className="flex items-center justify-end gap-1 opacity-0 transition-opacity group-hover/compact:opacity-100 focus-within:opacity-100"
+                style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              >
+                <button
+                  type="button"
+                  onClick={() => store.actions.setOverlay('palette')}
+                  aria-label="Ouvrir la recherche et la palette de commandes"
+                  title={`Palette de commandes (${displayKeys('Ctrl+K', platform)})`}
+                  data-testid="titlebar-search"
+                  className="inline-flex h-5 items-center gap-1 rounded-full px-2 text-[10px] text-fg-2 transition hover:bg-panel-3 hover:text-fg [&_svg]:size-3"
+                >
+                  <IconSearch />
+                  <span className="font-mono">{displayKeys('Ctrl+K', platform)}</span>
+                </button>
+              </div>
+            </div>
+          </header>
+        )}
+      </>
+    );
   }
 
   return (
@@ -334,7 +455,7 @@ export function TitleBar({ route }: { route: Route }) {
           </div>
         </nav>
 
-        {/* Droite : Spotlight (Ctrl+K), activité globale en direct, Réglages */}
+        {/* Droite : Spotlight (Ctrl+K), activité globale, Réglages, réduire la barre */}
         <div
           className="ml-auto hidden shrink-0 items-center justify-end gap-1.5 md:flex"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
@@ -392,6 +513,21 @@ export function TitleBar({ route }: { route: Route }) {
             }`}
           >
             <IconSettings />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setToolsOpen(false);
+              toggleTopBar();
+            }}
+            aria-label="Réduire la barre supérieure"
+            title={`Réduire la barre supérieure (${toggleHint})`}
+            data-testid="topbar-collapse"
+            className="flex size-8 items-center justify-center rounded-full border border-line/85 bg-panel/80 text-fg-2 transition hover:border-line-strong hover:bg-panel-3 hover:text-fg [&_svg]:size-3.5"
+          >
+            <span aria-hidden className="flex -rotate-90">
+              <IconChevron />
+            </span>
           </button>
         </div>
       </div>

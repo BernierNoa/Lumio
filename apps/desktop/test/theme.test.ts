@@ -47,7 +47,7 @@ describe('thèmes visuels de Lumio', () => {
     expect(spy).toHaveBeenCalledTimes(1);
     expect(window.lumio.setWindowTheme).toHaveBeenCalledWith({
       backgroundColor: THEMES.editorial.tokens.bg,
-      titleBarColor: THEMES.editorial.tokens.panel2,
+      titleBarColor: THEMES.editorial.tokens.bg,
       symbolColor: THEMES.editorial.tokens.fg2,
     });
     off();

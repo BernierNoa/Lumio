@@ -16,7 +16,7 @@ describe('@lumio/desktop — isolation du renderer (PLAN §2)', () => {
   it('fenêtre sans cadre natif, fond sombre', () => {
     const o = windowOptions('/x');
     expect(o.titleBarStyle).toBe('hidden');
-    expect(o.backgroundColor).toBe('#0B0D12');
+    expect(o.backgroundColor).toBe('#080A0F');
   });
 
   it('le preload reste minimal : amorçage du core uniquement, aucun IPC métier', () => {

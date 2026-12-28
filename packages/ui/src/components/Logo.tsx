@@ -48,8 +48,11 @@ export function LogoMark({ size = 24, className }: { size?: number; className?: 
 export function Logo({ className, size = 24 }: { className?: string; size?: number }) {
   return (
     <span
-      className={cn('inline-flex items-center font-semibold tracking-tight text-fg', className)}
-      style={{ gap: Math.round(size * 0.42), fontSize: Math.round(size * 0.75) }}
+      className={cn(
+        'inline-flex items-center font-display font-bold tracking-[-0.03em] text-fg',
+        className,
+      )}
+      style={{ gap: Math.round(size * 0.42), fontSize: Math.round(size * 0.8) }}
     >
       <LogoMark size={size} />
       <span>Lumio</span>

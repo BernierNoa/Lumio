@@ -43,8 +43,8 @@ describe('@lumio/ui — contrastes (≥ 4.5:1, PLAN §4)', () => {
     });
   }
 
-  it('tokens par défaut = thème Atelier Lumina et tous les tokens couleur sont des hex valides', () => {
-    expect(tokens.bg).toBe('#11141B');
+  it('tokens par défaut = thème Lumio Studio et tous les tokens couleur sont des hex valides', () => {
+    expect(tokens.bg).toBe('#12161F');
     for (const theme of THEME_LIST) {
       const { shadowCard, ...colors } = theme.tokens;
       expect(shadowCard.length).toBeGreaterThan(0);

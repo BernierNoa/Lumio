@@ -7,9 +7,9 @@ import {
   type SavedWindowState,
 } from './window-state';
 
-export const TITLE_BAR_HEIGHT = 44;
-export const DEFAULT_WINDOW_BG = '#0B0D12';
-export const DEFAULT_TITLEBAR_SYMBOL = '#A4B0C4';
+export const TITLE_BAR_HEIGHT = 52;
+export const DEFAULT_WINDOW_BG = '#080A0F';
+export const DEFAULT_TITLEBAR_SYMBOL = '#A8B4C8';
 
 /** Préférences web imposées par PLAN §2 : renderer isolé, aucune API Node. */
 export function webPreferences(
@@ -50,7 +50,7 @@ export function windowOptions(
       symbolColor: DEFAULT_TITLEBAR_SYMBOL,
       height: TITLE_BAR_HEIGHT,
     },
-    trafficLightPosition: { x: 16, y: 14 },
+    trafficLightPosition: { x: 16, y: 18 },
     webPreferences: webPreferences(preload),
   };
 }

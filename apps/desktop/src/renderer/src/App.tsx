@@ -1,6 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react';
 import { navigate, useRoute, type Route } from './router';
-import { Sidebar } from './shell/Sidebar';
 import { UpdateBanner } from './app/update';
 import { TitleBar } from './shell/TitleBar';
 import { MobileTabBar } from './shell/MobileTabBar';
@@ -28,7 +27,7 @@ import { WorktreeMergeModal } from './code/WorktreeMergeModal';
 // Page /design : chargée uniquement en développement (code mort éliminé du build).
 const DesignPage = import.meta.env.DEV ? lazy(() => import('./pages/Design')) : null;
 
-/** Accent par onglet : Chat & création ambre ; Code & outils techniques azur. */
+/** Accent par onglet : Chat & création ambre solaire ; Code & outils techniques azur. */
 const ACCENT: Record<Route, 'chat' | 'code'> = {
   chat: 'chat',
   projects: 'chat',
@@ -81,54 +80,90 @@ function TabSync({ route }: { route: Route }) {
   return null;
 }
 
+/** Pages plein écran (sans colonne latérale propre) : enveloppées directement dans un panneau Bento flottant. */
+const SINGLE_PANE_ROUTES = new Set<Route>([
+  'projects',
+  'lumy',
+  'memory',
+  'usage',
+  'servers',
+  'browser',
+  'design',
+]);
+
 export function App() {
   const route = useRoute();
   useEffect(() => {
     document.documentElement.dataset['accent'] = ACCENT[route];
   }, [route]);
 
+  const singlePane = SINGLE_PANE_ROUTES.has(route);
+
   return (
     // Le client du core vit toute la durée de l'app : changer d'onglet ne coupe pas le streaming.
     <ChatRuntimeProvider>
-      <div className="flex h-full flex-col bg-panel-2">
+      <div className="flex h-full flex-col studio-stage">
         <TitleBar route={route} />
         <UpdateBanner />
-        <div className="flex min-h-0 flex-1">
-          <Sidebar route={route} />
-          <ThemeSync />
-          <TabSync route={route} />
-          <GlobalShortcuts route={route} />
-          <ClaudeWatcher />
-          {/* Canevas de travail enchâssé dans le cadre chrome (desktop) ; bord à bord sur mobile. */}
-          <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden bg-bg md:mr-2 md:mb-2 md:rounded-2xl md:border md:border-line/90 md:shadow-[var(--shadow-canvas)]">
-            {(route === 'chat' || route === 'code') && (
-              <WelcomeGate>{route === 'chat' ? <ChatView /> : <CodeView />}</WelcomeGate>
-            )}
-            {route === 'browser' && (
-              <main className="flex min-w-0 flex-1 flex-col bg-bg" aria-label="Navigateur">
-                <BrowserSurface />
-              </main>
-            )}
-            {route === 'projects' && <ProjectsView />}
-            {route === 'lumy' && <LumyView />}
-            {route === 'agents' && <AgentsView />}
-            {route === 'workflows' && <WorkflowsView />}
-            {route === 'artifacts' && <ArtifactsView />}
-            {route === 'memory' && <MemoryView />}
-            {route === 'tools' && <McpSkillsView />}
-            {route === 'usage' && <UsageView />}
-            {route === 'servers' && <ServersView />}
-            {route === 'settings' && <SettingsView />}
-            {route === 'design' && DesignPage && (
+        <ThemeSync />
+        <TabSync route={route} />
+        <GlobalShortcuts route={route} />
+        <ClaudeWatcher />
+        <div
+          className={`flex min-h-0 flex-1 md:px-2.5 md:pb-2.5 ${singlePane ? '' : 'md:gap-2.5'}`}
+        >
+          {(route === 'chat' || route === 'code') && (
+            <WelcomeGate>{route === 'chat' ? <ChatView /> : <CodeView />}</WelcomeGate>
+          )}
+          {route === 'browser' && (
+            <main
+              className="studio-pane flex min-w-0 flex-1 flex-col overflow-hidden"
+              aria-label="Navigateur"
+            >
+              <BrowserSurface />
+            </main>
+          )}
+          {route === 'projects' && (
+            <div className="studio-pane flex min-h-0 min-w-0 flex-1 overflow-hidden">
+              <ProjectsView />
+            </div>
+          )}
+          {route === 'lumy' && (
+            <div className="studio-pane flex min-h-0 min-w-0 flex-1 overflow-hidden">
+              <LumyView />
+            </div>
+          )}
+          {route === 'agents' && <AgentsView />}
+          {route === 'workflows' && <WorkflowsView />}
+          {route === 'artifacts' && <ArtifactsView />}
+          {route === 'memory' && (
+            <div className="studio-pane flex min-h-0 min-w-0 flex-1 overflow-hidden">
+              <MemoryView />
+            </div>
+          )}
+          {route === 'tools' && <McpSkillsView />}
+          {route === 'usage' && (
+            <div className="studio-pane flex min-h-0 min-w-0 flex-1 overflow-hidden">
+              <UsageView />
+            </div>
+          )}
+          {route === 'servers' && (
+            <div className="studio-pane flex min-h-0 min-w-0 flex-1 overflow-hidden">
+              <ServersView />
+            </div>
+          )}
+          {route === 'settings' && <SettingsView />}
+          {route === 'design' && DesignPage && (
+            <div className="studio-pane flex min-h-0 min-w-0 flex-1 overflow-hidden">
               <Suspense fallback={null}>
                 <DesignPage />
               </Suspense>
-            )}
-          </div>
-          <NotificationToasts />
-          <WorktreeMergeModal />
-          <RemoteFolderPicker />
+            </div>
+          )}
         </div>
+        <NotificationToasts />
+        <WorktreeMergeModal />
+        <RemoteFolderPicker />
         <MobileTabBar route={route} />
       </div>
     </ChatRuntimeProvider>

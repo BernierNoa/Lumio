@@ -4,10 +4,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { applyTheme } from '../app/theme';
 import { useChat, useRuntime } from '../chat/runtime';
 import { navigate, type Route } from '../router';
+import { toggleChatList } from '../chat/ChatView';
 import { toggleCodeProjects } from '../code/CodeView';
 import { activeCodePane } from '../code/workspace-logic';
 import { IconSearch } from './icons';
-import { toggleRail } from './rail-state';
 import {
   SHORTCUTS,
   displayKeys,
@@ -199,7 +199,7 @@ export function GlobalShortcuts({ route }: { route: Route }) {
         case 'help':
           return act.setOverlay(store.getState().overlay === 'help' ? null : 'help');
         case 'rail':
-          return toggleRail();
+          return route === 'code' ? toggleCodeProjects() : toggleChatList();
         case 'settings':
           act.setOverlay(null);
           return navigate('settings');

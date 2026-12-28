@@ -25,10 +25,10 @@ test('mobile : barre d’onglets, liste puis détail, retour, menu Plus', async 
   const { app, page, errors } = await launch(newUserData());
   await phone(app, page);
 
-  // Le rail latéral laisse place à la barre d'onglets du bas.
+  // La barre supérieure bureau laisse place à la barre d'onglets du bas.
   await expect(page.getByTestId('mobile-tabbar')).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Fonctionnalités' }).first()).toBeVisible();
-  await expect(page.getByTestId('rail-toggle')).toBeHidden();
+  await expect(page.getByRole('navigation', { name: 'Fonctionnalités' }).last()).toBeVisible();
+  await expect(page.getByTestId('desktop-nav')).toBeHidden();
 
   // Chat : la liste occupe l'écran ; « Nouveau chat » ouvre la conversation, plein écran.
   await expect(page.getByRole('region', { name: 'Conversations' })).toBeVisible();
@@ -82,12 +82,12 @@ test('mobile : barre d’onglets, liste puis détail, retour, menu Plus', async 
   await page.getByTestId('mobile-back').click();
   await expect(page.getByRole('navigation', { name: 'Sections des réglages' })).toBeVisible();
 
-  // Revenir à une largeur de bureau rétablit les deux colonnes et le rail.
+  // Revenir à une largeur de bureau rétablit les deux colonnes et la navigation supérieure.
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0]!.setContentSize(1280, 800),
   );
   await expect(page.getByTestId('mobile-tabbar')).toBeHidden();
-  await expect(page.getByTestId('rail-toggle')).toBeVisible();
+  await expect(page.getByTestId('desktop-nav')).toBeVisible();
 
   expect(errors).toEqual([]);
   await app.close();

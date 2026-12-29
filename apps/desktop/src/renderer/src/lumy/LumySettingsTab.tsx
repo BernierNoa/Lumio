@@ -23,6 +23,7 @@ import { IconCheck, IconPlus, IconTrash } from '../shell/icons';
 import { useLumy } from './hooks';
 import { LumyOrb } from './LumyOrb';
 import { errText } from './lumy-shared';
+import { LumyPresenceSettings } from './LumyPresenceSettings';
 
 const ORB_STYLES: Array<{ id: LumyOrbStyle; label: string; hint: string }> = [
   { id: 'orb', label: 'Orbe', hint: 'Sphère lumineuse' },
@@ -54,6 +55,7 @@ const AUTONOMY: Array<{ id: LumyAutonomy; label: string; text: string; badge?: s
 const SECTIONS: Array<{ id: string; label: string }> = [
   { id: 'lumy-sec-identity', label: 'Identité' },
   { id: 'lumy-sec-autonomy', label: 'Autonomie' },
+  { id: 'lumy-sec-presence', label: 'Présence' },
   { id: 'lumy-sec-engine', label: 'Moteur' },
   { id: 'lumy-sec-session', label: 'Session' },
 ];
@@ -432,6 +434,14 @@ function SettingsForm({ profile }: { profile: LumyProfile }) {
             </Button>
           </div>
         </div>
+      </Card>
+
+      <Card
+        id="lumy-sec-presence"
+        title="Présence & voix"
+        hint="L’orbe flottante et les annonces vocales de Lumy hors de son onglet."
+      >
+        <LumyPresenceSettings />
       </Card>
 
       <Card

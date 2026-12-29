@@ -9,7 +9,7 @@ import {
   McpHeaderName,
   McpName,
   McpSecretValue,
-  AppSettings,
+  AppSettingsPatch,
   PermissionDecision,
   PermissionMode,
   Provider,
@@ -63,7 +63,6 @@ const sessionId = { sessionId: Id };
 const projectRef = { projectId: Id };
 /** Chemin relatif au projet (validé de nouveau par le core : pas de `..`, pas d'absolu, pas de lien sortant). */
 const RelPath = z.string().min(1).max(4096);
-const AppSettingsPatch = AppSettings.partial().strict();
 
 const mcpBase = {
   name: McpName,
@@ -582,7 +581,8 @@ export const clientCommands = [
   cmd('orchestrator.stopRun', { ...sessionId, runId: Id }),
   cmd('orchestrator.clear', sessionId),
   /** Lumy : compagnon IA persistant (profil, conversation, tâches, routines, approbations, boîte de réception, espaces). */
-  cmd('lumy.get', {}),
+  /** `delta` : ce client accepte ensuite `lumy.delta` au lieu de l'instantané complet à chaque changement. */
+  cmd('lumy.get', { delta: z.boolean().optional() }),
   cmd('lumy.updateProfile', { patch: LumyProfilePatch }),
   cmd('lumy.session', {}),
   cmd('lumy.resetSession', {}),
@@ -605,6 +605,8 @@ export const clientCommands = [
     decision: z.enum(['approved', 'rejected']),
     note: z.string().max(4_000).optional(),
   }),
+  /** Réponse à une question posée à voix haute par Lumy (permission d'une session ou approbation). */
+  cmd('lumy.ask.answer', { askId: z.string().min(1).max(200), decision: z.enum(['approved', 'rejected']) }),
   cmd('lumy.inbox.markRead', { itemId: Id.optional(), all: z.boolean().optional() }),
   cmd('lumy.inbox.update', {
     itemId: Id,

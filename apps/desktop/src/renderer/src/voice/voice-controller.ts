@@ -1,5 +1,6 @@
 import type {
   Effort,
+  LumyAsk,
   Provider,
   ServerMessage,
   VoiceDownloadProgress,
@@ -11,6 +12,7 @@ import type { CoreClient } from '../core/client';
 import type { ChatStore } from '../store';
 import { VoiceRecorder } from './audio-capture';
 import { VoicePlayer } from './audio-player';
+import { parseSpokenAnswer } from './spoken-answer';
 import { StreamSentenceBuffer, cleanSpeechText } from './speech-stream';
 
 export type VoicePhase = 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking' | 'error';
@@ -25,6 +27,18 @@ export interface SystemVoiceOption {
 export interface MicDevice {
   deviceId: string;
   label: string;
+}
+
+/** Question de Lumy en attente d'un oui ou d'un non. */
+export interface VoiceAsk {
+  id: string;
+  text: string;
+  /** Faux : seul « non » est possible ici, l'accord se donne à l'écran. */
+  canApprove: boolean;
+  /** Conversation concernée, à ouvrir pour répondre à l'écran (null : onglet Lumy). */
+  sessionId: string | null;
+  /** Le micro écoute la réponse en ce moment. */
+  listening: boolean;
 }
 
 export interface VoiceUiState {
@@ -42,6 +56,9 @@ export interface VoiceUiState {
   liveTranscript: string;
   liveReply: string;
   speakingMessageId: string | null;
+  /** Annonce spontanée de Lumy en cours de lecture. */
+  announcement: string | null;
+  ask: VoiceAsk | null;
   downloads: Record<string, VoiceDownloadProgress>;
   error: string | null;
 }
@@ -60,9 +77,27 @@ const INITIAL_STATE: VoiceUiState = {
   liveTranscript: '',
   liveReply: '',
   speakingMessageId: null,
+  announcement: null,
+  ask: null,
   downloads: {},
   error: null,
 };
+
+const ANNOUNCE_POLL_MS = 300;
+const ANNOUNCE_MAX_AGE_MS = 2 * 60_000;
+/** Micro ouvert : silence toléré avant de renoncer à la réponse vocale. */
+const ANSWER_SILENCE_MS = 20_000;
+/** Micro fermé : durée pendant laquelle un clic sur l'orbe répond à la question. */
+const ASK_VISIBLE_MS = 60_000;
+/** Au-delà, une phrase incomprise est une vraie phrase pour Lumy, pas un oui ou un non mal entendu. */
+const SHORT_ANSWER_WORDS = 3;
+
+interface Announcement {
+  text: string;
+  at: number;
+  ask?: LumyAsk;
+  sessionId?: string;
+}
 
 export interface VoiceChatSendContext {
   model: string;
@@ -89,6 +124,19 @@ export class VoiceController {
   private sendCtx: VoiceChatSendContext = { model: 'claude-sonnet-5-5' };
   private activeSessionId: string | null = null;
   private streamedForMessage = false;
+  /** Tour vocal en cours côté agent (couvre les silences entre deux phrases synthétisées). */
+  private turnActive = false;
+  /** Tour interrompu : ses derniers messages ne doivent plus être lus. */
+  private ignoreTurn = false;
+  /** Annonces spontanées en attente d'un moment où personne ne parle. */
+  private announcements: Announcement[] = [];
+  private announceTimer: ReturnType<typeof setInterval> | null = null;
+  private askTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Micro ouvert uniquement pour une réponse, hors conversation vocale : refermé dès la question réglée. */
+  private oneShot = false;
+  /** L'utilisateur a coupé la question pour y répondre tout de suite. */
+  private answerNow = false;
+  private askRetried = false;
 
   constructor(
     private readonly client: CoreClient,
@@ -97,11 +145,31 @@ export class VoiceController {
   ) {
     this.player = new VoicePlayer((speaking) => {
       const active = this.state.voiceChatOpen || this.state.lumyVoiceActive;
+      const vad = this.store.getState().settings.voiceInputMode === 'vad';
+      if (this.state.ask) {
+        if (!speaking) return this.onAskSpoken();
+        // Micro fermé pendant la question : son écho ne doit jamais passer pour une réponse.
+        this.recorder.setPaused(true);
+        this.clearAskTimer();
+        this.set({ phase: 'speaking', ask: { ...this.state.ask, listening: false } });
+        return;
+      }
       if (speaking) {
         this.set({ phase: 'speaking' });
+        // Annonce au milieu d'un tour : micro fermé, sinon répondre « oui » interromprait ce tour.
+        if (active && vad && !(this.state.announcement && this.turnActive)) {
+          // Micro rouvert pendant la parole : l'utilisateur peut couper Lumio à la voix.
+          this.recorder.setBargeIn(true);
+          if (!this.state.muted) this.recorder.setPaused(false);
+        }
+      } else if (active && vad && this.turnActive && !this.state.muted) {
+        // Silence entre deux phrases : le tour continue, l'écoute reste en mode interruption.
+        this.set({ speakingMessageId: null, announcement: null, phase: 'thinking' });
       } else {
+        this.recorder.setBargeIn(false);
         this.set({
           speakingMessageId: null,
+          announcement: null,
           phase: active ? (this.state.muted ? 'idle' : 'listening') : 'idle',
         });
         if (active && !this.state.muted) {
@@ -125,6 +193,7 @@ export class VoiceController {
   };
 
   dispose(): void {
+    this.clearAnnouncements();
     this.closeVoiceChat();
     this.unsubClient?.();
   }
@@ -230,6 +299,219 @@ export class VoiceController {
     this.enqueueSentence(cleaned, opts?.voiceId, opts?.speed);
   }
 
+  /** Annonce spontanée de Lumy : attend que ni l'utilisateur ni Lumio ne parlent, sans jamais couper. */
+  announce(text: string, opts: { ask?: LumyAsk; sessionId?: string } = {}): void {
+    // Une question est dite telle quelle : le nettoyage retirerait des morceaux de la commande à autoriser.
+    const cleaned = opts.ask ? text.replace(/\s+/g, ' ').trim() : cleanSpeechText(text);
+    if (!cleaned) return;
+    this.announcements.push({ ...opts, text: cleaned, at: Date.now() });
+    if (!this.state.status) void this.refreshStatus();
+    this.announceTimer ??= setInterval(() => this.flushAnnouncements(), ANNOUNCE_POLL_MS);
+  }
+
+  private flushAnnouncements(): void {
+    // Une annonce trop ancienne n'a plus d'intérêt : elle reste lisible dans la boîte de réception.
+    this.announcements = this.announcements.filter((a) => Date.now() - a.at < ANNOUNCE_MAX_AGE_MS);
+    if (!this.announcements.length) return this.clearAnnouncements();
+    const { phase, dictating, pttPressed } = this.state;
+    // Permis pendant que Lumy réfléchit : elle attend peut-être justement l'accord qu'on annonce.
+    const quiet =
+      !this.state.ask &&
+      !this.player.isSpeaking &&
+      !dictating &&
+      !pttPressed &&
+      !this.recorder.hearing &&
+      phase !== 'transcribing';
+    if (!quiet) return;
+    const { text, ask, sessionId } = this.announcements.shift()!;
+    this.askRetried = false;
+    this.answerNow = false;
+    this.set({
+      announcement: text,
+      ask: ask ? { ...ask, text, sessionId: sessionId ?? null, listening: false } : null,
+    });
+    this.enqueueSentence(text);
+  }
+
+  private clearAnnouncements(): void {
+    this.announcements = [];
+    if (this.announceTimer) clearInterval(this.announceTimer);
+    this.announceTimer = null;
+  }
+
+  // ---------- réponse à une question de Lumy ----------
+
+  private get conversing(): boolean {
+    return this.state.voiceChatOpen || this.state.lumyVoiceActive;
+  }
+
+  private get handsFree(): boolean {
+    return this.conversing && this.store.getState().settings.voiceInputMode === 'vad';
+  }
+
+  private clearAskTimer(): void {
+    if (this.askTimer) clearTimeout(this.askTimer);
+    this.askTimer = null;
+  }
+
+  private armAskTimer(): void {
+    this.clearAskTimer();
+    this.askTimer = setTimeout(
+      () => this.endAsk(),
+      this.state.ask?.listening ? ANSWER_SILENCE_MS : ASK_VISIBLE_MS,
+    );
+  }
+
+  /** La question vient d'être dite : écoute la réponse si le micro peut l'être, sinon attend un clic. */
+  private onAskSpoken(): void {
+    const { ask, muted } = this.state;
+    if (!ask) return;
+    const listening = this.handsFree && !muted;
+    this.set({
+      announcement: null,
+      speakingMessageId: null,
+      phase: listening ? 'listening' : this.turnActive ? 'thinking' : 'idle',
+      ask: { ...ask, listening },
+    });
+    if (listening) {
+      this.recorder.setBargeIn(false);
+      this.recorder.setPaused(false);
+    }
+    this.armAskTimer();
+    const open =
+      this.answerNow || this.oneShot || this.store.getState().settings.lumyPresence.autoListen;
+    if (!this.conversing && open) void this.listenForAnswer();
+  }
+
+  /** Ouvre le micro pour répondre à la question en cours (clic sur l'orbe). */
+  async listenForAnswer(): Promise<void> {
+    const ask = this.state.ask;
+    if (!ask) return;
+    if (this.player.isSpeaking) {
+      this.answerNow = true;
+      this.player.stop();
+      return;
+    }
+    if (this.handsFree) {
+      this.set({ muted: false });
+      if (!this.recorder.active) await this.startVadLoop();
+      return this.onAskSpoken();
+    }
+    if (this.conversing) return this.startPtt();
+    if (this.state.dictating) return;
+    this.oneShot = true;
+    if (!this.recorder.active) await this.startVadLoop();
+    // Réglée pendant l'ouverture du micro (réponse à l'écran, autre appareil).
+    if (this.state.ask?.id !== ask.id || !this.recorder.active) {
+      this.oneShot = false;
+      if (!this.state.dictating && !this.conversing) this.recorder.stop();
+      return;
+    }
+    this.recorder.setPaused(false);
+    this.set({ phase: 'listening', ask: { ...this.state.ask, listening: true } });
+    this.armAskTimer();
+  }
+
+  /** Ferme la question côté voix (elle reste ouverte à l'écran) et rend le micro à ce qui se passait avant. */
+  private endAsk(): void {
+    if (!this.state.ask) return;
+    this.clearAskTimer();
+    this.set({ ask: null, announcement: null });
+    if (this.oneShot) this.recorder.stop();
+    this.oneShot = false;
+    this.answerNow = false;
+    if (this.player.isSpeaking) this.player.stop();
+    if (this.turnActive && this.conversing) {
+      this.recorder.setPaused(true);
+      this.set({ phase: 'thinking' });
+    } else if (this.handsFree && !this.state.muted) {
+      this.recorder.setPaused(false);
+      this.set({ phase: 'listening' });
+    } else this.set({ phase: 'idle', level: 0 });
+  }
+
+  /** Question réglée ailleurs : ne plus la poser. */
+  askClosed(askId: string): void {
+    this.announcements = this.announcements.filter((a) => a.ask?.id !== askId);
+    if (this.state.ask?.id === askId) this.endAsk();
+  }
+
+  /** Répond à la question en cours (boutons de l'orbe, ou voix : la réponse est alors confirmée à voix haute). */
+  async answerAsk(decision: 'approved' | 'rejected', aloud = false): Promise<void> {
+    const ask = this.state.ask;
+    if (!ask) return;
+    this.endAsk();
+    try {
+      await this.client.request({ type: 'lumy.ask.answer', askId: ask.id, decision });
+      if (aloud) this.say(decision === 'approved' ? 'D’accord, c’est parti.' : 'D’accord, je n’en fais rien.');
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      this.set({ error: message });
+      if (aloud) this.say(message);
+    }
+  }
+
+  private say(text: string): void {
+    this.set({ announcement: text });
+    this.enqueueSentence(text);
+  }
+
+  /** Réponse entendue. Renvoie le texte s'il ne s'agit pas d'une réponse mais d'un message pour Lumy. */
+  private async handleAnswer(wavBase64: string): Promise<string | null> {
+    const asked = this.state.ask;
+    this.clearAskTimer();
+    this.recorder.setPaused(true);
+    this.set({ phase: 'transcribing', error: null });
+    const text = await this.transcribeWav(wavBase64);
+    // La question a changé pendant la transcription : ce « oui » n'est pas pour la suivante.
+    if (!asked || this.state.ask?.id !== asked.id) return null;
+    const answer = parseSpokenAnswer(text);
+    if (answer === 'no') await this.answerAsk('rejected', true);
+    else if (answer === 'yes' && asked.canApprove) await this.answerAsk('approved', true);
+    else if (answer === 'yes') {
+      this.endAsk();
+      this.say('Celle-ci se valide à l’écran.');
+    } else if (
+      this.conversing &&
+      !this.turnActive &&
+      text.split(/\s+/).length > SHORT_ANSWER_WORDS
+    ) {
+      this.endAsk();
+      return text;
+    } else if (!this.askRetried) {
+      this.askRetried = true;
+      this.say(asked.canApprove ? 'Je n’ai pas compris : oui, ou non ?' : 'Je n’ai pas compris.');
+    } else {
+      this.endAsk();
+      this.say('Je te laisse répondre à l’écran.');
+    }
+    return null;
+  }
+
+  /**
+   * Action principale de l'orbe : coupe la parole, interrompt le tour vocal, arrête l'écoute ou la démarre.
+   * Couper une annonce hors conversation vocale n'interrompt aucune session. En « appuyer pour parler », un clic
+   * ouvre le micro et le suivant envoie (la touche Espace n'agit que dans l'onglet Lumy).
+   */
+  toggleLumyVoice(sessionId: string, ctx?: Partial<VoiceChatSendContext>): void {
+    const { lumyVoiceActive, phase, ask } = this.state;
+    if (ask && !this.state.pttPressed) {
+      // Second clic pendant l'écoute : referme le micro.
+      if (ask.listening) this.endAsk();
+      else void this.listenForAnswer();
+    } else if (this.store.getState().settings.voiceInputMode === 'ptt') {
+      if (this.state.pttPressed) void this.stopPtt();
+      else if (!lumyVoiceActive && phase === 'speaking') this.stopSpeaking();
+      else if (!lumyVoiceActive) void this.startLumyVoice(sessionId, ctx).then(() => this.startPtt());
+      else if (phase === 'speaking' || phase === 'thinking' || phase === 'transcribing') this.interrupt();
+      else void this.startPtt();
+    } else if (!lumyVoiceActive) {
+      if (phase === 'speaking') this.stopSpeaking();
+      else void this.startLumyVoice(sessionId, ctx);
+    } else if (phase === 'speaking' || phase === 'thinking' || phase === 'transcribing') this.interrupt();
+    else this.stopLumyVoice();
+  }
+
   previewVoice(voiceId: string, sampleText?: string): void {
     const catalogVoice = this.state.status?.voices.find((v) => v.id === voiceId);
     const text =
@@ -248,6 +530,7 @@ export class VoiceController {
   /** Dictée rapide dans le compositeur texte. */
   async startDictation(): Promise<void> {
     if (this.state.dictating) return;
+    this.endAsk();
     this.set({ dictating: true, error: null });
     const settings = this.store.getState().settings;
     try {
@@ -274,6 +557,7 @@ export class VoiceController {
 
   /** Ouvre le mode Chat Vocal direct. */
   async openVoiceChat(ctx: VoiceChatSendContext): Promise<void> {
+    this.endAsk();
     this.sendCtx = ctx;
     this.activeSessionId = ctx.sessionId ?? this.store.getState().selectedId;
     this.sentenceBuffer.reset();
@@ -298,6 +582,7 @@ export class VoiceController {
 
   /** Démarre la voix directe intégrée dans la présence JARVIS de Lumy (sans modale par-dessus). */
   async startLumyVoice(sessionId: string, ctx?: Partial<VoiceChatSendContext>): Promise<void> {
+    this.endAsk();
     this.sendCtx = { ...this.sendCtx, ...ctx, sessionId };
     this.activeSessionId = sessionId;
     this.sentenceBuffer.reset();
@@ -322,6 +607,8 @@ export class VoiceController {
 
   stopLumyVoice(): void {
     if (!this.state.lumyVoiceActive) return;
+    this.endAsk();
+    this.turnActive = false;
     this.recorder.stop();
     this.player.stop();
     this.sentenceBuffer.reset();
@@ -339,6 +626,8 @@ export class VoiceController {
   }
 
   closeVoiceChat(): void {
+    this.endAsk();
+    this.turnActive = false;
     this.recorder.stop();
     this.player.stop();
     this.sentenceBuffer.reset();
@@ -374,8 +663,17 @@ export class VoiceController {
   async startPtt(): Promise<void> {
     const active = this.state.voiceChatOpen || this.state.lumyVoiceActive;
     if (!active || this.state.pttPressed) return;
-    this.interrupt();
-    this.set({ pttPressed: true, phase: 'listening', error: null });
+    if (this.state.ask) {
+      // Répondre à une question n'interrompt pas le tour qui l'attend.
+      this.player.stop();
+      this.clearAskTimer();
+    } else this.interrupt();
+    this.set({
+      pttPressed: true,
+      phase: 'listening',
+      error: null,
+      ask: this.state.ask && { ...this.state.ask, listening: true },
+    });
     const settings = this.store.getState().settings;
     try {
       await this.recorder.start({
@@ -398,7 +696,8 @@ export class VoiceController {
     const wav = this.recorder.stopAndEncode();
     this.set({ pttPressed: false, level: 0 });
     if (!wav) {
-      this.set({ phase: 'idle' });
+      this.set({ phase: 'idle', ask: this.state.ask && { ...this.state.ask, listening: false } });
+      if (this.state.ask) this.armAskTimer();
       return;
     }
     await this.handleVoiceUtterance(wav);
@@ -406,11 +705,15 @@ export class VoiceController {
 
   /** Barge-in : coupe immédiatement la parole de Lumio et interrompt le tour en cours. */
   interrupt(): void {
+    this.turnActive = false;
     this.stopSpeaking();
     const sid = this.activeSessionId ?? this.store.getState().selectedId;
     if (sid) {
       const s = this.store.getState().sessions[sid];
-      if (s?.status === 'working') void this.chat.interrupt(sid);
+      if (s?.status === 'working') {
+        this.ignoreTurn = true;
+        void this.chat.interrupt(sid);
+      }
     }
     const active = this.state.voiceChatOpen || this.state.lumyVoiceActive;
     if (active && !this.state.muted) {
@@ -427,8 +730,10 @@ export class VoiceController {
         vad: true,
         onLevel: (level) => this.set({ level }),
         onSpeechStart: () => {
+          // Prolongé, jamais annulé : un bruit trop bref ne donne aucun énoncé et laisserait le micro ouvert.
+          if (this.state.ask) return this.armAskTimer();
           // Barge-in : si l'utilisateur parle pendant que Lumio parle, on coupe la lecture.
-          if (this.player.isSpeaking) this.interrupt();
+          if (this.player.isSpeaking || this.turnActive) this.interrupt();
           this.set({ phase: 'listening' });
         },
         onUtterance: (wav) => {
@@ -444,9 +749,16 @@ export class VoiceController {
   }
 
   private async handleVoiceUtterance(wavBase64: string): Promise<void> {
-    this.recorder.setPaused(true);
-    this.set({ phase: 'transcribing', error: null });
-    const text = await this.transcribeWav(wavBase64);
+    let text: string;
+    if (this.state.ask) {
+      const message = await this.handleAnswer(wavBase64);
+      if (message === null) return;
+      text = message;
+    } else {
+      this.recorder.setPaused(true);
+      this.set({ phase: 'transcribing', error: null });
+      text = await this.transcribeWav(wavBase64);
+    }
     const active = this.state.voiceChatOpen || this.state.lumyVoiceActive;
     if (!text) {
       if (active && !this.state.muted) {
@@ -462,11 +774,16 @@ export class VoiceController {
     this.streamedForMessage = false;
     this.set({ liveTranscript: text, liveReply: '', phase: 'thinking' });
 
+    // Après une interruption, le cœur refuse un message tant que le tour coupé n'est pas clos.
+    await this.waitForIdle(this.sendCtx.sessionId ?? this.store.getState().selectedId);
+    this.ignoreTurn = false;
+    this.turnActive = true;
+    let sent: boolean | void;
     if (this.sendCtx.sessionId) {
-      await this.chat.sendCode(this.sendCtx.sessionId, text, [], [], true);
       this.activeSessionId = this.sendCtx.sessionId;
+      sent = await this.chat.sendCode(this.sendCtx.sessionId, text, [], [], true);
     } else {
-      await this.chat.send(
+      sent = await this.chat.send(
         text,
         this.sendCtx.model,
         this.sendCtx.provider,
@@ -476,6 +793,30 @@ export class VoiceController {
       );
       this.activeSessionId = this.store.getState().selectedId;
     }
+    if (sent === false) this.recoverFromError('Message non envoyé : réessaie.');
+  }
+
+  private async waitForIdle(sessionId: string | null | undefined, timeoutMs = 3_000): Promise<void> {
+    const busy = () =>
+      sessionId ? this.store.getState().sessions[sessionId]?.status === 'working' : false;
+    const until = Date.now() + timeoutMs;
+    while (busy() && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+  }
+
+  /** Le tour ne se terminera pas : rend la main à l'utilisateur et affiche la cause. */
+  private recoverFromError(message: string): void {
+    this.turnActive = false;
+    this.ignoreTurn = false;
+    this.streamedForMessage = false;
+    this.sentenceBuffer.reset();
+    this.set({ error: message });
+    const active = this.state.voiceChatOpen || this.state.lumyVoiceActive;
+    // Une phrase encore en lecture : la fin de lecture rouvrira le micro.
+    if (!active || this.player.isSpeaking) return;
+    this.recorder.setBargeIn(false);
+    if (!this.state.muted) this.recorder.setPaused(false);
+    const listens = !this.state.muted && this.store.getState().settings.voiceInputMode === 'vad';
+    this.set({ phase: listens ? 'listening' : 'idle' });
   }
 
   private async transcribeWav(audioBase64: string): Promise<string> {
@@ -548,6 +889,15 @@ export class VoiceController {
     const targetSession = this.activeSessionId ?? this.store.getState().selectedId;
     if (!targetSession || ev.sessionId !== targetSession) return;
 
+    if (ev.type === 'error') {
+      if (liveVoice) this.recoverFromError(ev.message);
+      return;
+    }
+    if (this.ignoreTurn) {
+      if (ev.type === 'turn.completed') this.ignoreTurn = false;
+      return;
+    }
+
     if (ev.type === 'message.delta') {
       this.streamedForMessage = true;
       if (liveVoice) {
@@ -565,9 +915,11 @@ export class VoiceController {
         if (cleaned) this.enqueueSentence(cleaned);
       }
     } else if (ev.type === 'turn.completed') {
+      this.turnActive = false;
       for (const s of this.sentenceBuffer.flush()) this.enqueueSentence(s);
       this.streamedForMessage = false;
       if (liveVoice && !this.player.isSpeaking && !this.state.muted) {
+        this.recorder.setBargeIn(false);
         this.recorder.setPaused(false);
         this.set({ phase: 'listening' });
       }

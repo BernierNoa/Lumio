@@ -10,6 +10,9 @@ export interface CaptureOptions {
   onUtterance?: (wavBase64: string) => void;
 }
 
+const BARGE_IN_FACTOR = 2;
+const BARGE_IN_SECONDS = 0.25;
+
 /**
  * Capture micro PCM dans le navigateur / Electron (avec annulation d'écho et suppression de bruit),
  * niveaux temps réel pour l'interface et détection d'activité vocale (VAD) optionnelle.
@@ -25,9 +28,17 @@ export class VoiceRecorder {
   private silenceSince = 0;
   private paused = false;
   private opts: CaptureOptions = {};
+  /** Écoute pendant que Lumio parle : seuil plus haut et voix soutenue exigée (écho résiduel). */
+  private bargeIn = false;
+  private onset: Float32Array[] = [];
 
   get active(): boolean {
     return this.stream !== null;
+  }
+
+  /** L'utilisateur est en train de parler (énoncé en cours de capture). */
+  get hearing(): boolean {
+    return this.speaking || this.onset.length > 0;
   }
 
   async start(opts: CaptureOptions): Promise<void> {
@@ -72,7 +83,20 @@ export class VoiceRecorder {
 
       if (this.opts.vad) {
         const now = Date.now();
-        if (level >= threshold) {
+        const guarded = this.bargeIn && !this.speaking;
+        if (level >= (guarded ? threshold * BARGE_IN_FACTOR : threshold)) {
+          if (guarded) {
+            this.onset.push(copy);
+            const samples = this.onset.reduce((n, c) => n + c.length, 0);
+            if (samples < this.sampleRate * BARGE_IN_SECONDS) return;
+            // L'amorce fait partie de l'énoncé : les premiers mots ne sont pas perdus.
+            this.chunks = this.onset;
+            this.onset = [];
+            this.speaking = true;
+            this.silenceSince = 0;
+            this.opts.onSpeechStart?.();
+            return;
+          }
           if (!this.speaking) {
             this.speaking = true;
             this.chunks = [];
@@ -89,6 +113,8 @@ export class VoiceRecorder {
             this.silenceSince = 0;
             if (wav) this.opts.onUtterance?.(wav);
           }
+        } else {
+          this.onset = [];
         }
       } else {
         this.chunks.push(copy);
@@ -99,9 +125,15 @@ export class VoiceRecorder {
     this.processor.connect(this.ctx.destination);
   }
 
+  setBargeIn(on: boolean): void {
+    this.bargeIn = on;
+    if (!on) this.onset = [];
+  }
+
   setPaused(paused: boolean): void {
     this.paused = paused;
     if (paused) {
+      this.onset = [];
       this.chunks = [];
       this.speaking = false;
       this.silenceSince = 0;
@@ -136,6 +168,8 @@ export class VoiceRecorder {
     this.source = null;
     this.ctx = null;
     this.stream = null;
+    this.bargeIn = false;
+    this.onset = [];
     this.chunks = [];
     this.speaking = false;
     this.silenceSince = 0;

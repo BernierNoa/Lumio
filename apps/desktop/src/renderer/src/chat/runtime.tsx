@@ -160,7 +160,17 @@ export function createRuntime(): Runtime {
     projects: new ProjectsController(client, store, getEngine),
     agents: new AgentsController(client, store, (id) => controller.select(id)),
     lumy: new LumyController(client, store, (id) => controller.select(id), (action) => {
-      if (action.type === 'speak') voice.speakText(action.text);
+      if (action.type === 'speak') {
+        const { selectedId, selectedCodeId, tab } = store.getState();
+        const shown = tab === 'code' ? selectedCodeId : selectedId;
+        // Déjà sous les yeux de l'utilisateur : l'annoncer serait redondant, sauf s'il peut répondre à la voix.
+        const handsFree = action.ask && voice.getState().lumyVoiceActive;
+        if (!handsFree && action.sessionId && action.sessionId === shown && document.hasFocus()) return;
+        voice.announce(action.text, {
+          ...(action.ask ? { ask: action.ask } : {}),
+          ...(action.sessionId ? { sessionId: action.sessionId } : {}),
+        });
+      } else if (action.type === 'ask.closed') voice.askClosed(action.askId);
       else if (action.type === 'navigate' && action.route === 'code' && action.sessionId) {
         void controller.selectCode(action.sessionId);
       }

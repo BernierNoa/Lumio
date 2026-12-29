@@ -25,6 +25,7 @@ import {
   LumyProfile,
   LumyRoutine,
   LumySnapshot,
+  LumySnapshotDelta,
   LumySpace,
   LumyStagePresentation,
   LumyTask,
@@ -378,6 +379,7 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('lumy.routine.remove', z.object({ ok: z.literal(true) })),
   reply('lumy.routine.run', z.object({ routine: LumyRoutine, task: LumyTask })),
   reply('lumy.approval.decide', z.object({ approval: LumyApproval })),
+  reply('lumy.ask.answer', z.object({ ok: z.literal(true) })),
   reply('lumy.inbox.markRead', z.object({ ok: z.literal(true) })),
   reply('lumy.inbox.update', z.object({ item: LumyInboxItem })),
   reply('lumy.inbox.remove', z.object({ ok: z.literal(true) })),
@@ -438,6 +440,7 @@ export const ServerMessageSchema = z.union([
     state: OrchestratorSessionState,
   }),
   z.object({ type: z.literal('lumy.updated'), snapshot: LumySnapshot }),
+  z.object({ type: z.literal('lumy.delta'), delta: LumySnapshotDelta }),
   z.object({ type: z.literal('lumy.action'), action: LumyUiAction }),
 ]);
 export type ServerMessage =
@@ -480,4 +483,5 @@ export type ServerMessage =
     }
   | { type: 'orchestrator.updated'; state: OrchestratorSessionState }
   | { type: 'lumy.updated'; snapshot: LumySnapshot }
+  | { type: 'lumy.delta'; delta: LumySnapshotDelta }
   | { type: 'lumy.action'; action: LumyUiAction };

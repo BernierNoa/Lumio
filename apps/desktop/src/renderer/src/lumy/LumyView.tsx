@@ -265,9 +265,6 @@ export function LumyView() {
     };
   }, [loaded, lumy]);
 
-  // Ferme proprement la capture vocale si l'utilisateur quitte l'espace Lumy.
-  useEffect(() => () => voice.stopLumyVoice(), [voice]);
-
   const sessionId = mainId ?? snapshot?.profile.mainSessionId ?? null;
   const session = useChat((s) => (sessionId ? s.sessions[sessionId] : undefined));
   const sessionEvents = useChat((s) => (sessionId ? s.events[sessionId] : undefined));
@@ -296,6 +293,7 @@ export function LumyView() {
 
   const toggleVoice = useCallback(() => {
     if (!sessionId || !snapshot) return;
+    if (voice.getState().ask) return voice.toggleLumyVoice(sessionId);
     if (isSpeaking || isBusy) {
       voice.interrupt();
       return;
@@ -332,7 +330,7 @@ export function LumyView() {
         const tag = (e.target as HTMLElement | null)?.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
         e.preventDefault();
-        if (settings.voiceInputMode === 'ptt') {
+        if (settings.voiceInputMode === 'ptt' && !(voice.getState().ask && !voiceActive)) {
           if (!voiceActive && sessionId && snapshot) {
             void voice
               .startLumyVoice(sessionId, {

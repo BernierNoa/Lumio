@@ -1,4 +1,6 @@
 import {
+  diffLumySnapshot,
+  type LumySnapshot,
   HOME_TERMINAL_ID,
   MemoryImportItem,
   PDF_MAX_BYTES,
@@ -161,6 +163,9 @@ export interface CoreHandle {
   close(): Promise<void>;
 }
 
+/** Commandes qui trahissent une présence humaine sur ce client (et non une resynchronisation). */
+const USER_ACTIONS =
+  /^(session\.(create|send|interrupt|setModel|setMode|get)|permission\.respond|terminal\.write|voice\.transcribe|settings\.update|git\.(commit|push|stage)|kanban\.(create|move|startTask)|lumy\.(task|routine|approval|ask|inbox|stage)\..+)$/;
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 
 function digest(s: string): Buffer {
@@ -849,7 +854,26 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     logger,
     onNotify: (ev) => push.notify(ev),
     onAction: (action) => {
+      if (action.type === 'speak') {
+        // Un seul appareil parle : le dernier utilisé, sinon PC et téléphone diraient la même phrase.
+        const open = [...wss.clients].filter((ws) => ws.readyState === ws.OPEN);
+        const last = open.sort((a, b) => (lastUsed.get(b) ?? 0) - (lastUsed.get(a) ?? 0))[0];
+        if (last) send(last, { type: 'lumy.action', action });
+        return;
+      }
       for (const ws of wss.clients) send(ws, { type: 'lumy.action', action });
+    },
+    presence: () => settings.get().lumyPresence,
+    ci: {
+      tasks: () => repo.listProjects().flatMap((p) => repo.listKanbanTasks(p.id)),
+      check: (taskId) => kanban.checkCi(taskId),
+      fix: (taskId) => kanban.fixCi(taskId),
+    },
+    resumeSession: async (sid) => {
+      const text = 'Le tour précédent s’est arrêté sur une erreur. Reprends là où tu en étais.';
+      await manager.prepareMcp(sid);
+      await manager.prepareMemory(sid, text);
+      manager.send(sid, text);
     },
     putStagePreview: (html) => artifactPreviews.put(html),
     saveArtifact: (input) => artifactService.create(input),
@@ -1045,6 +1069,10 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 24 * 1024 * 1024 });
   /** Clients ayant annoncé le support des mises à jour poussées (`providers.updated`, `usage.limitsUpdated`). */
   const pushRefreshClients = new WeakSet<WebSocket>();
+  /** Clients qui savent appliquer `lumy.delta` (les autres reçoivent l'instantané complet). */
+  const lumyDeltaClients = new WeakSet<WebSocket>();
+  /** Dernière action de l'utilisateur par client. */
+  const lastUsed = new WeakMap<WebSocket, number>();
 
   http.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     if (!tokenMatches(options.token, tokenOf(req)) && !web?.authorizeUpgrade(req)) {
@@ -1097,8 +1125,18 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       );
     }
   });
+  let lastLumy: LumySnapshot | null = null;
   const unsubscribeLumy = lumy.subscribe((snapshot) => {
-    for (const ws of wss.clients) send(ws, { type: 'lumy.updated', snapshot });
+    // Seuls les éléments changés sont diffusés : l'état complet dépasse vite 1 Mo.
+    const delta = diffLumySnapshot(lastLumy, snapshot);
+    lastLumy = snapshot;
+    for (const ws of wss.clients)
+      send(
+        ws,
+        lumyDeltaClients.has(ws)
+          ? { type: 'lumy.delta', delta }
+          : { type: 'lumy.updated', snapshot },
+      );
   });
   const unsubscribeAgents = agents.subscribe((change) => {
     for (const ws of wss.clients)
@@ -1259,6 +1297,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         }
         return;
       }
+      if (USER_ACTIONS.test(message.type)) lastUsed.set(ws, Date.now());
+      if (message.type === 'lumy.get' && message.delta) lumyDeltaClients.add(ws);
       send(ws, await dispatch(message));
     } catch (e) {
       const err =
@@ -1371,6 +1411,9 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           command: m.type,
           data: { routine: lumy.updateRoutine(m.routineId, m.patch) },
         };
+      case 'lumy.ask.answer':
+        lumy.answerAsk(m.askId, m.decision);
+        return { type: 'reply', id: m.id, command: m.type, data: { ok: true } };
       case 'lumy.approval.decide':
         return {
           type: 'reply',
@@ -2724,6 +2767,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   bound.memoryUrl = `http://${shownHost}:${port}${MEMORY_MCP_PATH}`;
   bound.orchestratorUrl = `http://${shownHost}:${port}${ORCHESTRATOR_MCP_PATH}`;
   bound.artifactsUrl = `http://${shownHost}:${port}${ARTIFACTS_MCP_PATH}`;
+  // Missions coupées par l'arrêt précédent : à solder avant que les routines ne repartent.
+  await lumy.recoverInterrupted();
   // Exécutions planifiées des agents (cron, heure locale) ; désactivable pour les tests.
   if (!options.disableAgentScheduler) {
     agents.startScheduler();

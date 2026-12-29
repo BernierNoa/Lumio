@@ -1,4 +1,5 @@
 import {
+  applyLumyDelta,
   LumySpaceDraft,
   LumyRoutineDraft,
   LumyTaskDraft,
@@ -58,7 +59,14 @@ export class LumyController {
     if (this.stop) return this.stop;
     const offMsg = this.client.subscribe((m) => {
       if (m.type === 'lumy.updated') this.setSnapshot(m.snapshot);
-      else if (m.type === 'lumy.action') this.handleAction(m.action);
+      else if (m.type === 'lumy.delta') {
+        const prev = this.store.getState().snapshot;
+        // Sans instantané de départ, celui demandé à la connexion est en route.
+        if (!prev) return;
+        const next = applyLumyDelta(prev, m.delta);
+        if (next) this.setSnapshot(next);
+        else void this.refresh();
+      } else if (m.type === 'lumy.action') this.handleAction(m.action);
     });
     const offLink = this.chat.subscribe((s, prev) => {
       if (s.link === 'open' && prev.link !== 'open') void this.refresh();
@@ -112,7 +120,10 @@ export class LumyController {
 
   async refresh(): Promise<void> {
     try {
-      const r = await this.client.request({ type: 'lumy.get' });
+      const r = await this.client
+        .request({ type: 'lumy.get', delta: true })
+        // Serveur distant plus ancien : il refuse l'option et diffuse des instantanés complets.
+        .catch(() => this.client.request({ type: 'lumy.get' }));
       if (r.command === 'lumy.get') this.setSnapshot(r.data.snapshot);
     } catch (e) {
       this.store.setState({ error: errText(e) });
@@ -127,6 +138,17 @@ export class LumyController {
       this.patchProfile(r.data.profile);
       this.chat.actions.upsertSession(r.data.session);
       await this.select(r.data.session.id);
+      return r.data.session.id;
+    });
+  }
+
+  /** Identifiant de la conversation principale, sans changer la conversation affichée. */
+  async mainSessionId(): Promise<string> {
+    return this.run(async () => {
+      const r = await this.client.request({ type: 'lumy.session' });
+      if (r.command !== 'lumy.session') throw new Error('Réponse inattendue');
+      this.patchProfile(r.data.profile);
+      this.chat.actions.upsertSession(r.data.session);
       return r.data.session.id;
     });
   }

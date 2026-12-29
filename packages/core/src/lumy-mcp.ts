@@ -3,6 +3,7 @@ import {
   LumyApprovalRisk,
   LumyInboxKind,
   LumySpaceItem,
+  LumySpeechImportance,
   LumyTaskPriority,
   LumyTaskStatus,
 } from '@lumio/protocol';
@@ -25,6 +26,8 @@ export const LUMY_MCP_PATH = '/mcp/lumy';
 const errText = (e: unknown) => text(e instanceof Error ? e.message : String(e), true);
 const json = (v: unknown) => text(JSON.stringify(v, null, 2));
 
+const clipTitle = (s: string) => (s.length > 100 ? `${s.slice(0, 99)}…` : s);
+
 const compactTask = (t: ReturnType<LumyService['listTasks']>[number]) => ({
   id: t.id,
   title: t.title,
@@ -44,7 +47,7 @@ export async function createLumyMcpServer(
   const server = new McpServer({ name: LUMY_MCP_NAME, version: '1.0.0' });
 
   registerLumyStageTools(server, lumy);
-  if (platform) registerLumyPlatformTools(server, lumy, platform);
+  if (platform) registerLumyPlatformTools(server, lumy, sessionId, platform);
 
   server.registerTool(
     'lumy_get_state',
@@ -100,12 +103,21 @@ export async function createLumyMcpServer(
         startNow: z.boolean().optional().describe('Démarrer tout de suite (défaut : oui)'),
       },
     },
-    ({ title, prompt, priority, startNow }) => {
+    async ({ title, prompt, priority, startNow }) => {
       try {
-        const task = lumy.createTask(
-          { title, prompt, ...(priority ? { priority } : {}), ...(startNow !== undefined ? { startNow } : {}) },
-          { source: 'lumy' },
-        );
+        const no = await lumy.guard(sessionId, {
+          kind: 'write',
+          title: 'Créer une mission de fond',
+          action: title,
+          payload: prompt,
+        });
+        if (no) return text(no, true);
+        const task = lumy.createTaskFromMcp(sessionId, {
+          title,
+          prompt,
+          ...(priority ? { priority } : {}),
+          ...(startNow !== undefined ? { startNow } : {}),
+        });
         return text(`Mission créée : ${task.id} (« ${task.title} »).`);
       } catch (e) {
         return errText(e);
@@ -162,8 +174,15 @@ export async function createLumyMcpServer(
           .describe('Demander une approbation avant les actions externes ou d’écriture'),
       },
     },
-    (input) => {
+    async (input) => {
       try {
+        const no = await lumy.guard(sessionId, {
+          kind: 'write',
+          title: `Créer la routine « ${clipTitle(input.name)} »`,
+          action: `Planification : ${input.schedule}`,
+          payload: input.prompt,
+        });
+        if (no) return text(no, true);
         const r = lumy.createRoutine(input);
         return text(`Routine créée : ${r.id} (« ${r.name} », ${r.schedule}).`);
       } catch (e) {
@@ -186,10 +205,19 @@ export async function createLumyMcpServer(
         requireApproval: z.boolean().optional(),
       },
     },
-    ({ routineId, ...rest }) => {
+    async ({ routineId, ...rest }) => {
       try {
         const patch = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
         if (!Object.keys(patch).length) return text('Aucun champ à modifier n’a été fourni.', true);
+        const current = lumy.getRoutine(routineId);
+        // Une routine « avec validation » protège l'utilisateur : Lumy ne lève ni n'élargit cette limite seule.
+        const no = await lumy.guard(sessionId, {
+          kind: current.requireApproval ? 'sensitive' : 'write',
+          title: `Modifier la routine « ${clipTitle(current.name)} »`,
+          action: Object.keys(patch).join(', '),
+          payload: JSON.stringify(patch, null, 2),
+        });
+        if (no) return text(no, true);
         const r = lumy.updateRoutine(routineId, patch);
         return text(`Routine « ${r.name} » mise à jour.`);
       } catch (e) {
@@ -227,6 +255,22 @@ export async function createLumyMcpServer(
       } catch (e) {
         return errText(e);
       }
+    },
+  );
+
+  server.registerTool(
+    'lumy_speak',
+    {
+      description:
+        'Prend la parole à voix haute dans Lumio, sans que l’utilisateur ait parlé. Réservé à une information utile MAINTENANT, en une ou deux phrases orales, depuis une mission de fond. Inutile dans la conversation principale (tes réponses y sont déjà lues), pour la fin ou l’échec d’une mission et pour les approbations (annoncés automatiquement). Respecte les heures de silence et le seuil choisis par l’utilisateur.',
+      inputSchema: {
+        text: z.string().trim().min(1).max(400).describe('Phrase à dire, sans Markdown'),
+        importance: LumySpeechImportance.optional().describe('low, medium (défaut) ou high (urgent)'),
+      },
+    },
+    ({ text: spoken, importance }) => {
+      const silent = lumy.announce({ text: spoken, importance: importance ?? 'medium' });
+      return text(silent ? `Non dit : ${silent}. Utilise \`lumy_post_inbox\` si besoin.` : 'Annonce transmise.');
     },
   );
 

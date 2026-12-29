@@ -89,6 +89,12 @@ export class VoiceController {
   private sendCtx: VoiceChatSendContext = { model: 'claude-sonnet-5-5' };
   private activeSessionId: string | null = null;
   private streamedForMessage = false;
+  /** Tour vocal en cours côté agent (couvre les silences entre deux phrases synthétisées). */
+  private turnActive = false;
+  /** Tour interrompu : ses derniers messages ne doivent plus être lus. */
+  private ignoreTurn = false;
+  /** Lumy change elle-même d'onglet : sa voix survit au démontage de sa vue. */
+  private keepOnLeave = false;
 
   constructor(
     private readonly client: CoreClient,
@@ -97,9 +103,19 @@ export class VoiceController {
   ) {
     this.player = new VoicePlayer((speaking) => {
       const active = this.state.voiceChatOpen || this.state.lumyVoiceActive;
+      const vad = this.store.getState().settings.voiceInputMode === 'vad';
       if (speaking) {
         this.set({ phase: 'speaking' });
+        if (active && vad) {
+          // Micro rouvert pendant la parole : l'utilisateur peut couper Lumio à la voix.
+          this.recorder.setBargeIn(true);
+          if (!this.state.muted) this.recorder.setPaused(false);
+        }
+      } else if (active && vad && this.turnActive && !this.state.muted) {
+        // Silence entre deux phrases : le tour continue, l'écoute reste en mode interruption.
+        this.set({ speakingMessageId: null, phase: 'thinking' });
       } else {
+        this.recorder.setBargeIn(false);
         this.set({
           speakingMessageId: null,
           phase: active ? (this.state.muted ? 'idle' : 'listening') : 'idle',
@@ -320,8 +336,27 @@ export class VoiceController {
     }
   }
 
+  /** La vue Lumy s'affiche : oublie une navigation précédente de Lumy. */
+  enterLumyView(): void {
+    this.keepOnLeave = false;
+  }
+
+  /** À appeler juste avant une navigation déclenchée par Lumy (et non par l'utilisateur). */
+  keepLumyVoiceOnLeave(): void {
+    this.keepOnLeave = this.state.lumyVoiceActive;
+  }
+
+  /** La vue Lumy se ferme : coupe la voix, sauf si c'est Lumy qui a changé d'onglet. */
+  leaveLumyView(): void {
+    const keep = this.keepOnLeave;
+    this.keepOnLeave = false;
+    if (!keep) this.stopLumyVoice();
+  }
+
   stopLumyVoice(): void {
+    this.keepOnLeave = false;
     if (!this.state.lumyVoiceActive) return;
+    this.turnActive = false;
     this.recorder.stop();
     this.player.stop();
     this.sentenceBuffer.reset();
@@ -339,6 +374,7 @@ export class VoiceController {
   }
 
   closeVoiceChat(): void {
+    this.turnActive = false;
     this.recorder.stop();
     this.player.stop();
     this.sentenceBuffer.reset();
@@ -406,11 +442,15 @@ export class VoiceController {
 
   /** Barge-in : coupe immédiatement la parole de Lumio et interrompt le tour en cours. */
   interrupt(): void {
+    this.turnActive = false;
     this.stopSpeaking();
     const sid = this.activeSessionId ?? this.store.getState().selectedId;
     if (sid) {
       const s = this.store.getState().sessions[sid];
-      if (s?.status === 'working') void this.chat.interrupt(sid);
+      if (s?.status === 'working') {
+        this.ignoreTurn = true;
+        void this.chat.interrupt(sid);
+      }
     }
     const active = this.state.voiceChatOpen || this.state.lumyVoiceActive;
     if (active && !this.state.muted) {
@@ -428,7 +468,7 @@ export class VoiceController {
         onLevel: (level) => this.set({ level }),
         onSpeechStart: () => {
           // Barge-in : si l'utilisateur parle pendant que Lumio parle, on coupe la lecture.
-          if (this.player.isSpeaking) this.interrupt();
+          if (this.player.isSpeaking || this.turnActive) this.interrupt();
           this.set({ phase: 'listening' });
         },
         onUtterance: (wav) => {
@@ -462,11 +502,16 @@ export class VoiceController {
     this.streamedForMessage = false;
     this.set({ liveTranscript: text, liveReply: '', phase: 'thinking' });
 
+    // Après une interruption, le cœur refuse un message tant que le tour coupé n'est pas clos.
+    await this.waitForIdle(this.sendCtx.sessionId ?? this.store.getState().selectedId);
+    this.ignoreTurn = false;
+    this.turnActive = true;
+    let sent: boolean | void;
     if (this.sendCtx.sessionId) {
-      await this.chat.sendCode(this.sendCtx.sessionId, text, [], [], true);
       this.activeSessionId = this.sendCtx.sessionId;
+      sent = await this.chat.sendCode(this.sendCtx.sessionId, text, [], [], true);
     } else {
-      await this.chat.send(
+      sent = await this.chat.send(
         text,
         this.sendCtx.model,
         this.sendCtx.provider,
@@ -476,6 +521,30 @@ export class VoiceController {
       );
       this.activeSessionId = this.store.getState().selectedId;
     }
+    if (sent === false) this.recoverFromError('Message non envoyé : réessaie.');
+  }
+
+  private async waitForIdle(sessionId: string | null | undefined, timeoutMs = 3_000): Promise<void> {
+    const busy = () =>
+      sessionId ? this.store.getState().sessions[sessionId]?.status === 'working' : false;
+    const until = Date.now() + timeoutMs;
+    while (busy() && Date.now() < until) await new Promise((r) => setTimeout(r, 50));
+  }
+
+  /** Le tour ne se terminera pas : rend la main à l'utilisateur et affiche la cause. */
+  private recoverFromError(message: string): void {
+    this.turnActive = false;
+    this.ignoreTurn = false;
+    this.streamedForMessage = false;
+    this.sentenceBuffer.reset();
+    this.set({ error: message });
+    const active = this.state.voiceChatOpen || this.state.lumyVoiceActive;
+    // Une phrase encore en lecture : la fin de lecture rouvrira le micro.
+    if (!active || this.player.isSpeaking) return;
+    this.recorder.setBargeIn(false);
+    if (!this.state.muted) this.recorder.setPaused(false);
+    const listens = !this.state.muted && this.store.getState().settings.voiceInputMode === 'vad';
+    this.set({ phase: listens ? 'listening' : 'idle' });
   }
 
   private async transcribeWav(audioBase64: string): Promise<string> {
@@ -548,6 +617,15 @@ export class VoiceController {
     const targetSession = this.activeSessionId ?? this.store.getState().selectedId;
     if (!targetSession || ev.sessionId !== targetSession) return;
 
+    if (ev.type === 'error') {
+      if (liveVoice) this.recoverFromError(ev.message);
+      return;
+    }
+    if (this.ignoreTurn) {
+      if (ev.type === 'turn.completed') this.ignoreTurn = false;
+      return;
+    }
+
     if (ev.type === 'message.delta') {
       this.streamedForMessage = true;
       if (liveVoice) {
@@ -565,9 +643,11 @@ export class VoiceController {
         if (cleaned) this.enqueueSentence(cleaned);
       }
     } else if (ev.type === 'turn.completed') {
+      this.turnActive = false;
       for (const s of this.sentenceBuffer.flush()) this.enqueueSentence(s);
       this.streamedForMessage = false;
       if (liveVoice && !this.player.isSpeaking && !this.state.muted) {
+        this.recorder.setBargeIn(false);
         this.recorder.setPaused(false);
         this.set({ phase: 'listening' });
       }

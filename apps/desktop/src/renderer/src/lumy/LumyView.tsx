@@ -265,8 +265,11 @@ export function LumyView() {
     };
   }, [loaded, lumy]);
 
-  // Ferme proprement la capture vocale si l'utilisateur quitte l'espace Lumy.
-  useEffect(() => () => voice.stopLumyVoice(), [voice]);
+  // Ferme la capture vocale si l'utilisateur quitte l'espace Lumy (mais pas si Lumy navigue elle-même).
+  useEffect(() => {
+    voice.enterLumyView();
+    return () => voice.leaveLumyView();
+  }, [voice]);
 
   const sessionId = mainId ?? snapshot?.profile.mainSessionId ?? null;
   const session = useChat((s) => (sessionId ? s.sessions[sessionId] : undefined));

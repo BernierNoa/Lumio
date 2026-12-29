@@ -164,6 +164,8 @@ export function createRuntime(): Runtime {
       else if (action.type === 'navigate' && action.route === 'code' && action.sessionId) {
         void controller.selectCode(action.sessionId);
       }
+    }, (route) => {
+      if (route !== 'lumy') voice.keepLumyVoiceOnLeave();
     }),
     workflows: new WorkflowsController(client, store),
     artifacts: new ArtifactsController(client, store),

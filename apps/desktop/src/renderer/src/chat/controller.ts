@@ -100,6 +100,7 @@ export class ChatController {
   }
 
   /** Envoie un message ; crée la conversation si aucune n'est sélectionnée. */
+  /** Renvoie false si le message n'a pas été envoyé (la cause est déjà affichée). */
   async send(
     text: string,
     model: string,
@@ -107,9 +108,9 @@ export class ChatController {
     effort?: Effort | null,
     mediaIds: string[] = [],
     voiceMode?: boolean,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const trimmed = text.trim();
-    if (!trimmed && mediaIds.length === 0) return;
+    if (!trimmed && mediaIds.length === 0) return false;
     try {
       const { selectedId, sessions } = this.store.getState();
       const session =
@@ -123,8 +124,10 @@ export class ChatController {
         ...(mediaIds.length ? { media: mediaIds } : {}),
         ...(voiceMode ? { voiceMode: true } : {}),
       });
+      return true;
     } catch (e) {
       this.fail(e);
+      return false;
     }
   }
 
@@ -382,15 +385,16 @@ export class ChatController {
     }
   }
 
+  /** Renvoie false si le message n'a pas été envoyé (la cause est déjà affichée). */
   async sendCode(
     sessionId: string,
     text: string,
     attachments: string[] = [],
     mediaIds: string[] = [],
     voiceMode?: boolean,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const t = text.trim();
-    if (!t && mediaIds.length === 0) return;
+    if (!t && mediaIds.length === 0) return false;
     try {
       await this.client.request({
         type: 'session.send',
@@ -400,8 +404,10 @@ export class ChatController {
         ...(mediaIds.length ? { media: mediaIds } : {}),
         ...(voiceMode ? { voiceMode: true } : {}),
       });
+      return true;
     } catch (e) {
       this.fail(e);
+      return false;
     }
   }
 

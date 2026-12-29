@@ -20,7 +20,7 @@ import { RemoteFolderPicker } from './remote/RemoteFolderPicker';
 import { ProjectsView } from './projects/ProjectsView';
 import { AgentsView } from './agents/AgentsView';
 import { LumyView } from './lumy/LumyView';
-import { LumyVoicePill } from './lumy/LumyVoicePill';
+import { LumyFloatingOrb } from './lumy/LumyFloatingOrb';
 import { MemoryView } from './memory/MemoryView';
 import { WorkflowsView } from './workflows/WorkflowsView';
 import { ArtifactsView } from './artifacts/ArtifactsView';
@@ -167,7 +167,7 @@ export function App() {
           )}
         </div>
         <NotificationToasts />
-        <LumyVoicePill route={route} />
+        <LumyFloatingOrb route={route} />
         <WorktreeMergeModal />
         <RemoteFolderPicker />
         <MobileTabBar route={route} />

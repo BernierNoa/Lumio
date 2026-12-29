@@ -52,8 +52,6 @@ export class LumyController {
     /** Sélection d'une conversation avec chargement de l'historique (ChatController.select). */
     private readonly select: (sessionId: string) => Promise<void>,
     private readonly onUiAction?: (action: LumyUiAction) => void,
-    /** Appelé juste avant que Lumy ne change l'onglet affiché. */
-    private readonly beforeNavigate?: (route: Route) => void,
   ) {}
 
   /** Abonne le contrôleur au cœur ; recharge l'état à chaque (re)connexion. Idempotent. */
@@ -84,7 +82,6 @@ export class LumyController {
 
   private handleAction(action: LumyUiAction): void {
     if (action.type === 'navigate') {
-      this.beforeNavigate?.(action.route as Route);
       navigate(action.route as Route);
       if (action.sessionId) void this.select(action.sessionId);
     }
@@ -141,6 +138,17 @@ export class LumyController {
       this.patchProfile(r.data.profile);
       this.chat.actions.upsertSession(r.data.session);
       await this.select(r.data.session.id);
+      return r.data.session.id;
+    });
+  }
+
+  /** Identifiant de la conversation principale, sans changer la conversation affichée. */
+  async mainSessionId(): Promise<string> {
+    return this.run(async () => {
+      const r = await this.client.request({ type: 'lumy.session' });
+      if (r.command !== 'lumy.session') throw new Error('Réponse inattendue');
+      this.patchProfile(r.data.profile);
+      this.chat.actions.upsertSession(r.data.session);
       return r.data.session.id;
     });
   }

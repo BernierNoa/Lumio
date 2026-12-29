@@ -1,0 +1,131 @@
+// @vitest-environment jsdom
+import '@testing-library/jest-dom/vitest';
+import {
+  DEFAULT_LUMY_PRESENCE,
+  DEFAULT_SETTINGS,
+  type AppSettings,
+  type LumyPresenceSettings,
+} from '@lumio/protocol';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { LumyPresenceSettings as LumyPresenceSettingsCard } from '../src/renderer/src/lumy/LumyPresenceSettings';
+import { createChatStore, type ChatStore } from '../src/renderer/src/store';
+
+let runtimeMock: { app: { updateSettings: ReturnType<typeof vi.fn> }; store: ChatStore };
+
+vi.mock('../src/renderer/src/chat/runtime', async () => {
+  const { useStore } = await import('zustand');
+  return {
+    useRuntime: () => runtimeMock,
+    useChat: <T,>(selector: (s: ReturnType<ChatStore['getState']>) => T): T =>
+      useStore(runtimeMock.store, selector),
+  };
+});
+
+afterEach(cleanup);
+
+function mount(over: Partial<LumyPresenceSettings> = {}) {
+  const store = createChatStore();
+  store.setState({
+    settings: {
+      ...DEFAULT_SETTINGS,
+      lumyPresence: { ...DEFAULT_LUMY_PRESENCE, ...over },
+    },
+  });
+  const updateSettings = vi.fn(async (patch: Partial<AppSettings>) => {
+    if (patch.lumyPresence) {
+      const next = patch.lumyPresence;
+      store.setState((s) => ({ settings: { ...s.settings, lumyPresence: next } }));
+    }
+  });
+  runtimeMock = { store, app: { updateSettings } };
+  render(
+    <form onSubmit={(e) => e.preventDefault()}>
+      <LumyPresenceSettingsCard />
+    </form>,
+  );
+  return { updateSettings, store };
+}
+
+describe('LumyPresenceSettings', () => {
+  it('couper la parole envoie l’objet lumyPresence complet avec speech: false', () => {
+    const { updateSettings } = mount({
+      floatingOrb: true,
+      speech: true,
+      minImportance: 'high',
+      quietHours: true,
+      quietStart: '22:30',
+      quietEnd: '07:15',
+    });
+    fireEvent.click(screen.getByTestId('lumy-presence-speech'));
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+    expect(updateSettings).toHaveBeenCalledWith({
+      lumyPresence: {
+        floatingOrb: true,
+        speech: false,
+        minImportance: 'high',
+        quietHours: true,
+        quietStart: '22:30',
+        quietEnd: '07:15',
+      },
+    });
+    expect(screen.queryByTestId('lumy-presence-speech-options')).toBeNull();
+  });
+
+  it('masque les options de parole si speech est false', () => {
+    mount({ speech: false });
+    expect(screen.queryByTestId('lumy-presence-importance')).toBeNull();
+    expect(screen.queryByTestId('lumy-presence-quiet-hours')).toBeNull();
+    expect(screen.queryByTestId('lumy-presence-quiet-start')).toBeNull();
+    expect(screen.queryByTestId('lumy-presence-quiet-end')).toBeNull();
+  });
+
+  it('n’envoie pas une heure vide mais envoie une heure valide', () => {
+    const { updateSettings } = mount();
+    const start = screen.getByLabelText('Début des heures de silence');
+    fireEvent.change(start, { target: { value: '' } });
+    expect(updateSettings).not.toHaveBeenCalled();
+    expect(fireEvent.keyDown(start, { key: 'Enter' })).toBe(false);
+    fireEvent.change(start, { target: { value: '23:45' } });
+    expect(updateSettings).toHaveBeenCalledTimes(1);
+    expect(updateSettings).toHaveBeenCalledWith({
+      lumyPresence: { ...DEFAULT_LUMY_PRESENCE, quietStart: '23:45' },
+    });
+  });
+
+  it('changer un champ ne perd pas les autres', () => {
+    const { updateSettings } = mount({
+      floatingOrb: false,
+      speech: true,
+      minImportance: 'low',
+      quietHours: true,
+      quietStart: '21:15',
+      quietEnd: '06:45',
+    });
+    fireEvent.click(screen.getByTestId('lumy-presence-quiet-hours'));
+    expect(updateSettings).toHaveBeenLastCalledWith({
+      lumyPresence: {
+        floatingOrb: false,
+        speech: true,
+        minImportance: 'low',
+        quietHours: false,
+        quietStart: '21:15',
+        quietEnd: '06:45',
+      },
+    });
+    fireEvent.click(screen.getByTestId('lumy-presence-importance'));
+    fireEvent.click(
+      screen.getByRole('option', { name: 'Aussi les missions et sessions terminées' }),
+    );
+    expect(updateSettings).toHaveBeenLastCalledWith({
+      lumyPresence: {
+        floatingOrb: false,
+        speech: true,
+        minImportance: 'medium',
+        quietHours: false,
+        quietStart: '21:15',
+        quietEnd: '06:45',
+      },
+    });
+  });
+});

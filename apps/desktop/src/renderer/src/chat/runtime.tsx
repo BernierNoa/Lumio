@@ -160,12 +160,16 @@ export function createRuntime(): Runtime {
     projects: new ProjectsController(client, store, getEngine),
     agents: new AgentsController(client, store, (id) => controller.select(id)),
     lumy: new LumyController(client, store, (id) => controller.select(id), (action) => {
-      if (action.type === 'speak') voice.speakText(action.text);
+      if (action.type === 'speak') {
+        const { selectedId, selectedCodeId, tab } = store.getState();
+        const shown = tab === 'code' ? selectedCodeId : selectedId;
+        // Déjà sous les yeux de l'utilisateur : l'annoncer serait redondant.
+        if (action.sessionId && action.sessionId === shown && document.hasFocus()) return;
+        voice.announce(action.text);
+      }
       else if (action.type === 'navigate' && action.route === 'code' && action.sessionId) {
         void controller.selectCode(action.sessionId);
       }
-    }, (route) => {
-      if (route !== 'lumy') voice.keepLumyVoiceOnLeave();
     }),
     workflows: new WorkflowsController(client, store),
     artifacts: new ArtifactsController(client, store),

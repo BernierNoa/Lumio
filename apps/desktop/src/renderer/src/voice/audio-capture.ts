@@ -36,6 +36,11 @@ export class VoiceRecorder {
     return this.stream !== null;
   }
 
+  /** L'utilisateur est en train de parler (énoncé en cours de capture). */
+  get hearing(): boolean {
+    return this.speaking || this.onset.length > 0;
+  }
+
   async start(opts: CaptureOptions): Promise<void> {
     this.stop();
     this.opts = opts;

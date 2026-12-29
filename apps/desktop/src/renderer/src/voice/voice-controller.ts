@@ -42,6 +42,8 @@ export interface VoiceUiState {
   liveTranscript: string;
   liveReply: string;
   speakingMessageId: string | null;
+  /** Annonce spontanée de Lumy en cours de lecture. */
+  announcement: string | null;
   downloads: Record<string, VoiceDownloadProgress>;
   error: string | null;
 }
@@ -60,9 +62,13 @@ const INITIAL_STATE: VoiceUiState = {
   liveTranscript: '',
   liveReply: '',
   speakingMessageId: null,
+  announcement: null,
   downloads: {},
   error: null,
 };
+
+const ANNOUNCE_POLL_MS = 300;
+const ANNOUNCE_MAX_AGE_MS = 2 * 60_000;
 
 export interface VoiceChatSendContext {
   model: string;
@@ -93,8 +99,9 @@ export class VoiceController {
   private turnActive = false;
   /** Tour interrompu : ses derniers messages ne doivent plus être lus. */
   private ignoreTurn = false;
-  /** Lumy change elle-même d'onglet : sa voix survit au démontage de sa vue. */
-  private keepOnLeave = false;
+  /** Annonces spontanées en attente d'un moment où personne ne parle. */
+  private announcements: Array<{ text: string; at: number }> = [];
+  private announceTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     private readonly client: CoreClient,
@@ -106,18 +113,20 @@ export class VoiceController {
       const vad = this.store.getState().settings.voiceInputMode === 'vad';
       if (speaking) {
         this.set({ phase: 'speaking' });
-        if (active && vad) {
+        // Annonce au milieu d'un tour : micro fermé, sinon répondre « oui » interromprait ce tour.
+        if (active && vad && !(this.state.announcement && this.turnActive)) {
           // Micro rouvert pendant la parole : l'utilisateur peut couper Lumio à la voix.
           this.recorder.setBargeIn(true);
           if (!this.state.muted) this.recorder.setPaused(false);
         }
       } else if (active && vad && this.turnActive && !this.state.muted) {
         // Silence entre deux phrases : le tour continue, l'écoute reste en mode interruption.
-        this.set({ speakingMessageId: null, phase: 'thinking' });
+        this.set({ speakingMessageId: null, announcement: null, phase: 'thinking' });
       } else {
         this.recorder.setBargeIn(false);
         this.set({
           speakingMessageId: null,
+          announcement: null,
           phase: active ? (this.state.muted ? 'idle' : 'listening') : 'idle',
         });
         if (active && !this.state.muted) {
@@ -141,6 +150,7 @@ export class VoiceController {
   };
 
   dispose(): void {
+    this.clearAnnouncements();
     this.closeVoiceChat();
     this.unsubClient?.();
   }
@@ -246,6 +256,59 @@ export class VoiceController {
     this.enqueueSentence(cleaned, opts?.voiceId, opts?.speed);
   }
 
+  /** Annonce spontanée de Lumy : attend que ni l'utilisateur ni Lumio ne parlent, sans jamais couper. */
+  announce(text: string): void {
+    const cleaned = cleanSpeechText(text);
+    if (!cleaned) return;
+    this.announcements.push({ text: cleaned, at: Date.now() });
+    if (!this.state.status) void this.refreshStatus();
+    this.announceTimer ??= setInterval(() => this.flushAnnouncements(), ANNOUNCE_POLL_MS);
+  }
+
+  private flushAnnouncements(): void {
+    // Une annonce trop ancienne n'a plus d'intérêt : elle reste lisible dans la boîte de réception.
+    this.announcements = this.announcements.filter((a) => Date.now() - a.at < ANNOUNCE_MAX_AGE_MS);
+    if (!this.announcements.length) return this.clearAnnouncements();
+    const { phase, dictating, pttPressed } = this.state;
+    // Permis pendant que Lumy réfléchit : elle attend peut-être justement l'accord qu'on annonce.
+    const quiet =
+      !this.player.isSpeaking &&
+      !dictating &&
+      !pttPressed &&
+      !this.recorder.hearing &&
+      phase !== 'transcribing';
+    if (!quiet) return;
+    const { text } = this.announcements.shift()!;
+    this.set({ announcement: text });
+    this.enqueueSentence(text);
+  }
+
+  private clearAnnouncements(): void {
+    this.announcements = [];
+    if (this.announceTimer) clearInterval(this.announceTimer);
+    this.announceTimer = null;
+  }
+
+  /**
+   * Action principale de l'orbe : coupe la parole, interrompt le tour vocal, arrête l'écoute ou la démarre.
+   * Couper une annonce hors conversation vocale n'interrompt aucune session. En « appuyer pour parler », un clic
+   * ouvre le micro et le suivant envoie (la touche Espace n'agit que dans l'onglet Lumy).
+   */
+  toggleLumyVoice(sessionId: string, ctx?: Partial<VoiceChatSendContext>): void {
+    const { lumyVoiceActive, phase } = this.state;
+    if (this.store.getState().settings.voiceInputMode === 'ptt') {
+      if (this.state.pttPressed) void this.stopPtt();
+      else if (!lumyVoiceActive && phase === 'speaking') this.stopSpeaking();
+      else if (!lumyVoiceActive) void this.startLumyVoice(sessionId, ctx).then(() => this.startPtt());
+      else if (phase === 'speaking' || phase === 'thinking' || phase === 'transcribing') this.interrupt();
+      else void this.startPtt();
+    } else if (!lumyVoiceActive) {
+      if (phase === 'speaking') this.stopSpeaking();
+      else void this.startLumyVoice(sessionId, ctx);
+    } else if (phase === 'speaking' || phase === 'thinking' || phase === 'transcribing') this.interrupt();
+    else this.stopLumyVoice();
+  }
+
   previewVoice(voiceId: string, sampleText?: string): void {
     const catalogVoice = this.state.status?.voices.find((v) => v.id === voiceId);
     const text =
@@ -336,25 +399,7 @@ export class VoiceController {
     }
   }
 
-  /** La vue Lumy s'affiche : oublie une navigation précédente de Lumy. */
-  enterLumyView(): void {
-    this.keepOnLeave = false;
-  }
-
-  /** À appeler juste avant une navigation déclenchée par Lumy (et non par l'utilisateur). */
-  keepLumyVoiceOnLeave(): void {
-    this.keepOnLeave = this.state.lumyVoiceActive;
-  }
-
-  /** La vue Lumy se ferme : coupe la voix, sauf si c'est Lumy qui a changé d'onglet. */
-  leaveLumyView(): void {
-    const keep = this.keepOnLeave;
-    this.keepOnLeave = false;
-    if (!keep) this.stopLumyVoice();
-  }
-
   stopLumyVoice(): void {
-    this.keepOnLeave = false;
     if (!this.state.lumyVoiceActive) return;
     this.turnActive = false;
     this.recorder.stop();

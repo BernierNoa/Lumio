@@ -3,7 +3,6 @@ import type { ServerMessage } from '@lumio/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChatController } from '../src/renderer/src/chat/controller';
 import type { CoreClient } from '../src/renderer/src/core/client';
-import { LumyController } from '../src/renderer/src/lumy/lumy-controller';
 import { createChatStore } from '../src/renderer/src/store';
 import { VoiceController } from '../src/renderer/src/voice/voice-controller';
 
@@ -51,7 +50,6 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-  location.hash = '';
 });
 
 /** Envoie `ms` de son au micro ; `amp` 0.1 = voix normale (niveau 0,4), 0 = silence. */
@@ -185,22 +183,89 @@ describe('Erreurs', () => {
   });
 });
 
-describe('Changement d’onglet', () => {
-  it('la voix survit si Lumy navigue, pas si l’utilisateur part', async () => {
+describe('Orbe en « appuyer pour parler »', () => {
+  it('un clic ouvre le micro, le suivant envoie', async () => {
     const h = await start();
-    const lumy = new LumyController(h.client, h.store, async () => undefined, undefined, (route) => {
-      if (route !== 'lumy') h.voice.keepLumyVoiceOnLeave();
-    });
-    const stop = lumy.start();
-    h.voice.enterLumyView();
-    h.listeners.forEach((l) =>
-      l({ type: 'lumy.action', action: { type: 'navigate', route: 'code' } } as ServerMessage),
-    );
-    h.voice.leaveLumyView();
-    expect(h.voice.getState().lumyVoiceActive).toBe(true);
-    h.voice.enterLumyView();
-    h.voice.leaveLumyView();
-    expect(h.voice.getState().lumyVoiceActive).toBe(false);
-    stop();
+    h.voice.stopLumyVoice();
+    h.store.setState((s) => ({ settings: { ...s.settings, voiceInputMode: 'ptt' } }));
+    h.voice.toggleLumyVoice(SID);
+    await flush();
+    expect(h.voice.getState()).toMatchObject({ lumyVoiceActive: true, pttPressed: true });
+    hear(600, 0.1);
+    h.voice.toggleLumyVoice(SID);
+    await flush();
+    expect(h.sendCode).toHaveBeenCalledTimes(1);
+    expect(h.voice.getState()).toMatchObject({ lumyVoiceActive: true, pttPressed: false });
+  });
+});
+
+describe('Parole spontanée', () => {
+  const ticks = () => new Promise((r) => setTimeout(r, 350));
+
+  it('se dit hors conversation vocale, et la couper n’interrompt aucune session', async () => {
+    const h = await start();
+    h.voice.stopLumyVoice();
+    h.setStatus('working');
+    h.voice.announce('**Tests** terminés.');
+    await ticks();
+    expect(utterances.map((u) => u.text)).toEqual(['Tests terminés.']);
+    expect(h.voice.getState()).toMatchObject({ phase: 'speaking', announcement: 'Tests terminés.' });
+    h.voice.toggleLumyVoice(SID);
+    expect(h.voice.getState()).toMatchObject({ phase: 'idle', announcement: null });
+    expect(h.interrupt).not.toHaveBeenCalled();
+    h.voice.dispose();
+  });
+
+  it('attend que l’utilisateur ait fini de parler', async () => {
+    const h = await start();
+    hear(600, 0.1);
+    h.voice.announce('Nouvelle.');
+    await ticks();
+    expect(utterances).toHaveLength(0);
+    hear(1400, 0);
+    await flush();
+    await ticks();
+    expect(utterances.map((u) => u.text)).toEqual(['Nouvelle.']);
+    h.voice.dispose();
+  });
+
+  it('ne coupe pas une réponse en cours de lecture', async () => {
+    const h = await start();
+    await h.converse();
+    h.voice.announce('Nouvelle.');
+    await ticks();
+    expect(utterances).toHaveLength(1);
+    h.emit({ type: 'turn.completed', reason: 'completed', durationMs: 1 });
+    utterances[0]!.onend!();
+    await flush();
+    await ticks();
+    expect(utterances.at(-1)!.text).toBe('Nouvelle.');
+    h.voice.dispose();
+  });
+
+  it('pendant un tour, répondre à une demande d’accord ne l’interrompt pas', async () => {
+    const h = await start();
+    hear(600, 0.1);
+    hear(1400, 0);
+    await flush();
+    h.setStatus('working');
+    h.voice.announce('J’ai besoin de ton accord.');
+    await ticks();
+    expect(utterances).toHaveLength(1);
+    hear(600, 0.1);
+    expect(h.interrupt).not.toHaveBeenCalled();
+    h.voice.dispose();
+  });
+
+  it('oublie une annonce périmée', async () => {
+    const h = await start();
+    hear(600, 0.1);
+    h.voice.announce('Trop vieux.');
+    now += 3 * 60_000;
+    hear(1400, 0);
+    await flush();
+    await ticks();
+    expect(utterances).toHaveLength(0);
+    h.voice.dispose();
   });
 });

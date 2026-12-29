@@ -10,12 +10,16 @@ import {
 describe('protocole voice', () => {
   it('valide les réglages voix par défaut dans AppSettings', () => {
     const parsed = AppSettings.parse(DEFAULT_SETTINGS);
-    expect(parsed.voiceId).toBe('fr_FR-siwis-medium');
-    expect(parsed.voiceEngine).toBe('piper');
+    expect(parsed.voiceId).toBe('supertonic:F1');
+    expect(parsed.voiceEngine).toBe('supertonic');
     expect(parsed.voiceSpeed).toBe(1);
     expect(parsed.voiceInputMode).toBe('vad');
     expect(parsed.voiceSttModel).toBe('base');
     expect(parsed.voiceConcisePrompt).toBe(true);
+    expect(parsed.voiceSupertonicSteps).toBe(5);
+    expect(parsed.voiceOpenAiModel).toBe('gpt-4o-mini-tts');
+    expect(parsed.voiceElevenLabsModel).toBe('eleven_flash_v2_5');
+    expect(parsed.voiceCompatUrl).toBe('http://127.0.0.1:8880/v1');
   });
 
   it('rejette une vitesse hors bornes', () => {
@@ -50,13 +54,36 @@ describe('protocole voice', () => {
       ClientMessageSchema.parse({
         id: '4',
         type: 'voice.download',
-        target: 'piper-voice',
-        itemId: 'fr_FR-siwis-medium',
+        target: 'supertonic',
+        itemId: 'supertonic-3',
       }),
     ).toMatchObject({
       type: 'voice.download',
-      target: 'piper-voice',
-      itemId: 'fr_FR-siwis-medium',
+      target: 'supertonic',
+      itemId: 'supertonic-3',
+    });
+    expect(
+      ClientMessageSchema.parse({
+        id: '5',
+        type: 'voice.setApiKey',
+        provider: 'openai',
+        apiKey: 'sk-test-key',
+      }),
+    ).toMatchObject({
+      type: 'voice.setApiKey',
+      provider: 'openai',
+      apiKey: 'sk-test-key',
+    });
+    expect(
+      ClientMessageSchema.parse({
+        id: '6',
+        type: 'voice.removeModel',
+        target: 'supertonic',
+        itemId: 'supertonic-3',
+      }),
+    ).toMatchObject({
+      type: 'voice.removeModel',
+      target: 'supertonic',
     });
   });
 
@@ -92,5 +119,13 @@ describe('protocole voice', () => {
       data: { audioBase64: 'UklGRg==', mimeType: 'audio/wav', durationMs: 320 },
     });
     expect(synth.type).toBe('reply');
+
+    const synthMp3 = ServerMessageSchema.parse({
+      type: 'reply',
+      id: 'r2',
+      command: 'voice.synthesize',
+      data: { audioBase64: '//uQxAAA', mimeType: 'audio/mpeg', durationMs: 280 },
+    });
+    expect(synthMp3.type).toBe('reply');
   });
 });

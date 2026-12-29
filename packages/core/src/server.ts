@@ -343,7 +343,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const media = new MediaStore(options.dataDir);
   const voice: VoiceServiceLike =
     options.voice ??
-    (isFakeOnly ? new FakeVoiceService() : new LocalVoiceService(options.dataDir, logger));
+    (isFakeOnly ? new FakeVoiceService() : new LocalVoiceService(options.dataDir, logger, secretStore));
   const memory = new MemoryService(storage.raw);
   const embeddings = new LocalEmbeddingService(options.dataDir, logger, {
     enabled: settings.get().memoryLocalEmbeddings && !isFakeOnly,
@@ -2698,13 +2698,17 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           data: { hits: search.query(m.query, m.limit) },
         };
       case 'voice.status':
+        await voice.refreshApiKeys?.();
         return { type: 'reply', id: m.id, command: m.type, data: { status: voice.status() } };
       case 'voice.synthesize': {
         const cur = settings.get();
         const data = await voice.synthesize({
           text: m.text,
+          engine: m.engine ?? cur.voiceEngine,
           voiceId: m.voiceId ?? cur.voiceId,
           speed: m.speed ?? cur.voiceSpeed,
+          language: m.language ?? cur.voiceLanguage,
+          settings: cur,
         });
         return { type: 'reply', id: m.id, command: m.type, data };
       }
@@ -2731,6 +2735,10 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           command: m.type,
           data: { status: voice.removeModel(m.target, m.itemId) },
         };
+      case 'voice.setApiKey': {
+        const status = await voice.setApiKey(m.provider, m.apiKey);
+        return { type: 'reply', id: m.id, command: m.type, data: { status } };
+      }
       case 'kanban.list':
         return {
           type: 'reply',

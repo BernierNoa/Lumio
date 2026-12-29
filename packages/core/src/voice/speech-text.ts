@@ -34,6 +34,11 @@ export function markdownToSpeech(markdown: string): string {
   s = s.replace(/~~([^~]+)~~/g, '$1');
   // Balises HTML simples
   s = s.replace(/<\/?[a-zA-Z][^>]*>/g, ' ');
+  // Emojis Unicode
+  s = s.replace(/\p{Extended_Pictographic}|\uFE0E|\uFE0F|\u200D/gu, '');
+  // Flèches et tirets typographiques -> pauses naturelles
+  s = s.replace(/(?:→|←|=>)/g, ', ');
+  s = s.replace(/[—–]/g, ', ');
   // Espaces multiples et sauts de ligne
   s = s.replace(/\r\n/g, '\n');
   s = s.replace(/\n{2,}/g, '. ');

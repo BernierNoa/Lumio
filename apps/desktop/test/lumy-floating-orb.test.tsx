@@ -37,6 +37,7 @@ const VOICE_DEFAULTS: VoiceUiState = {
   liveTranscript: '',
   liveReply: '',
   speakingMessageId: null,
+  previewingVoiceId: null,
   announcement: null,
   ask: null,
   wakeEnabled: false,

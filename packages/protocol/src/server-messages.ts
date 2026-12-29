@@ -15,7 +15,7 @@ import {
   MemoryPreviewResult,
 } from './memory';
 import { MediaRef } from './media';
-import { VoiceDownloadProgress, VoiceStatus } from './voice';
+import { VoiceAudioMime, VoiceDownloadProgress, VoiceStatus } from './voice';
 import { NotificationInfo } from './push';
 import { KanbanCiResult, KanbanQueueConfig, KanbanTaskInfo } from './kanban';
 import { OrchestratorSessionState } from './orchestrator';
@@ -195,7 +195,7 @@ export const ReplySchema = z.discriminatedUnion('command', [
     'voice.synthesize',
     z.object({
       audioBase64: z.string(),
-      mimeType: z.literal('audio/wav'),
+      mimeType: VoiceAudioMime,
       durationMs: z.number().int().nonnegative(),
     }),
   ),
@@ -208,6 +208,7 @@ export const ReplySchema = z.discriminatedUnion('command', [
   ),
   reply('voice.download', z.object({ status: VoiceStatus })),
   reply('voice.removeModel', z.object({ status: VoiceStatus })),
+  reply('voice.setApiKey', z.object({ status: VoiceStatus })),
   reply('permission.respond', Ok),
   reply('session.rename', Ok),
   reply('session.delete', Ok),

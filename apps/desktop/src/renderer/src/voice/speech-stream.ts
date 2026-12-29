@@ -23,6 +23,8 @@ export function cleanSpeechText(markdown: string): string {
   s = s.replace(/(^|\s)_([^_]+)_(?=\s|$|[.,!?;:])/g, '$1$2');
   s = s.replace(/~~([^~]+)~~/g, '$1');
   s = s.replace(/<\/?[a-zA-Z][^>]*>/g, ' ');
+  s = s.replace(/\p{Extended_Pictographic}|\uFE0E|\uFE0F|\u200D/gu, ' ');
+  s = s.replace(/\s*(?:=>|[→←—–])\s*/g, ', ');
   s = s.replace(/\r\n/g, '\n');
   s = s.replace(/\n{2,}/g, '. ');
   s = s.replace(/\n/g, ' ');

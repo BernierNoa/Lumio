@@ -1,9 +1,14 @@
 import {
   ProtocolError,
   VOICE_AUDIO_MAX_BYTES,
+  type AppSettings,
+  type VoiceApiKeyProvider,
+  type VoiceAudioMime,
   type VoiceDownloadProgress,
   type VoiceDownloadTarget,
+  type VoiceEngine,
   type VoiceLanguage,
+  type VoiceRemoveTarget,
   type VoiceStatus,
   type WhisperModelId,
 } from '@lumio/protocol';
@@ -29,16 +34,25 @@ import { Readable } from 'node:stream';
 import { promisify } from 'node:util';
 import type { Logger } from '../logger';
 import { decodeBase64Strict } from '../media';
+import type { SecretStore } from '../secrets';
 import {
+  ELEVENLABS_VOICES,
+  OPENAI_VOICES,
   PIPER_VOICES,
+  SUPERTONIC_VOICES,
   WHISPER_MODELS,
   WHISPER_SOURCE_URL,
+  findElevenLabsVoice,
+  findOpenAiVoice,
   findPiperVoice,
+  findSupertonicVoice,
   findWhisperModel,
   piperBinaryAsset,
   whisperBinaryAsset,
 } from './catalog';
+import { synthesizeElevenLabs, synthesizeOpenAi, synthesizeOpenAiCompat } from './cloud';
 import { markdownToSpeech } from './speech-text';
+import { SupertonicEngine } from './supertonic';
 
 const execFileAsync = promisify(execFile);
 
@@ -46,11 +60,14 @@ export interface SynthesizeInput {
   text: string;
   voiceId?: string;
   speed?: number;
+  engine?: VoiceEngine;
+  language?: VoiceLanguage;
+  settings?: Partial<AppSettings>;
 }
 
 export interface SynthesizeResult {
   audioBase64: string;
-  mimeType: 'audio/wav';
+  mimeType: VoiceAudioMime;
   durationMs: number;
 }
 
@@ -72,7 +89,9 @@ export interface VoiceServiceLike {
   synthesize(input: SynthesizeInput): Promise<SynthesizeResult>;
   transcribe(input: TranscribeInput): Promise<TranscribeResult>;
   download(target: VoiceDownloadTarget, itemId: string): Promise<VoiceStatus>;
-  removeModel(target: 'piper-voice' | 'whisper-model', itemId: string): VoiceStatus;
+  removeModel(target: VoiceRemoveTarget, itemId: string): VoiceStatus;
+  setApiKey(provider: VoiceApiKeyProvider, apiKey: string): Promise<VoiceStatus>;
+  refreshApiKeys?(): Promise<void>;
   subscribeProgress(listener: ProgressListener): () => void;
 }
 
@@ -148,9 +167,24 @@ export function cleanWhisperOutput(raw: string): string {
     .trim();
 }
 
+const SECRET_KEYS: Record<VoiceApiKeyProvider, string> = {
+  openai: 'voice:openai:apiKey',
+  elevenlabs: 'voice:elevenlabs:apiKey',
+  'openai-compat': 'voice:openai-compat:apiKey',
+};
+
+function inferEngineFromVoiceId(voiceId?: string): VoiceEngine | undefined {
+  if (!voiceId) return undefined;
+  if (voiceId.startsWith('supertonic:')) return 'supertonic';
+  if (voiceId.startsWith('openai:')) return 'openai';
+  if (voiceId.startsWith('elevenlabs:')) return 'elevenlabs';
+  if (voiceId.startsWith('compat:')) return 'openai-compat';
+  return undefined;
+}
+
 /**
- * Service Voix 100 % local et gratuit : Piper TTS (multi-voix neurales ONNX) + whisper.cpp (STT).
- * Aucune dépendance Electron, aucune clé API, aucun appel externe pendant la synthèse ou la transcription.
+ * Service Voix multi-moteurs : Supertonic 3 ONNX, Piper TTS, OpenAI, ElevenLabs, OpenAI-compat + whisper.cpp (STT).
+ * Aucune dépendance Electron.
  */
 export class LocalVoiceService implements VoiceServiceLike {
   private readonly listeners = new Set<ProgressListener>();
@@ -160,12 +194,19 @@ export class LocalVoiceService implements VoiceServiceLike {
   private readonly whisperBinDir: string | null;
   private readonly whisperModelsDir: string | null;
   private readonly tmpDir: string | null;
+  private readonly supertonic: SupertonicEngine | null;
   private statusCache: { at: number; value: VoiceStatus } | null = null;
+  private apiKeyCache: { openai: string; elevenlabs: string; openaiCompat: string } = {
+    openai: '',
+    elevenlabs: '',
+    openaiCompat: '',
+  };
   private static readonly STATUS_TTL_MS = 30_000;
 
   constructor(
     dataDir: string,
     private readonly logger?: Logger,
+    private readonly secrets?: SecretStore,
   ) {
     if (dataDir === ':memory:') {
       this.rootDir = null;
@@ -174,6 +215,7 @@ export class LocalVoiceService implements VoiceServiceLike {
       this.whisperBinDir = null;
       this.whisperModelsDir = null;
       this.tmpDir = null;
+      this.supertonic = null;
     } else {
       this.rootDir = join(dataDir, 'voice');
       this.piperBinDir = join(this.rootDir, 'piper', 'bin');
@@ -181,7 +223,39 @@ export class LocalVoiceService implements VoiceServiceLike {
       this.whisperBinDir = join(this.rootDir, 'whisper', 'bin');
       this.whisperModelsDir = join(this.rootDir, 'whisper', 'models');
       this.tmpDir = join(this.rootDir, 'tmp');
+      this.supertonic = new SupertonicEngine(this.rootDir, logger);
     }
+  }
+
+  async refreshApiKeys(): Promise<void> {
+    if (!this.secrets) return;
+    const [openai, elevenlabs, openaiCompat] = await Promise.all([
+      this.secrets.get(SECRET_KEYS.openai),
+      this.secrets.get(SECRET_KEYS.elevenlabs),
+      this.secrets.get(SECRET_KEYS['openai-compat']),
+    ]);
+    this.apiKeyCache = {
+      openai: openai ?? '',
+      elevenlabs: elevenlabs ?? '',
+      openaiCompat: openaiCompat ?? '',
+    };
+    this.statusCache = null;
+  }
+
+  async setApiKey(provider: VoiceApiKeyProvider, apiKey: string): Promise<VoiceStatus> {
+    const trimmed = apiKey.trim();
+    if (this.secrets) {
+      if (trimmed) {
+        await this.secrets.set(SECRET_KEYS[provider], trimmed);
+      } else {
+        await this.secrets.delete(SECRET_KEYS[provider]);
+      }
+    }
+    if (provider === 'openai') this.apiKeyCache.openai = trimmed;
+    else if (provider === 'elevenlabs') this.apiKeyCache.elevenlabs = trimmed;
+    else if (provider === 'openai-compat') this.apiKeyCache.openaiCompat = trimmed;
+    this.statusCache = null;
+    return this.status();
   }
 
   subscribeProgress(listener: ProgressListener): () => void {
@@ -237,26 +311,86 @@ export class LocalVoiceService implements VoiceServiceLike {
     }
     const piperPath = this.resolvePiperBin();
     const whisperPath = this.resolveWhisperBin();
+    const supertonicRuntimeInstalled = this.supertonic?.isRuntimeInstalled() ?? false;
+    const supertonicModelInstalled = this.supertonic?.isModelInstalled() ?? false;
+    const supertonicInstalled = supertonicRuntimeInstalled && supertonicModelInstalled;
+    const apiKeys = {
+      openai: Boolean(this.apiKeyCache.openai),
+      elevenlabs: Boolean(this.apiKeyCache.elevenlabs),
+      openaiCompat: Boolean(this.apiKeyCache.openaiCompat),
+    };
+
     const value: VoiceStatus = {
       piperInstalled: Boolean(piperPath),
       ...(piperPath ? { piperPath } : {}),
       whisperInstalled: Boolean(whisperPath),
       ...(whisperPath ? { whisperPath } : {}),
-      voices: PIPER_VOICES.map((v) => {
-        const paths = this.voicePaths(v.id);
-        const installed = Boolean(paths && existsSync(paths.onnx) && existsSync(paths.config));
-        return {
+      supertonicInstalled,
+      supertonicRuntimeInstalled,
+      supertonicModelInstalled,
+      apiKeys,
+      voices: [
+        ...SUPERTONIC_VOICES.map((v) => ({
           id: v.id,
           name: v.name,
           engine: v.engine,
           locale: v.locale,
           gender: v.gender,
+          quality: v.quality,
+          multilingual: v.multilingual,
+          badge: v.badge,
           description: v.description,
           sizeMb: v.sizeMb,
-          installed,
+          installed: supertonicInstalled,
           sampleText: v.sampleText,
-        };
-      }),
+        })),
+        ...OPENAI_VOICES.map((v) => ({
+          id: v.id,
+          name: v.name,
+          engine: v.engine,
+          locale: v.locale,
+          gender: v.gender,
+          quality: v.quality,
+          multilingual: v.multilingual,
+          requiresApiKey: v.requiresApiKey,
+          badge: v.badge,
+          description: v.description,
+          sizeMb: v.sizeMb,
+          installed: apiKeys.openai,
+          sampleText: v.sampleText,
+        })),
+        ...ELEVENLABS_VOICES.map((v) => ({
+          id: v.id,
+          name: v.name,
+          engine: v.engine,
+          locale: v.locale,
+          gender: v.gender,
+          quality: v.quality,
+          multilingual: v.multilingual,
+          requiresApiKey: v.requiresApiKey,
+          badge: v.badge,
+          description: v.description,
+          sizeMb: v.sizeMb,
+          installed: apiKeys.elevenlabs,
+          sampleText: v.sampleText,
+        })),
+        ...PIPER_VOICES.map((v) => {
+          const paths = this.voicePaths(v.id);
+          const installed = Boolean(paths && existsSync(paths.onnx) && existsSync(paths.config));
+          return {
+            id: v.id,
+            name: v.name,
+            engine: v.engine,
+            locale: v.locale,
+            gender: v.gender,
+            ...(v.quality ? { quality: v.quality } : {}),
+            description: v.description,
+            sizeMb: v.sizeMb,
+            installed,
+            sampleText: v.sampleText,
+          };
+        }),
+      ],
       sttModels: WHISPER_MODELS.map((m) => {
         const p = this.whisperModelPath(m.id);
         return {
@@ -283,6 +417,87 @@ export class LocalVoiceService implements VoiceServiceLike {
       };
     }
 
+    const effectiveEngine: VoiceEngine =
+      input.engine ?? inferEngineFromVoiceId(input.voiceId) ?? 'piper';
+
+    if (effectiveEngine === 'supertonic') {
+      if (!this.supertonic) {
+        throw new ProtocolError('voice_unavailable', 'Stockage disque indisponible pour Supertonic.');
+      }
+      const spec = findSupertonicVoice(input.voiceId ?? 'supertonic:F1') ?? SUPERTONIC_VOICES[0]!;
+      return this.supertonic.synthesize({
+        text: cleaned,
+        styleId: spec.styleId,
+        speed: input.speed ?? 1.0,
+        language: input.language,
+        totalStep: input.settings?.voiceSupertonicSteps ?? 5,
+      });
+    }
+
+    if (effectiveEngine === 'openai') {
+      await this.refreshApiKeys();
+      const spec = findOpenAiVoice(input.voiceId ?? 'openai:marin');
+      const remoteVoice =
+        spec?.remoteId ??
+        (input.voiceId?.startsWith('openai:') ? input.voiceId.slice('openai:'.length) : 'marin');
+      return synthesizeOpenAi({
+        text: cleaned,
+        voice: remoteVoice,
+        model: input.settings?.voiceOpenAiModel ?? 'gpt-4o-mini-tts',
+        speed: input.speed ?? 1.0,
+        instructions: input.settings?.voiceOpenAiInstructions,
+        apiKey: this.apiKeyCache.openai,
+      });
+    }
+
+    if (effectiveEngine === 'elevenlabs') {
+      await this.refreshApiKeys();
+      const spec = findElevenLabsVoice(input.voiceId ?? 'elevenlabs:EXAVITQu4vr4xnSDxMaL');
+      const remoteVoiceId =
+        spec?.remoteId ??
+        (input.voiceId?.startsWith('elevenlabs:')
+          ? input.voiceId.slice('elevenlabs:'.length)
+          : input.settings?.voiceElevenLabsCustomId?.trim() || 'EXAVITQu4vr4xnSDxMaL');
+      return synthesizeElevenLabs({
+        text: cleaned,
+        voiceId: remoteVoiceId,
+        model: input.settings?.voiceElevenLabsModel ?? 'eleven_flash_v2_5',
+        speed: input.speed ?? 1.0,
+        apiKey: this.apiKeyCache.elevenlabs,
+      });
+    }
+
+    if (effectiveEngine === 'openai-compat') {
+      await this.refreshApiKeys();
+      const baseUrl = input.settings?.voiceCompatUrl ?? 'http://127.0.0.1:8880/v1';
+      if (!baseUrl.trim()) {
+        throw new ProtocolError(
+          'voice_unavailable',
+          'URL du serveur TTS compatible OpenAI non configurée.',
+        );
+      }
+      const voiceName =
+        (input.voiceId?.startsWith('compat:') ? input.voiceId.slice('compat:'.length) : '') ||
+        input.settings?.voiceCompatVoice ||
+        'ff_siwis';
+      return synthesizeOpenAiCompat({
+        text: cleaned,
+        baseUrl,
+        voice: voiceName,
+        model: input.settings?.voiceCompatModel ?? 'kokoro',
+        speed: input.speed ?? 1.0,
+        apiKey: this.apiKeyCache.openaiCompat,
+      });
+    }
+
+    return this.synthesizePiper(cleaned, input, t0);
+  }
+
+  private async synthesizePiper(
+    cleaned: string,
+    input: SynthesizeInput,
+    t0: number,
+  ): Promise<SynthesizeResult> {
     const piperBin = this.resolvePiperBin();
     if (!piperBin) {
       throw new ProtocolError(
@@ -292,6 +507,7 @@ export class LocalVoiceService implements VoiceServiceLike {
     }
 
     const voiceId = input.voiceId ?? PIPER_VOICES[0]!.id;
+    const spec = findPiperVoice(voiceId);
     const paths = this.voicePaths(voiceId);
     if (!paths || !existsSync(paths.onnx) || !existsSync(paths.config)) {
       throw new ProtocolError(
@@ -307,14 +523,27 @@ export class LocalVoiceService implements VoiceServiceLike {
     const outFile = join(this.tmpDir, `tts-${randomBytes(8).toString('hex')}.wav`);
     const speed = Math.min(1.6, Math.max(0.6, input.speed ?? 1));
     const lengthScale = (1 / speed).toFixed(3);
+    const args = [
+      '--model',
+      paths.onnx,
+      '--output_file',
+      outFile,
+      '--length_scale',
+      lengthScale,
+      '--noise_scale',
+      '0.667',
+      '--noise_w',
+      '0.8',
+      '--sentence_silence',
+      '0.25',
+    ];
+    if (spec?.speakerId !== undefined) {
+      args.push('--speaker', String(spec.speakerId));
+    }
 
     try {
       await new Promise<void>((resolve, reject) => {
-        const child = spawn(
-          piperBin,
-          ['--model', paths.onnx, '--output_file', outFile, '--length_scale', lengthScale],
-          { shell: false, stdio: ['pipe', 'ignore', 'pipe'] },
-        );
+        const child = spawn(piperBin, args, { shell: false, stdio: ['pipe', 'ignore', 'pipe'] });
         let stderr = '';
         const timer = setTimeout(() => {
           child.kill();
@@ -481,6 +710,16 @@ export class LocalVoiceService implements VoiceServiceLike {
         } else {
           await this.buildWhisperFromSource(this.whisperBinDir, target, itemId);
         }
+      } else if (target === 'supertonic') {
+        if (!this.supertonic) {
+          throw new ProtocolError('voice_unavailable', 'Stockage disque indisponible pour Supertonic.');
+        }
+        await this.supertonic.install(
+          async (url, dest, onBytes) => {
+            await this.downloadFileRaw(url, dest, onBytes);
+          },
+          (progress) => this.emitProgress(progress),
+        );
       }
 
       this.statusCache = null;
@@ -494,8 +733,10 @@ export class LocalVoiceService implements VoiceServiceLike {
     }
   }
 
-  removeModel(target: 'piper-voice' | 'whisper-model', itemId: string): VoiceStatus {
-    if (target === 'piper-voice') {
+  removeModel(target: VoiceRemoveTarget, itemId: string): VoiceStatus {
+    if (target === 'supertonic') {
+      this.supertonic?.uninstallSync();
+    } else if (target === 'piper-voice') {
       const paths = this.voicePaths(itemId);
       if (!paths) throw new ProtocolError('invalid_message', `Voix inconnue : ${itemId}`);
       for (const f of [paths.onnx, paths.config]) {
@@ -508,6 +749,49 @@ export class LocalVoiceService implements VoiceServiceLike {
     }
     this.statusCache = null;
     return this.status();
+  }
+
+  private async downloadFileRaw(
+    url: string,
+    destPath: string,
+    onBytes?: (received: number, total?: number) => void,
+  ): Promise<void> {
+    const res = await fetch(url, { redirect: 'follow' });
+    if (!res.ok || !res.body) {
+      throw new ProtocolError('voice_error', `Téléchargement impossible (HTTP ${res.status}).`);
+    }
+    const total = Number(res.headers.get('content-length') ?? 0);
+    const partPath = `${destPath}.part`;
+    let received = 0;
+    let lastEmit = 0;
+
+    const out = createWriteStream(partPath);
+    const nodeStream = Readable.fromWeb(res.body as Parameters<typeof Readable.fromWeb>[0]);
+
+    try {
+      await new Promise<void>((resolve, reject) => {
+        nodeStream.on('data', (chunk: Buffer) => {
+          received += chunk.length;
+          const now = Date.now();
+          if (onBytes && now - lastEmit > 150) {
+            lastEmit = now;
+            onBytes(received, total > 0 ? total : undefined);
+          }
+        });
+        nodeStream.on('error', reject);
+        out.on('error', reject);
+        out.on('finish', resolve);
+        nodeStream.pipe(out);
+      });
+      renameSync(partPath, destPath);
+    } catch (e) {
+      try {
+        if (existsSync(partPath)) unlinkSync(partPath);
+      } catch {
+        /* ignore */
+      }
+      throw e;
+    }
   }
 
   private async downloadFile(
@@ -683,8 +967,15 @@ export class LocalVoiceService implements VoiceServiceLike {
 /** Implémentation factice déterministe pour Vitest et `LUMIO_ENGINE=fake`. */
 export class FakeVoiceService implements VoiceServiceLike {
   private readonly listeners = new Set<ProgressListener>();
-  private readonly installedVoices = new Set<string>(['fr_FR-siwis-medium', 'fr_FR-tom-medium']);
+  private readonly installedVoices = new Set<string>([
+    'supertonic:F1',
+    'supertonic:M1',
+    'fr_FR-siwis-medium',
+    'fr_FR-tom-medium',
+  ]);
   private readonly installedModels = new Set<string>(['base']);
+  private supertonicInstalled = true;
+  private readonly apiKeys = { openai: false, elevenlabs: false, openaiCompat: false };
   public readonly synthesizeCalls: SynthesizeInput[] = [];
   public readonly transcribeCalls: TranscribeInput[] = [];
   public nextTranscript = 'Bonjour Lumio, peux-tu m’aider ?';
@@ -694,23 +985,86 @@ export class FakeVoiceService implements VoiceServiceLike {
     return () => this.listeners.delete(listener);
   }
 
+  async refreshApiKeys(): Promise<void> {
+    /* no-op */
+  }
+
+  async setApiKey(provider: VoiceApiKeyProvider, apiKey: string): Promise<VoiceStatus> {
+    const has = Boolean(apiKey.trim());
+    if (provider === 'openai') this.apiKeys.openai = has;
+    else if (provider === 'elevenlabs') this.apiKeys.elevenlabs = has;
+    else if (provider === 'openai-compat') this.apiKeys.openaiCompat = has;
+    return this.status();
+  }
+
   status(): VoiceStatus {
     return {
       piperInstalled: true,
       piperPath: '/fake/piper',
       whisperInstalled: true,
       whisperPath: '/fake/whisper-cli',
-      voices: PIPER_VOICES.map((v) => ({
-        id: v.id,
-        name: v.name,
-        engine: v.engine,
-        locale: v.locale,
-        gender: v.gender,
-        description: v.description,
-        sizeMb: v.sizeMb,
-        installed: this.installedVoices.has(v.id),
-        sampleText: v.sampleText,
-      })),
+      supertonicInstalled: this.supertonicInstalled,
+      supertonicRuntimeInstalled: this.supertonicInstalled,
+      supertonicModelInstalled: this.supertonicInstalled,
+      apiKeys: { ...this.apiKeys },
+      voices: [
+        ...SUPERTONIC_VOICES.map((v) => ({
+          id: v.id,
+          name: v.name,
+          engine: v.engine,
+          locale: v.locale,
+          gender: v.gender,
+          quality: v.quality,
+          multilingual: v.multilingual,
+          badge: v.badge,
+          description: v.description,
+          sizeMb: v.sizeMb,
+          installed: this.supertonicInstalled && this.installedVoices.has(v.id),
+          sampleText: v.sampleText,
+        })),
+        ...OPENAI_VOICES.map((v) => ({
+          id: v.id,
+          name: v.name,
+          engine: v.engine,
+          locale: v.locale,
+          gender: v.gender,
+          quality: v.quality,
+          multilingual: v.multilingual,
+          requiresApiKey: v.requiresApiKey,
+          badge: v.badge,
+          description: v.description,
+          sizeMb: v.sizeMb,
+          installed: this.apiKeys.openai,
+          sampleText: v.sampleText,
+        })),
+        ...ELEVENLABS_VOICES.map((v) => ({
+          id: v.id,
+          name: v.name,
+          engine: v.engine,
+          locale: v.locale,
+          gender: v.gender,
+          quality: v.quality,
+          multilingual: v.multilingual,
+          requiresApiKey: v.requiresApiKey,
+          badge: v.badge,
+          description: v.description,
+          sizeMb: v.sizeMb,
+          installed: this.apiKeys.elevenlabs,
+          sampleText: v.sampleText,
+        })),
+        ...PIPER_VOICES.map((v) => ({
+          id: v.id,
+          name: v.name,
+          engine: v.engine,
+          locale: v.locale,
+          gender: v.gender,
+          ...(v.quality ? { quality: v.quality } : {}),
+          description: v.description,
+          sizeMb: v.sizeMb,
+          installed: this.installedVoices.has(v.id),
+          sampleText: v.sampleText,
+        })),
+      ],
       sttModels: WHISPER_MODELS.map((m) => ({
         id: m.id,
         name: m.name,
@@ -725,9 +1079,11 @@ export class FakeVoiceService implements VoiceServiceLike {
     this.synthesizeCalls.push(input);
     const cleaned = markdownToSpeech(input.text);
     const ms = Math.max(80, Math.min(800, cleaned.length * 10));
+    const engine = input.engine ?? inferEngineFromVoiceId(input.voiceId) ?? 'piper';
+    const isCloud = engine === 'openai' || engine === 'elevenlabs' || engine === 'openai-compat';
     return {
       audioBase64: createSilentWav(ms).toString('base64'),
-      mimeType: 'audio/wav',
+      mimeType: isCloud ? 'audio/mpeg' : 'audio/wav',
       durationMs: 12,
     };
   }
@@ -745,7 +1101,10 @@ export class FakeVoiceService implements VoiceServiceLike {
     for (const l of this.listeners) {
       l({ target, id: itemId, status: 'downloading', percent: 50 });
     }
-    if (target === 'piper-voice') {
+    if (target === 'supertonic') {
+      this.supertonicInstalled = true;
+      for (const v of SUPERTONIC_VOICES) this.installedVoices.add(v.id);
+    } else if (target === 'piper-voice') {
       if (!findPiperVoice(itemId)) throw new ProtocolError('invalid_message', 'Voix inconnue');
       this.installedVoices.add(itemId);
     } else if (target === 'whisper-model') {
@@ -758,9 +1117,14 @@ export class FakeVoiceService implements VoiceServiceLike {
     return this.status();
   }
 
-  removeModel(target: 'piper-voice' | 'whisper-model', itemId: string): VoiceStatus {
-    if (target === 'piper-voice') this.installedVoices.delete(itemId);
-    else this.installedModels.delete(itemId);
+  removeModel(target: VoiceRemoveTarget, itemId: string): VoiceStatus {
+    if (target === 'supertonic') {
+      this.supertonicInstalled = false;
+    } else if (target === 'piper-voice') {
+      this.installedVoices.delete(itemId);
+    } else {
+      this.installedModels.delete(itemId);
+    }
     return this.status();
   }
 }

@@ -3,15 +3,18 @@ import type {
   LumyAsk,
   Provider,
   ServerMessage,
+  VoiceApiKeyProvider,
   VoiceDownloadProgress,
   VoiceDownloadTarget,
+  VoiceEngine,
+  VoiceRemoveTarget,
   VoiceStatus,
 } from '@lumio/protocol';
 import type { ChatController } from '../chat/controller';
 import type { CoreClient } from '../core/client';
 import type { ChatStore } from '../store';
 import { VoiceRecorder } from './audio-capture';
-import { VoicePlayer } from './audio-player';
+import { VoicePlayer, rankSystemVoices } from './audio-player';
 import { parseSpokenAnswer } from './spoken-answer';
 import { matchWakeWord } from './wake-word';
 import { StreamSentenceBuffer, cleanSpeechText } from './speech-stream';
@@ -23,6 +26,7 @@ export interface SystemVoiceOption {
   voiceURI: string;
   name: string;
   lang: string;
+  natural?: boolean;
 }
 
 export interface MicDevice {
@@ -57,6 +61,7 @@ export interface VoiceUiState {
   liveTranscript: string;
   liveReply: string;
   speakingMessageId: string | null;
+  previewingVoiceId: string | null;
   /** Annonce spontanée de Lumy en cours de lecture. */
   announcement: string | null;
   ask: VoiceAsk | null;
@@ -85,6 +90,7 @@ const INITIAL_STATE: VoiceUiState = {
   liveTranscript: '',
   liveReply: '',
   speakingMessageId: null,
+  previewingVoiceId: null,
   announcement: null,
   ask: null,
   wakeEnabled: false,
@@ -206,11 +212,17 @@ export class VoiceController {
         }
       } else if (active && vad && this.turnActive && !this.state.muted) {
         // Silence entre deux phrases : le tour continue, l'écoute reste en mode interruption.
-        this.set({ speakingMessageId: null, announcement: null, phase: 'thinking' });
+        this.set({
+          speakingMessageId: null,
+          previewingVoiceId: null,
+          announcement: null,
+          phase: 'thinking',
+        });
       } else {
         this.recorder.setBargeIn(false);
         this.set({
           speakingMessageId: null,
+          previewingVoiceId: null,
           announcement: null,
           phase: active ? (this.state.muted ? 'idle' : 'listening') : 'idle',
         });
@@ -456,11 +468,12 @@ export class VoiceController {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     try {
       const raw = window.speechSynthesis.getVoices();
-      const list: SystemVoiceOption[] = raw.map((v) => ({
+      const list: SystemVoiceOption[] = rankSystemVoices(raw).map(({ voice: v, natural }) => ({
         id: `system:${v.voiceURI}`,
         voiceURI: v.voiceURI,
         name: v.name,
         lang: v.lang,
+        natural,
       }));
       this.set({ systemVoices: list });
     } catch {
@@ -515,7 +528,21 @@ export class VoiceController {
     }
   }
 
-  async removeModel(target: 'piper-voice' | 'whisper-model', itemId: string): Promise<void> {
+  async setApiKey(provider: VoiceApiKeyProvider, apiKey: string): Promise<boolean> {
+    try {
+      const r = await this.client.request({ type: 'voice.setApiKey', provider, apiKey });
+      if (r.command === 'voice.setApiKey') {
+        this.set({ status: r.data.status, error: null });
+        return true;
+      }
+      return false;
+    } catch (e) {
+      this.set({ error: e instanceof Error ? e.message : String(e) });
+      return false;
+    }
+  }
+
+  async removeModel(target: VoiceRemoveTarget, itemId: string): Promise<void> {
     try {
       const r = await this.client.request({ type: 'voice.removeModel', target, itemId });
       if (r.command === 'voice.removeModel') {
@@ -527,12 +554,27 @@ export class VoiceController {
   }
 
   /** Synthétise et lit un texte donné (pré-écoute d'une voix ou lecture d'un message). */
-  speakText(text: string, opts?: { voiceId?: string; speed?: number; messageId?: string }): void {
+  speakText(
+    text: string,
+    opts?: {
+      voiceId?: string;
+      engine?: VoiceEngine;
+      speed?: number;
+      messageId?: string;
+      previewVoiceId?: string;
+    },
+  ): void {
     const cleaned = cleanSpeechText(text);
     if (!cleaned) return;
     this.player.stop();
     if (opts?.messageId) this.set({ speakingMessageId: opts.messageId });
-    this.enqueueSentence(cleaned, opts?.voiceId, opts?.speed);
+    if (opts?.previewVoiceId) this.set({ previewingVoiceId: opts.previewVoiceId, error: null });
+    this.enqueueSentence(cleaned, {
+      ...(opts?.voiceId !== undefined ? { voiceId: opts.voiceId } : {}),
+      ...(opts?.engine !== undefined ? { engine: opts.engine } : {}),
+      ...(opts?.speed !== undefined ? { speed: opts.speed } : {}),
+      isPreview: Boolean(opts?.previewVoiceId),
+    });
   }
 
   /** Annonce spontanée de Lumy : attend que ni l'utilisateur ni Lumio ne parlent, sans jamais couper. */
@@ -748,19 +790,29 @@ export class VoiceController {
     else this.stopLumyVoice();
   }
 
-  previewVoice(voiceId: string, sampleText?: string): void {
+  previewVoice(
+    voiceId: string,
+    opts?: string | { sampleText?: string; engine?: VoiceEngine },
+  ): void {
+    const sampleText = typeof opts === 'string' ? opts : opts?.sampleText;
+    const engine = typeof opts === 'string' ? undefined : opts?.engine;
     const catalogVoice = this.state.status?.voices.find((v) => v.id === voiceId);
     const text =
       sampleText ??
       catalogVoice?.sampleText ??
       'Bonjour ! Je suis Lumio, prêt à discuter avec toi.';
-    this.speakText(text, { voiceId });
+    this.set({ previewingVoiceId: voiceId, error: null });
+    this.speakText(text, {
+      voiceId,
+      ...(engine !== undefined ? { engine } : {}),
+      previewVoiceId: voiceId,
+    });
   }
 
   stopSpeaking(): void {
     this.sentenceBuffer.reset();
     this.player.stop();
-    this.set({ speakingMessageId: null });
+    this.set({ speakingMessageId: null, previewingVoiceId: null });
   }
 
   /** Dictée rapide dans le compositeur texte. */
@@ -1086,32 +1138,114 @@ export class VoiceController {
     return '';
   }
 
+  private inferEngineFromVoiceId(voiceId: string): VoiceEngine | undefined {
+    if (voiceId.startsWith('system:')) return 'system';
+    if (voiceId.startsWith('supertonic:')) return 'supertonic';
+    if (voiceId.startsWith('openai:')) return 'openai';
+    if (voiceId.startsWith('elevenlabs:')) return 'elevenlabs';
+    return undefined;
+  }
+
+  private isEngineReady(engine: VoiceEngine, voiceId: string): { ready: boolean; reason?: string } {
+    const status = this.state.status;
+    switch (engine) {
+      case 'system':
+        return { ready: true };
+      case 'supertonic':
+        if (status === null || status.supertonicInstalled) return { ready: true };
+        return { ready: false, reason: 'Supertonic 3 HD n’est pas encore installé.' };
+      case 'piper':
+        if (
+          status?.piperInstalled &&
+          status.voices.some((v) => v.id === voiceId && v.installed)
+        ) {
+          return { ready: true };
+        }
+        return { ready: false, reason: 'Cette voix Piper n’est pas encore installée.' };
+      case 'openai':
+        if (status?.apiKeys?.openai) return { ready: true };
+        return { ready: false, reason: 'Clé API OpenAI manquante.' };
+      case 'elevenlabs':
+        if (status?.apiKeys?.elevenlabs) return { ready: true };
+        return { ready: false, reason: 'Clé API ElevenLabs manquante.' };
+      case 'openai-compat':
+        return { ready: true };
+    }
+  }
+
   private enqueueSentence(
     sentence: string,
-    voiceIdOverride?: string,
-    speedOverride?: number,
+    opts?: { voiceId?: string; engine?: VoiceEngine; speed?: number; isPreview?: boolean },
   ): void {
     const settings = this.store.getState().settings;
-    const voiceId = voiceIdOverride ?? settings.voiceId;
-    const speed = speedOverride ?? settings.voiceSpeed;
+    let voiceId = opts?.voiceId ?? settings.voiceId;
+    const speed = opts?.speed ?? settings.voiceSpeed;
+    let engine: VoiceEngine =
+      opts?.engine ??
+      (opts?.voiceId ? this.inferEngineFromVoiceId(opts.voiceId) : undefined) ??
+      (voiceId.startsWith('system:') ? 'system' : settings.voiceEngine);
 
-    // Si voix système sélectionnée OU moteur = system OU Piper non prêt → synthèse navigateur instantanée.
-    const isSystemVoice = voiceId.startsWith('system:');
-    const piperReady =
-      Boolean(this.state.status?.piperInstalled) &&
-      Boolean(this.state.status?.voices.find((v) => v.id === voiceId && v.installed));
-
-    if (isSystemVoice || settings.voiceEngine === 'system' || !piperReady) {
-      const voiceUri = isSystemVoice ? voiceId.slice('system:'.length) : undefined;
+    if (engine === 'system' || voiceId.startsWith('system:')) {
+      const voiceUri = voiceId.startsWith('system:') ? voiceId.slice('system:'.length) : undefined;
       this.player.enqueueSystem(sentence, voiceUri, speed);
       return;
     }
 
-    const wavPromise = this.client
-      .request({ type: 'voice.synthesize', text: sentence, voiceId, speed }, { timeoutMs: 30_000 })
-      .then((r) => (r.command === 'voice.synthesize' ? r.data.audioBase64 : null))
-      .catch(() => null);
-    this.player.enqueueWav(wavPromise);
+    const readiness = this.isEngineReady(engine, voiceId);
+    if (!readiness.ready) {
+      if (opts?.isPreview) {
+        this.set({
+          error: readiness.reason ?? `Moteur ${engine} indisponible.`,
+          previewingVoiceId: null,
+        });
+        return;
+      }
+      const status = this.state.status;
+      if (status?.supertonicInstalled) {
+        engine = 'supertonic';
+        const fallbackVoice = status.voices.find((v) => v.engine === 'supertonic' && v.installed);
+        if (fallbackVoice) voiceId = fallbackVoice.id;
+      } else {
+        const fallbackPiper = status?.piperInstalled
+          ? status.voices.find((v) => v.engine === 'piper' && v.installed)
+          : undefined;
+        if (fallbackPiper) {
+          engine = 'piper';
+          voiceId = fallbackPiper.id;
+        } else {
+          this.player.enqueueSystem(sentence, undefined, speed);
+          return;
+        }
+      }
+    }
+
+    const audioPromise = this.client
+      .request(
+        {
+          type: 'voice.synthesize',
+          text: sentence,
+          voiceId,
+          engine,
+          speed,
+          language: settings.voiceLanguage,
+        },
+        { timeoutMs: 30_000 },
+      )
+      .then((r) =>
+        r.command === 'voice.synthesize'
+          ? { audioBase64: r.data.audioBase64, mimeType: r.data.mimeType }
+          : null,
+      )
+      .catch((e) => {
+        if (opts?.isPreview) {
+          this.set({
+            error: e instanceof Error ? e.message : String(e),
+            previewingVoiceId: null,
+          });
+        }
+        return null;
+      });
+    this.player.enqueueAudio(audioPromise);
   }
 
   private onServerMessage(m: ServerMessage): void {

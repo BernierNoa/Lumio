@@ -1,7 +1,7 @@
 # Lumio
 
 [![CI](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml/badge.svg)](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.12.2-8B7CF6)
+![Version](https://img.shields.io/badge/version-0.13.0-8B7CF6)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](LICENSE)
 ![Electron](https://img.shields.io/badge/Electron-45-47848F)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB)
@@ -62,6 +62,7 @@ Streaming chat, coding sessions with permissions approved in the UI, isolated Gi
 - Dedicated workspace centered on an animated 60 fps Canvas presence (`orb`, `spark`, `prism`, `halo`) with integrated voice mode (push-to-talk or hands-free VAD with barge-in), live subtitles and one-click approvals.
 - Live holographic **Stage** scenes (`diagram`, `telemetry`, `metrics`, `timeline`, `spotlight`, `code`, `html`), background missions, cron routines, proactive heartbeat, inbox and live Spaces.
 - Full access to Lumio's internal MCP tools (`lumio_lumy`, `lumio_memory`, `lumio_agents`, `lumio_workflows`, `lumio_artifacts`, `lumio_orchestrator`, `lumio_browser`) and direct control of coding sessions (`lumio_code_start`, `lumio_session_send`, `lumio_session_wait`, `lumio_session_interrupt`).
+- Floating orb on every screen and spoken announcements (importance threshold, quiet hours). Lumy watches coding sessions, quotas and Kanban PR checks, offers to relaunch or fix, and takes a spoken yes/no for permissions; risky commands still need the screen.
 
 **Beyond the PC**
 
@@ -168,4 +169,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). For a vulnerability: [SECURITY.md](SECUR
 
 Most documents are written in French.
 
-[Providers](docs/providers.md) · [Workflows](docs/workflows.md) · [Security](docs/security.md) · [Remote servers](docs/remote.md) · [Web interface](docs/web.md) · [Voice](docs/voice.md) · [Browser](docs/browser.md) · [MCP secrets](docs/mcp-secrets.md) · [Skills and tokens](docs/skills-et-tokens.md) · [Updates](docs/updates.md) · [Known limitations](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Provider spikes](docs/spikes-providers.md) · [MVP checklist](docs/mvp-checklist.md) · Release notes: [v0.12.2](docs/release-notes-v0.12.2.md) · License: [MIT](LICENSE)
+[Providers](docs/providers.md) · [Workflows](docs/workflows.md) · [Security](docs/security.md) · [Remote servers](docs/remote.md) · [Web interface](docs/web.md) · [Voice](docs/voice.md) · [Browser](docs/browser.md) · [MCP secrets](docs/mcp-secrets.md) · [Skills and tokens](docs/skills-et-tokens.md) · [Updates](docs/updates.md) · [Known limitations](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Provider spikes](docs/spikes-providers.md) · [MVP checklist](docs/mvp-checklist.md) · Release notes: [v0.13.0](docs/release-notes-v0.13.0.md) · License: [MIT](LICENSE)

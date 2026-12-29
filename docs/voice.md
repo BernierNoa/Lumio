@@ -36,7 +36,17 @@ Introduit dans **Lumio v0.3.0**, le mode Voix permet de choisir parmi plusieurs 
    - **Appuyer pour parler (PTT)** : maintiens **Espace** ou le bouton micro, puis relâche pour envoyer.
 3. Change de voix à la volée dans la barre supérieure, coupe le micro ou appuie sur **Échap** pour revenir au Chat texte (toute la conversation est conservée).
 
+### Lumy : orbe, annonces et réponses à la voix
+
+- **Orbe flottante** : présente sur tous les écrans. Un clic lance la conversation, coupe la parole de Lumy ou répond à sa question ; la conversation continue quand tu changes d’onglet.
+- **Annonces** : fin ou échec d’une mission, session de code terminée, en erreur ou en attente, CI d’une PR du Kanban, quota presque atteint. Seul le dernier appareil utilisé parle.
+- **Oui / non** : Lumy lit la demande en entier et ta réponse est traitée localement, sans passer par le modèle. Les commandes destructives, trop longues ou dont l’effet ne s’entend pas se valident à l’écran ; « non » est toujours accepté.
+- **Réglages** : Lumy → Réglages → _Présence & voix_ (seuil d’importance, heures de silence, événements surveillés, ouverture du micro après une question).
+
 ## 3. Confidentialité et sécurité
+
+- Hors conversation vocale, le micro reste fermé tant que tu ne cliques pas sur l’orbe, sauf si tu actives _Ouvrir le micro après une question_ (désactivé par défaut) ; il se referme après la réponse ou 20 s de silence.
+- Lumy ne reconnaît pas le locuteur : micro ouvert, toute voix proche peut répondre à une question.
 
 - Aucun audio ne quitte la machine vers un service cloud tiers.
 - Les fichiers WAV temporaires utilisés par Piper et Whisper sont isolés dans `userData/core/voice/tmp/` et supprimés immédiatement après traitement.

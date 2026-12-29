@@ -379,6 +379,7 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('lumy.routine.remove', z.object({ ok: z.literal(true) })),
   reply('lumy.routine.run', z.object({ routine: LumyRoutine, task: LumyTask })),
   reply('lumy.approval.decide', z.object({ approval: LumyApproval })),
+  reply('lumy.ask.answer', z.object({ ok: z.literal(true) })),
   reply('lumy.inbox.markRead', z.object({ ok: z.literal(true) })),
   reply('lumy.inbox.update', z.object({ item: LumyInboxItem })),
   reply('lumy.inbox.remove', z.object({ ok: z.literal(true) })),

@@ -39,6 +39,7 @@ import {
 import { and, desc, eq, gte, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { silentLogger, type Logger } from './logger';
+import { LumyEvents, type LumyCiSource, type LumyProposal } from './lumy-events';
 import {
   needsApproval,
   permissionModeOf,
@@ -49,6 +50,8 @@ import {
   isQuiet,
   maySpeak,
   mergeAnnouncements,
+  safeAloud,
+  spokenPermission,
   spokenSummary,
   type LumyAnnouncement,
 } from './lumy-speech';
@@ -104,6 +107,10 @@ export interface LumyServiceOptions {
   presence?: () => LumyPresenceSettings;
   /** Délai de regroupement des annonces rapprochées (défaut : 1,5 s). */
   announceDelayMs?: number;
+  /** CI des PR du Kanban ; absente : Lumy ne la surveille pas. */
+  ci?: LumyCiSource;
+  /** Relance une session de code arrêtée sur une erreur (après accord de l'utilisateur). */
+  resumeSession?: (sessionId: string) => Promise<void> | void;
   /** Missions exécutées en même temps ; les suivantes attendent un créneau (défaut : 3). */
   maxConcurrentTasks?: number;
   /** Durée maximale de travail d'une mission, attentes d'approbation exclues (défaut : 60 min). */
@@ -121,6 +128,8 @@ export interface RequestApprovalInput {
   taskId?: string | null;
   routineId?: string | null;
   sessionId?: string | null;
+  /** Question posée à voix haute (défaut : déduite du titre et de l'action). */
+  voice?: { question: string; canApprove: boolean };
 }
 
 export interface PostInboxInput {
@@ -148,8 +157,6 @@ const DEFAULT_MAX_CONCURRENT_TASKS = 3;
 const DEFAULT_TASK_TIMEOUT_MS = 60 * 60_000;
 const DEFAULT_DAILY_BUDGET_USD = 10;
 const DEFAULT_ANNOUNCE_DELAY_MS = 1_500;
-/** En dessous, l'utilisateur attend devant l'écran : annoncer la fin du tour serait du bruit. */
-const ANNOUNCE_TURN_MIN_MS = 60_000;
 const INTERRUPTED = 'Interrompue par l’arrêt de Lumio. Relance-la si elle est toujours utile.';
 const LIST_TASKS = 100;
 const LIST_APPROVALS = 100;
@@ -234,6 +241,14 @@ export class LumyService {
   private spent: { day: number; usd: number } | null = null;
   /** Arrêt du cœur : plus aucune mission en file ne doit partir. */
   private stopped = false;
+  /** Questions posées à voix haute et encore ouvertes (permission d'une session, ou approbation). */
+  private readonly asks = new Map<
+    string,
+    { canApprove: boolean; answer: (decision: 'approved' | 'rejected') => void }
+  >();
+  /** Actions proposées par Lumy, exécutées si l'approbation correspondante est acceptée. */
+  private readonly proposals = new Map<string, LumyProposal>();
+  private readonly reactions: LumyEvents;
 
   constructor(
     private readonly db: LumioDb,
@@ -243,6 +258,44 @@ export class LumyService {
     this.logger = options.logger ?? silentLogger;
     this.now = options.now ?? Date.now;
     this.approvalTimeoutMs = options.approvalTimeoutMs ?? DEFAULT_APPROVAL_TIMEOUT_MS;
+    this.reactions = new LumyEvents({
+      now: this.now,
+      logger: this.logger,
+      presence: () => this.options.presence?.(),
+      codeSession: (id) => {
+        const s = this.liveSession(id);
+        return s?.kind === 'code' && !this.isLumySession(id) ? s : undefined;
+      },
+      providerOf: (id) => this.liveSession(id)?.provider,
+      announce: (a) => this.announce(a),
+      askPermission: (sessionId, requestId, a) =>
+        this.ask(a, (decision) =>
+          this.manager.respondPermission(
+            sessionId,
+            requestId,
+            decision === 'approved' ? 'allow' : 'deny',
+            decision === 'approved' ? undefined : 'Refusé par l’utilisateur.',
+          ),
+        ),
+      closeAsk: (id) => this.closeAsk(id),
+      alert: (title, body) => void this.postInbox({ kind: 'alert', title, body, notify: true }),
+      alreadyReported: (title, since, body) =>
+        !!this.db
+          .select({ id: lumyInbox.id })
+          .from(lumyInbox)
+          .where(
+            and(
+              eq(lumyInbox.title, title),
+              gte(lumyInbox.createdAt, since),
+              ...(body === undefined ? [] : [eq(lumyInbox.body, body)]),
+            ),
+          )
+          .get(),
+      propose: (p) => this.propose(p),
+      withdraw: (id, note) => this.withdraw(id, note),
+      resume: (id) => this.options.resumeSession?.(id),
+      ci: options.ci,
+    });
     this.unsubscribePermissions = manager.subscribe((e) => this.onAgentEvent(e));
   }
 
@@ -492,36 +545,71 @@ export class LumyService {
         : 'Importance inférieure au seuil choisi par l’utilisateur';
     this.announcing.push(a);
     this.announceTimer ??= setTimeout(() => {
-      const merged = mergeAnnouncements(this.announcing.splice(0));
+      const items = this.announcing.splice(0);
       this.announceTimer = null;
-      if (merged)
+      const news = mergeAnnouncements(items.filter((i) => !i.ask));
+      // Les questions passent d'abord, une par une : un « oui » ne doit jamais valoir pour deux demandes.
+      for (const i of [...items.filter((x) => x.ask), ...(news ? [news] : [])])
         this.emitAction({
           type: 'speak',
-          text: clip(merged.text, 1_000),
-          ...(merged.sessionId ? { sessionId: merged.sessionId } : {}),
+          text: clip(i.text, 1_000),
+          ...(i.sessionId ? { sessionId: i.sessionId } : {}),
+          ...(i.ask ? { ask: i.ask } : {}),
         });
     }, this.options.announceDelayMs ?? DEFAULT_ANNOUNCE_DELAY_MS);
     this.announceTimer.unref?.();
     return null;
   }
 
-  /** Sessions de code de l'utilisateur : fin d'un long tour, erreur ou permission attendue. */
-  private announceCodeSession(e: AgentEvent): void {
-    if (e.type !== 'turn.completed' && e.type !== 'error' && e.type !== 'permission.request') return;
-    if (e.type === 'turn.completed' && (e.reason !== 'completed' || e.durationMs < ANNOUNCE_TURN_MIN_MS))
-      return;
-    const s = this.liveSession(e.sessionId);
-    if (!s || s.kind !== 'code' || this.isLumySession(s.id)) return;
-    const name = `La session « ${clip(s.title, 80)} »`;
-    this.announce(
-      e.type === 'turn.completed'
-        ? { text: `${name} a terminé.`, importance: 'medium', sessionId: s.id }
-        : {
-            text: e.type === 'error' ? `${name} s’est arrêtée sur une erreur.` : `${name} attend ton accord.`,
-            importance: 'high',
-            sessionId: s.id,
-          },
-    );
+  /** Pose une question fermée à voix haute. Renvoie la raison du silence, ou null si elle est posée. */
+  private ask(a: LumyAnnouncement, answer: (decision: 'approved' | 'rejected') => void): string | null {
+    const silent = this.announce(a);
+    if (silent === null && a.ask) this.asks.set(a.ask.id, { canApprove: a.ask.canApprove, answer });
+    return silent;
+  }
+
+  private closeAsk(id: string): void {
+    if (!this.asks.delete(id)) return;
+    this.announcing = this.announcing.filter((a) => a.ask?.id !== id);
+    this.emitAction({ type: 'ask.closed', askId: id });
+  }
+
+  /** Réponse de l'utilisateur à une question posée à voix haute. */
+  answerAsk(id: string, decision: 'approved' | 'rejected'): void {
+    const ask = this.asks.get(id);
+    if (!ask) throw new ProtocolError('unknown_request', 'Cette demande n’est plus en attente');
+    if (decision === 'approved' && !ask.canApprove)
+      throw new ProtocolError('invalid_message', 'Cette demande se valide à l’écran');
+    ask.answer(decision);
+    this.closeAsk(id);
+  }
+
+  // ---------- propositions ----------
+
+  private propose(p: LumyProposal): string {
+    const approval = this.requestApproval({
+      title: clip(p.title, 160),
+      action: p.action,
+      voice: { question: p.question, canApprove: true },
+    });
+    this.proposals.set(approval.id, p);
+    return approval.id;
+  }
+
+  private withdraw(approvalId: string, note: string): void {
+    if (this.settle(approvalId, 'expired', note)) this.emit();
+  }
+
+  private async runProposal(p: LumyProposal): Promise<void> {
+    try {
+      await p.run();
+    } catch (e) {
+      if (this.stopped) return;
+      const message = errMsg(e);
+      this.logger.warn('Lumy : proposition en échec', { title: p.title, error: message });
+      this.postInbox({ kind: 'alert', title: `Échec : ${p.title}`, body: message });
+      this.announce({ text: `Je n’ai pas pu le faire. ${spokenSummary(message)}`, importance: 'high' });
+    }
   }
 
   // ---------- profil ----------
@@ -852,6 +940,16 @@ export class LumyService {
       '</lumy_spaces>',
     );
 
+    const alerts = this.listInbox()
+      .filter((i) => i.kind === 'alert' && this.now() - i.createdAt < 86_400_000)
+      .slice(0, 8);
+    if (alerts.length)
+      parts.push(
+        '<lumy_recent_alerts>',
+        alerts.map((i) => `- ${escapeTag(i.title)}${i.body ? ` — ${escapeTag(clip(i.body.replace(/\s+/g, ' '), 200))}` : ''}`).join('\n'),
+        '</lumy_recent_alerts>',
+      );
+
     const task = this.taskOfSession(sessionId);
     if (task && this.isBackgroundSession(sessionId)) {
       parts.push(
@@ -1126,6 +1224,10 @@ export class LumyService {
         : undefined;
       this.failTask(t.id, INTERRUPTED, routine);
     }
+    // Propositions d'avant l'arrêt : leur action n'existait qu'en mémoire, les accepter ne ferait rien.
+    for (const a of this.listApprovals())
+      if (a.status === 'pending' && !a.sessionId && !a.taskId && !a.routineId)
+        this.settle(a.id, 'expired', 'Lumio a redémarré');
     for (const id of this.allSessionIds()) {
       const mode = permissionModeOf(this.autonomyOf(id));
       const s = this.liveSession(id);
@@ -1601,6 +1703,9 @@ export class LumyService {
     const minute = Math.floor(at.getTime() / 60_000);
     const launched: string[] = [];
     this.expireApprovals();
+    void this.reactions
+      .tick()
+      .catch((e: unknown) => this.logger.warn('Lumy : surveillance en erreur', { error: errMsg(e) }));
     for (const r of this.listRoutines()) {
       if (!r.enabled) continue;
       const fields = parseCron(r.schedule);
@@ -1659,6 +1764,7 @@ export class LumyService {
 
   stopScheduler(): void {
     this.stopped = true;
+    this.reactions.stop();
     if (this.announceTimer) clearTimeout(this.announceTimer);
     this.announceTimer = null;
     for (const c of this.clocks) clearInterval(c);
@@ -1693,7 +1799,7 @@ export class LumyService {
 
   /** Relaie les demandes de permission du moteur vers les approbations de Lumy, visibles partout (et en push). */
   private onAgentEvent(e: AgentEvent): void {
-    this.announceCodeSession(e);
+    this.reactions.onEvent(e);
     if (e.type === 'permission.request') {
       if (!this.isLumySession(e.sessionId)) return;
       // Le gestionnaire n'enregistre la demande qu'après la diffusion de l'événement : on répond juste après.
@@ -1753,6 +1859,7 @@ export class LumyService {
         return;
       }
       if (toolVerdict(tool, this.autonomyOf(sessionId)) === 'allow') return answer('allow');
+      const spoken = spokenPermission(tool, input);
       const detail = typeof input['command'] === 'string' ? input['command'] : JSON.stringify(input);
       const approval = this.requestApproval({
         title: clip(`Autoriser ${tool.replace(/^mcp__(.+?)__/, '$1 · ')}`, 160),
@@ -1760,6 +1867,10 @@ export class LumyService {
         payload: clip(JSON.stringify(input, null, 2), 50_000),
         riskLevel: 'high',
         sessionId,
+        voice: {
+          question: `J’ai besoin de ton accord pour ${spoken.text}. ${spoken.canApprove ? 'Tu autorises ?' : 'Réponds à l’écran.'}`,
+          canApprove: spoken.canApprove,
+        },
       });
       this.relayed.set(key, approval.id);
       const done = await this.waitForApproval(approval.id);
@@ -1818,10 +1929,20 @@ export class LumyService {
       routineId: row.routineId,
       approvalId: row.id,
     });
-    this.announce({
-      text: `J’ai besoin de ton accord : ${clip(row.title, 120)}. Réponds à l’écran.`,
-      importance: 'high',
-    });
+    // Un contenu joint ne s'entendrait pas : l'accord se donne alors à l'écran.
+    const canApprove = !row.payload && safeAloud(row.title) && safeAloud(row.action);
+    const voice = input.voice ?? {
+      question: `J’ai besoin de ton accord : ${clip(row.title, 120)}. ${canApprove ? `${row.action}. Tu es d’accord ?` : 'Réponds à l’écran.'}`,
+      canApprove,
+    };
+    this.ask(
+      {
+        text: voice.question,
+        importance: 'high',
+        ask: { id: row.id, canApprove: voice.canApprove },
+      },
+      (decision) => void this.decideApproval(row.id, decision, 'Décidé à la voix'),
+    );
     this.notifyPush({
       type: 'approval_pending',
       dedupKey: `lumy-approval:${row.id}`,
@@ -1858,6 +1979,8 @@ export class LumyService {
     const timer = this.approvalTimers.get(approvalId);
     if (timer) clearTimeout(timer);
     this.approvalTimers.delete(approvalId);
+    this.proposals.delete(approvalId);
+    this.closeAsk(approvalId);
     this.db
       .update(lumyInbox)
       .set({ unread: false })
@@ -1893,8 +2016,10 @@ export class LumyService {
     const current = this.approvalRow(approvalId);
     if (current.status !== 'pending')
       throw new ProtocolError('invalid_message', 'Cette approbation a déjà été traitée');
+    const proposal = this.proposals.get(approvalId);
     const approval = this.settle(approvalId, decision, note) ?? this.getApproval(approvalId);
     const waited = this.resolveWaiter(approval);
+    if (proposal && decision === 'approved') void this.runProposal(proposal);
     // Plus d'attente en mémoire (redémarrage…) : la décision est transmise à la conversation concernée.
     if (!waited && approval.sessionId) {
       const live = this.liveSession(approval.sessionId);

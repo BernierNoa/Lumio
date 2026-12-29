@@ -165,7 +165,7 @@ export interface CoreHandle {
 
 /** Commandes qui trahissent une présence humaine sur ce client (et non une resynchronisation). */
 const USER_ACTIONS =
-  /^(session\.(create|send|interrupt|setModel|setMode|get)|permission\.respond|terminal\.write|voice\.transcribe|settings\.update|git\.(commit|push|stage)|kanban\.(create|move|startTask)|lumy\.(task|routine|approval|inbox|stage)\..+)$/;
+  /^(session\.(create|send|interrupt|setModel|setMode|get)|permission\.respond|terminal\.write|voice\.transcribe|settings\.update|git\.(commit|push|stage)|kanban\.(create|move|startTask)|lumy\.(task|routine|approval|ask|inbox|stage)\..+)$/;
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 
 function digest(s: string): Buffer {
@@ -864,6 +864,17 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       for (const ws of wss.clients) send(ws, { type: 'lumy.action', action });
     },
     presence: () => settings.get().lumyPresence,
+    ci: {
+      tasks: () => repo.listProjects().flatMap((p) => repo.listKanbanTasks(p.id)),
+      check: (taskId) => kanban.checkCi(taskId),
+      fix: (taskId) => kanban.fixCi(taskId),
+    },
+    resumeSession: async (sid) => {
+      const text = 'Le tour précédent s’est arrêté sur une erreur. Reprends là où tu en étais.';
+      await manager.prepareMcp(sid);
+      await manager.prepareMemory(sid, text);
+      manager.send(sid, text);
+    },
     putStagePreview: (html) => artifactPreviews.put(html),
     saveArtifact: (input) => artifactService.create(input),
   });
@@ -1400,6 +1411,9 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           command: m.type,
           data: { routine: lumy.updateRoutine(m.routineId, m.patch) },
         };
+      case 'lumy.ask.answer':
+        lumy.answerAsk(m.askId, m.decision);
+        return { type: 'reply', id: m.id, command: m.type, data: { ok: true } };
       case 'lumy.approval.decide':
         return {
           type: 'reply',

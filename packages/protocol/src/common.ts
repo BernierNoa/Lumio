@@ -549,6 +549,12 @@ export const LumyPresenceSettings = z.object({
   quietHours: z.boolean(),
   quietStart: ClockTime,
   quietEnd: ClockTime,
+  /** Événements de Lumio auxquels Lumy réagit (absents des réglages enregistrés avant leur ajout). */
+  watchSessions: z.boolean().default(true),
+  watchCi: z.boolean().default(true),
+  watchQuota: z.boolean().default(true),
+  /** Ouvre le micro quelques secondes après une question de Lumy, même hors conversation vocale. */
+  autoListen: z.boolean().default(false),
 });
 export type LumyPresenceSettings = z.infer<typeof LumyPresenceSettings>;
 export const DEFAULT_LUMY_PRESENCE: LumyPresenceSettings = {
@@ -558,6 +564,10 @@ export const DEFAULT_LUMY_PRESENCE: LumyPresenceSettings = {
   quietHours: true,
   quietStart: '22:00',
   quietEnd: '08:00',
+  watchSessions: true,
+  watchCi: true,
+  watchQuota: true,
+  autoListen: false,
 };
 
 export const AppSettings = z.object({

@@ -434,6 +434,13 @@ export const LumyStagePresentation = z.object({
 });
 export type LumyStagePresentation = z.infer<typeof LumyStagePresentation>;
 
+export const LumyAsk = z.object({
+  id: z.string(),
+  /** Faux : trop risqué ou trop long pour être compris à l'oreille. « Non » reste possible, « oui » exige l'écran. */
+  canApprove: z.boolean(),
+});
+export type LumyAsk = z.infer<typeof LumyAsk>;
+
 /** Action temps réel déclenchée par Lumy dans l'interface Lumio (navigation, synthèse vocale, alerte). */
 export const LumyUiAction = z.discriminatedUnion('type', [
   z.object({
@@ -461,7 +468,11 @@ export const LumyUiAction = z.discriminatedUnion('type', [
     text: z.string().trim().min(1).max(4_000),
     /** Conversation concernée : inutile d'annoncer ce que l'utilisateur est en train de regarder. */
     sessionId: z.string().optional(),
+    /** Question fermée : l'utilisateur peut y répondre par oui ou non, à la voix (`lumy.ask.answer`). */
+    ask: LumyAsk.optional(),
   }),
+  /** Question réglée ailleurs (écran, autre appareil, délai) : ne plus la poser ni attendre de réponse. */
+  z.object({ type: z.literal('ask.closed'), askId: z.string() }),
 ]);
 export type LumyUiAction = z.infer<typeof LumyUiAction>;
 

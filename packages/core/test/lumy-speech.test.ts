@@ -140,7 +140,7 @@ describe('Annonces de Lumy', () => {
       { type: 'speak', text: 'La session « Refonte » a terminé.', sessionId: id },
     ]);
     await run([{ $fake: 'permission', tool: 'Bash', input: {} }]);
-    expect(spoken.at(-1)!.text).toContain('attend ton accord');
+    expect(spoken.at(-1)!.text).toContain('Réponds à l’écran.');
   });
 });
 

@@ -605,6 +605,8 @@ export const clientCommands = [
     decision: z.enum(['approved', 'rejected']),
     note: z.string().max(4_000).optional(),
   }),
+  /** Réponse à une question posée à voix haute par Lumy (permission d'une session ou approbation). */
+  cmd('lumy.ask.answer', { askId: z.string().min(1).max(200), decision: z.enum(['approved', 'rejected']) }),
   cmd('lumy.inbox.markRead', { itemId: Id.optional(), all: z.boolean().optional() }),
   cmd('lumy.inbox.update', {
     itemId: Id,

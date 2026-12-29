@@ -22,6 +22,7 @@ import { detectGit, validateMentions, validateProjectDir } from './projects';
 import {
   CAPABILITIES_BY_PROVIDER,
   type AdapterMedia,
+  type AdapterSendOptions,
   type AdapterSession,
   type AgentAdapter,
 } from './adapter';
@@ -66,6 +67,9 @@ interface Live {
   contextPrefix?: string;
   /** Dernier instant d'activité (pour fermer automatiquement les sessions CLI inactives). */
   lastActivityAt: number;
+  lastDeltaMessageId?: string;
+  appliedFast?: boolean;
+  appliedModel?: string | null;
 }
 
 export type EventListener = (event: AgentEvent) => void;
@@ -127,8 +131,10 @@ export class SessionManager {
       agents?: { contextOf: (sessionId: string) => string | undefined };
       /** Lumy : contexte système et identification de ses conversations (accès complet aux outils). */
       lumy?: {
-        contextOf(sessionId: string): string | undefined;
+        contextOf: (sessionId: string) => string | undefined;
         isLumy?: (sessionId: string) => boolean;
+        isMainSession?: (sessionId: string) => boolean;
+        isFast?: (sessionId: string) => boolean;
       };
       /** Orchestrateur multi-modèles (sessions Code) : contexte système et arrêt des sous-agents. */
       orchestrator?: {
@@ -169,7 +175,10 @@ export class SessionManager {
     let closedCount = 0;
     for (const [sessionId, live] of [...this.live.entries()]) {
       if (live.pendingPermissions.size > 0) continue;
-      if (now - live.lastActivityAt < idleCloseMs) continue;
+      const effectiveIdleMs = this.options.lumy?.isMainSession?.(sessionId)
+        ? Math.max(idleCloseMs, 60 * 60_000)
+        : idleCloseMs;
+      if (now - live.lastActivityAt < effectiveIdleMs) continue;
       const s = this.repo.getSession(sessionId);
       if (!s || s.status !== 'idle' || !s.engineSessionId) continue;
       closedCount++;
@@ -180,8 +189,10 @@ export class SessionManager {
 
   /** Serveurs MCP résolus à l'avance (async : les secrets viennent du processus principal), consommés par `start`. */
   private readonly mcpPrepared = new Map<string, McpLaunch>();
+  private readonly mcpPreparing = new Map<string, Promise<void>>();
   /** Contexte mémoire pré-calculé (async : embeddings locaux sur le 1er message), consommé par `start`. */
   private readonly memoryPrepared = new Map<string, string | undefined>();
+  private readonly memoryPreparing = new Map<string, Promise<void>>();
 
   /**
    * Prépare le bloc mémoire hybride (vecteurs + FTS5 + graphe) pour le premier message d'une session.
@@ -190,12 +201,21 @@ export class SessionManager {
   async prepareMemory(sessionId: string, prompt?: string): Promise<void> {
     const prep = this.options.memory?.prepareContext;
     const session = this.repo.getSession(sessionId);
-    if (!prep || !session || this.live.has(sessionId)) return;
-    try {
-      this.memoryPrepared.set(sessionId, await prep(session, prompt));
-    } catch (e) {
-      this.logger.warn('préparation mémoire impossible', { error: errMessage(e) });
-    }
+    if (!prep || !session || this.live.has(sessionId) || this.memoryPrepared.has(sessionId))
+      return;
+    const inflight = this.memoryPreparing.get(sessionId);
+    if (inflight) return inflight;
+    const promise = (async () => {
+      try {
+        this.memoryPrepared.set(sessionId, await prep(session, prompt));
+      } catch (e) {
+        this.logger.warn('préparation mémoire impossible', { error: errMessage(e) });
+      } finally {
+        this.memoryPreparing.delete(sessionId);
+      }
+    })();
+    this.memoryPreparing.set(sessionId, promise);
+    return promise;
   }
 
   /** Persiste et diffuse un événement synthétique (ex. pill `memory.updated` dans le fil de conversation). */
@@ -213,11 +233,43 @@ export class SessionManager {
   async prepareMcp(sessionId: string): Promise<void> {
     const resolver = this.options.mcp;
     const session = this.repo.getSession(sessionId);
-    if (!resolver || !session || this.live.has(sessionId)) return;
+    if (!resolver || !session || this.live.has(sessionId) || this.mcpPrepared.has(sessionId))
+      return;
+    const inflight = this.mcpPreparing.get(sessionId);
+    if (inflight) return inflight;
+    const promise = (async () => {
+      try {
+        this.mcpPrepared.set(sessionId, await resolver.resolveSession(session));
+      } catch (e) {
+        this.logger.warn('résolution MCP impossible', { error: errMessage(e) });
+      } finally {
+        this.mcpPreparing.delete(sessionId);
+      }
+    })();
+    this.mcpPreparing.set(sessionId, promise);
+    return promise;
+  }
+
+  /** Préchauffe une session (MCP + mémoire + démarrage adaptateur) en arrière-plan. */
+  async warm(sessionId: string): Promise<void> {
+    const session = this.repo.getSession(sessionId);
+    if (!session || this.live.has(sessionId)) return;
+    if (session.status === 'working' || session.status === 'waiting') return;
+    const adapter = this.adapters[session.engine];
+    if (
+      !adapter ||
+      session.engine === 'fake' ||
+      (!adapter.capabilities.streamingInput && session.provider !== 'ollama')
+    )
+      return;
+    await Promise.all([this.prepareMcp(sessionId), this.prepareMemory(sessionId)]);
+    const current = this.repo.getSession(sessionId);
+    if (!current || this.live.has(sessionId)) return;
+    if (current.status === 'working' || current.status === 'waiting') return;
     try {
-      this.mcpPrepared.set(sessionId, await resolver.resolveSession(session));
+      this.start(sessionId);
     } catch (e) {
-      this.logger.warn('résolution MCP impossible', { error: errMessage(e) });
+      this.logger.warn('préchauffage session ignoré', { error: errMessage(e) });
     }
   }
 
@@ -406,12 +458,16 @@ export class SessionManager {
               : [],
         );
     })();
+    const fast = Boolean(this.options.lumy?.isFast?.(sessionId));
+    live.appliedFast = fast;
+    live.appliedModel = session.model;
     try {
       live.adapterSession = adapter.start(
         {
           cwd: session.cwd,
           model: session.model,
           effort: session.effort,
+          fast,
           permissionMode: session.permissionMode,
           resume: session.engineSessionId,
           restrictTools: session.kind === 'chat' && !isLumy,
@@ -422,8 +478,8 @@ export class SessionManager {
           ...(mcp && Object.keys(mcp.servers).length
             ? { mcpServers: mcp.servers, secretValues: mcp.secretValues }
             : {}),
-          // Chat classique : sans outil, donc sans skill. Code & Lumy : accès complet aux skills.
-          ...(session.kind === 'code' || isLumy ? (this.options.skills?.launch(session) ?? {}) : {}),
+          // Chat classique : sans outil, donc sans skill. Code : accès aux skills.
+          ...(session.kind === 'code' ? (this.options.skills?.launch(session) ?? {}) : {}),
           ...(this.options.media?.dir ? { mediaDir: this.options.media.dir } : {}),
         },
         {
@@ -457,7 +513,7 @@ export class SessionManager {
     input: string,
     attachments: readonly string[] = [],
     mediaIds: readonly string[] = [],
-    opts?: { voiceMode?: boolean },
+    opts?: { voiceMode?: boolean; adapterOpts?: AdapterSendOptions },
   ): void {
     const session = this.require(sessionId);
     if (session.status === 'working' || session.status === 'waiting') {
@@ -521,7 +577,11 @@ export class SessionManager {
         : '';
     const fullText = prefix ? `${prefix}\n\n---\n\n${voiceHint}${text}` : `${voiceHint}${text}`;
     try {
-      live.adapterSession.send(fullText, adapterMedia.length ? adapterMedia : undefined);
+      live.adapterSession.send(
+        fullText,
+        adapterMedia.length ? adapterMedia : undefined,
+        opts?.adapterOpts,
+      );
     } catch (e) {
       this.crash(sessionId, live, e);
     }
@@ -721,7 +781,7 @@ export class SessionManager {
     }
   }
 
-  async setModel(sessionId: string, model: string): Promise<void> {
+  async setModel(sessionId: string, model: string | null): Promise<void> {
     const session = this.require(sessionId);
     const adapter = this.adapters[session.engine];
     const live = this.live.get(sessionId);
@@ -732,7 +792,44 @@ export class SessionManager {
       );
     }
     this.patch(sessionId, { model });
-    if (live) await this.guard(sessionId, live, () => live.adapterSession.setModel(model));
+    if (live) {
+      live.appliedModel = model;
+      await this.guard(sessionId, live, () => live.adapterSession.setModel(model));
+    }
+  }
+
+  async setFast(sessionId: string, fast: boolean): Promise<void> {
+    this.require(sessionId);
+    const live = this.live.get(sessionId);
+    if (live && live.adapterSession.setFast) {
+      live.appliedFast = fast;
+      await this.guard(sessionId, live, () => live.adapterSession.setFast!(fast));
+    }
+  }
+
+  async applyTurnOverrides(
+    sessionId: string,
+    overrides: { model?: string | null; fast?: boolean },
+    initialPrompt?: string,
+  ): Promise<void> {
+    const session = this.require(sessionId);
+    if (session.status === 'working' || session.status === 'waiting') return;
+    this.start(sessionId, initialPrompt);
+    const live = this.live.get(sessionId);
+    if (!live) return;
+    if (overrides.fast !== undefined && live.appliedFast !== overrides.fast) {
+      live.appliedFast = overrides.fast;
+      if (live.adapterSession.setFast) {
+        await this.guard(sessionId, live, () => live.adapterSession.setFast!(overrides.fast!));
+      }
+    }
+    if (overrides.model !== undefined && live.appliedModel !== overrides.model) {
+      const adapter = this.adapters[session.engine];
+      if (adapter?.capabilities.switchModelMidSession) {
+        live.appliedModel = overrides.model;
+        await this.guard(sessionId, live, () => live.adapterSession.setModel(overrides.model!));
+      }
+    }
   }
 
   async setEffort(sessionId: string, effort: Effort | null): Promise<void> {
@@ -915,6 +1012,13 @@ export class SessionManager {
     live.lastActivityAt = Date.now();
     const coalesceMs = this.options.deltaCoalesceMs ?? 0;
     if (coalesceMs > 0 && draft.type === 'message.delta') {
+      if (live.lastDeltaMessageId !== draft.messageId) {
+        this.flushDelta(sessionId);
+        live.lastDeltaMessageId = draft.messageId;
+        const event = this.repo.appendEvent(sessionId, draft);
+        this.broadcast(event);
+        return;
+      }
       const existing = this.pendingDeltas.get(sessionId);
       if (existing && existing.messageId === draft.messageId) {
         existing.text += draft.text;
@@ -929,6 +1033,9 @@ export class SessionManager {
         timer,
       });
       return;
+    }
+    if (draft.type === 'message.completed' || draft.type === 'turn.completed') {
+      live.lastDeltaMessageId = undefined;
     }
     this.flushDelta(sessionId);
     // Enrichit `turn.completed` avec le modèle actif de la session s'il n'est pas déjà annoncé par l'adaptateur.

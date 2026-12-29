@@ -29,12 +29,20 @@ function fmtDate(ts: number): string {
   return new Date(ts).toISOString().slice(0, 10);
 }
 
+const importMcpServer = () => import('@modelcontextprotocol/sdk/server/mcp.js');
+const importStreamableHttp = () => import('@modelcontextprotocol/sdk/server/streamableHttp.js');
+let mcpModPromise: ReturnType<typeof importMcpServer> | undefined;
+let httpModPromise: ReturnType<typeof importStreamableHttp> | undefined;
+
+const loadMcpServer = () => (mcpModPromise ??= importMcpServer());
+const loadStreamableHttp = () => (httpModPromise ??= importStreamableHttp());
+
 export async function createMemoryMcpServer(
   memory: MemoryService,
   ctx: MemoryMcpSessionContext,
   onEvent?: (ev: MemoryMcpEvent) => void,
 ): Promise<McpServer> {
-  const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
+  const { McpServer } = await loadMcpServer();
   const server = new McpServer({ name: MEMORY_MCP_NAME, version: '2.0.0' });
   const extraScopes = ctx.agentScopeId ? [ctx.agentScopeId] : [];
 
@@ -320,8 +328,7 @@ export function createMemoryMcpHandler(opts: {
       return true;
     }
     void (async () => {
-      const { StreamableHTTPServerTransport } =
-        await import('@modelcontextprotocol/sdk/server/streamableHttp.js');
+      const { StreamableHTTPServerTransport } = await loadStreamableHttp();
       const server = await createMemoryMcpServer(opts.memory, ctx, opts.onEvent);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
       res.on('close', () => {

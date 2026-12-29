@@ -63,6 +63,8 @@ const snap = (patch: Partial<LumySnapshot> = {}): LumySnapshot => ({
     autonomy: 'balanced',
     provider: 'claude',
     model: null,
+    fastMode: true,
+    fastModel: null,
     effort: null,
     projectId: null,
     memoryMode: 'read_write',

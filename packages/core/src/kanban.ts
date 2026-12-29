@@ -665,8 +665,10 @@ export class KanbanService {
       const prompt = task.description.trim()
         ? `${task.title}\n\n${task.description.trim()}`
         : task.title;
-      await this.manager.prepareMcp(session.id);
-      await this.manager.prepareMemory(session.id, prompt);
+      await Promise.all([
+        this.manager.prepareMcp(session.id),
+        this.manager.prepareMemory(session.id, prompt),
+      ]);
       this.manager.send(session.id, prompt);
 
       const updatedTask = this.requireTask(taskId);
@@ -862,8 +864,10 @@ export class KanbanService {
       ].join('\n');
 
       try {
-        await this.manager.prepareMcp(session.id);
-        await this.manager.prepareMemory(session.id, fixPrompt);
+        await Promise.all([
+          this.manager.prepareMcp(session.id),
+          this.manager.prepareMemory(session.id, fixPrompt),
+        ]);
         this.manager.send(session.id, fixPrompt);
         return;
       } catch (e) {
@@ -1289,8 +1293,10 @@ export class KanbanService {
     });
     this.emit(task.projectId);
 
-    await this.manager.prepareMcp(session.id);
-    await this.manager.prepareMemory(session.id, prompt);
+    await Promise.all([
+      this.manager.prepareMcp(session.id),
+      this.manager.prepareMemory(session.id, prompt),
+    ]);
     this.manager.send(session.id, prompt);
 
     return { task: this.requireTask(taskId), ci };

@@ -1,4 +1,4 @@
-import { DEFAULT_MODELS_BY_PROVIDER, type Engine } from '@lumio/protocol';
+import { DEFAULT_MODELS_BY_PROVIDER, type Effort, type Engine } from '@lumio/protocol';
 import { randomUUID } from 'node:crypto';
 import {
   OLLAMA_CAPABILITIES,
@@ -77,6 +77,8 @@ class OllamaSession implements AdapterSession {
   private readonly messages: OllamaChatMessage[] = [];
   private readonly secrets: readonly string[];
   private model: string;
+  private effort: Effort | null;
+  private fast: boolean;
   private running = false;
   private interrupted = false;
   private closed = false;
@@ -90,6 +92,8 @@ class OllamaSession implements AdapterSession {
   ) {
     this.secrets = start.secretValues ?? [];
     this.model = start.model?.trim() || DEFAULT_MODELS_BY_PROVIDER.ollama[0]?.id || 'llama3.2';
+    this.effort = start.effort ?? null;
+    this.fast = Boolean(start.fast);
     sink.setEngineSessionId(start.resume ?? `ollama-${randomUUID()}`);
 
     if (start.systemPromptAppend?.trim()) {
@@ -173,6 +177,8 @@ class OllamaSession implements AdapterSession {
           model: this.model,
           messages: this.messages,
           stream: true,
+          keep_alive: '30m',
+          ...(this.fast && (!this.effort || this.effort === 'low') ? { think: false } : {}),
         }),
         signal: abort.signal,
       });
@@ -311,8 +317,18 @@ class OllamaSession implements AdapterSession {
     await Promise.resolve();
   }
 
-  async setModel(model: string): Promise<void> {
-    if (model.trim()) this.model = model.trim();
+  async setModel(model: string | null): Promise<void> {
+    if (model?.trim()) this.model = model.trim();
+    await Promise.resolve();
+  }
+
+  async setEffort(effort: Effort | null): Promise<void> {
+    this.effort = effort;
+    await Promise.resolve();
+  }
+
+  async setFast(fast: boolean): Promise<void> {
+    this.fast = fast;
     await Promise.resolve();
   }
 

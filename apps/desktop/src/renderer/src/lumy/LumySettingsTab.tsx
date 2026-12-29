@@ -120,7 +120,11 @@ function SettingsForm({ profile }: { profile: LumyProfile }) {
     () => Object.values(projects).sort((a, b) => a.createdAt - b.createdAt),
     [projects],
   );
-  const [form, setForm] = useState<LumyProfile>(profile);
+  const [form, setForm] = useState<LumyProfile>(() => ({
+    ...profile,
+    fastMode: profile.fastMode ?? true,
+    fastModel: profile.fastModel ?? null,
+  }));
   const [newRule, setNewRule] = useState('');
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -148,6 +152,8 @@ function SettingsForm({ profile }: { profile: LumyProfile }) {
       'projectId',
       'memoryMode',
       'mcpEnabled',
+      'fastMode',
+      'fastModel',
     ] as const;
     for (const k of keys) if (form[k] !== profile[k]) p[k] = form[k];
     if (!sameRules(form.rules, profile.rules)) p.rules = form.rules;
@@ -474,6 +480,8 @@ function SettingsForm({ profile }: { profile: LumyProfile }) {
                   ...f,
                   provider: p,
                   model: f.model && next.some((m) => m.id === f.model) ? f.model : null,
+                  fastModel:
+                    f.fastModel && next.some((m) => m.id === f.fastModel) ? f.fastModel : null,
                 }));
                 setSaved(false);
               }}
@@ -532,6 +540,32 @@ function SettingsForm({ profile }: { profile: LumyProfile }) {
           label="Connecteurs MCP"
           hint="Lumy peut utiliser tes serveurs MCP et le navigateur intégré (agenda, mails, web…)."
         />
+        <Toggle
+          checked={form.fastMode}
+          testId="lumy-fast-mode"
+          onChange={(v) => set('fastMode', v)}
+          label="Mode réactif (réponses rapides)"
+          hint="Garde Lumy préchauffée, limite la réflexion inutile et utilise un modèle rapide pour les échanges simples."
+        />
+        {form.fastMode && (
+          <Field
+            label="Modèle rapide"
+            hint="utilisé automatiquement pour les questions et actions simples"
+          >
+            <Select
+              ariaLabel="Modèle rapide de Lumy"
+              testId="lumy-fast-model"
+              value={form.fastModel ?? ''}
+              options={[
+                { value: '', label: 'Automatique (le plus rapide)' },
+                ...modelOptions.slice(1),
+              ]}
+              searchPlaceholder="Rechercher un modèle…"
+              className="w-full justify-between"
+              onChange={(v) => set('fastModel', v || null)}
+            />
+          </Field>
+        )}
       </Card>
 
       <Card id="lumy-sec-session" title="Session" hint="La conversation principale de Lumy.">

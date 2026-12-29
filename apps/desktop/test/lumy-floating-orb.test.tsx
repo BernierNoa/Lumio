@@ -90,6 +90,8 @@ const makeProfile = (over: Partial<LumyProfile> = {}): LumyProfile => ({
   autonomy: 'balanced',
   provider: 'claude',
   model: 'claude-sonnet',
+  fastMode: true,
+  fastModel: null,
   effort: 'medium',
   projectId: null,
   memoryMode: 'read',

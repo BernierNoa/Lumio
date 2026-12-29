@@ -39,12 +39,14 @@ import {
   type LumyUiAction,
   type PermissionMode,
   type Provider,
+  type ProviderModelInfo,
   type SessionInfo,
 } from '@lumio/protocol';
 import { and, desc, eq, gte, inArray, ne } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { silentLogger, type Logger } from './logger';
 import { LumyEvents, type LumyCiSource, type LumyProposal } from './lumy-events';
+import { pickFastModel } from './lumy-fast';
 import { LIVE_REFRESH_MS, type LumyLive, type LumyLiveScene } from './lumy-live';
 import {
   needsApproval,
@@ -93,6 +95,7 @@ export interface LumyNotifyEvent {
 export interface LumyServiceOptions {
   /** Moteur à utiliser pour un fournisseur (adaptateur réel, ou `fake` en test). */
   engineFor: (provider: Provider) => Engine;
+  modelsFor?: (provider: Provider) => readonly ProviderModelInfo[];
   logger?: Logger;
   now?: () => number;
   /** Notification (push) : fin de mission, approbation en attente, échec de planification. */
@@ -184,6 +187,8 @@ const escapeTag = (s: string) =>
   s.replace(/<\/?(lumy_[a-z_]+)>/gi, (m) => m.replace('<', '‹').replace('>', '›'));
 const fmtDate = (t: number) =>
   new Date(t).toLocaleString('fr-FR', { dateStyle: 'full', timeStyle: 'short' });
+const fmtDateDay = (t: number) =>
+  new Date(t).toLocaleDateString('fr-FR', { dateStyle: 'full' });
 const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
@@ -911,6 +916,8 @@ export class LumyService {
       provider: 'claude',
       model: null,
       effort: null,
+      fastMode: true,
+      fastModel: null,
       projectId: null,
       memoryMode: 'read_write',
       mcpEnabled: true,
@@ -971,14 +978,27 @@ export class LumyService {
           .run();
         this.ensureMainSession();
       } else {
-        if (patch.model) await this.manager.setModel(sid, patch.model).catch(() => undefined);
+        if (patch.model !== undefined)
+          await this.manager.setModel(sid, patch.model).catch(() => undefined);
         if (patch.effort !== undefined) await this.manager.setEffort(sid, patch.effort);
+        if (patch.fastMode !== undefined)
+          await this.manager.setFast(sid, patch.fastMode).catch(() => undefined);
         if (patch.name !== undefined) this.manager.rename(sid, this.sessionTitle());
         if (patch.autonomy !== undefined) {
           const mode = this.mainMode(this.getProfile());
           await this.manager.setMode(sid, mode).catch(() => undefined);
         }
-        await this.manager.refreshContext(sid);
+        const contextChanged =
+          patch.name !== undefined ||
+          patch.handle !== undefined ||
+          patch.tagline !== undefined ||
+          patch.personality !== undefined ||
+          patch.instructions !== undefined ||
+          patch.rules !== undefined ||
+          patch.autonomy !== undefined ||
+          patch.memoryMode !== undefined ||
+          patch.mcpEnabled !== undefined;
+        if (contextChanged) await this.manager.refreshContext(sid);
       }
     }
     // Les missions en cours suivent aussi le nouveau niveau d'autonomie.
@@ -1019,13 +1039,18 @@ export class LumyService {
   }
 
   private createSession(title: string, p: LumyProfile, permissionMode: PermissionMode): SessionInfo {
+    const initialModel =
+      p.model ??
+      (p.fastMode && p.provider === 'agy'
+        ? pickFastModel('agy', this.options.modelsFor?.('agy'), p.fastModel)
+        : null);
     return this.manager.create({
       kind: p.projectId ? 'code' : 'chat',
       ...(p.projectId ? { projectId: p.projectId } : {}),
       provider: p.provider,
       engine: this.options.engineFor(p.provider),
       title,
-      model: p.model ?? undefined,
+      model: initialModel ?? undefined,
       effort: p.effort ?? undefined,
       permissionMode,
     });
@@ -1069,6 +1094,14 @@ export class LumyService {
     for (const r of this.db.select({ s: lumyRoutines.sessionId }).from(lumyRoutines).all())
       if (r.s) ids.add(r.s);
     return [...ids];
+  }
+
+  isMainSession(sessionId: string): boolean {
+    return Boolean(sessionId && this.profileRow().mainSessionId === sessionId);
+  }
+
+  isFastSession(sessionId: string): boolean {
+    return this.isMainSession(sessionId) && this.profileRow().fastMode;
   }
 
   isLumySession(sessionId: string): boolean {
@@ -1144,40 +1177,20 @@ export class LumyService {
 
     parts.push(
       '<lumy_capabilities>',
-      'Tu as un ACCÈS COMPLET à TOUS les outils de Lumio :',
-      '1) **Scène holographique en direct (`lumio_lumy`)** — TON SUPER-POUVOIR VISUEL :',
-      '   - `lumy_stage_present` : projette instantanément devant l’utilisateur une animation en direct (`kind: "html"` avec HTML5 Canvas/SVG/CSS/JS autonome 60 fps, `diagram` animé nœuds/flux, `telemetry` HUD système temps réel, `metrics` graphiques animés, `timeline` chronologie lumineuse, `spotlight` explication visuelle illustrée, ou `code` pas-à-pas).',
-      '   - `lumy_stage_live` : projette les VRAIES données de Lumio, rafraîchies toutes seules (`system`, `sessions`, `usage`, `quotas`, `kanban`). Utilise-la pour toute demande de surveillance, d’état de la machine, de coûts, de quotas ou de tâches ; n’invente jamais de chiffres dans `telemetry` ou `metrics`.',
-      '   - `actions` (dans `lumy_stage_present`) : jusqu’à 4 boutons sous la scène, pour ouvrir un écran ou t’envoyer un message prérédigé.',
-      '   - `lumy_stage_update` : met à jour la projection en direct (étape active, nouvelles données, nouvelle animation) pendant la conversation.',
-      '   - `lumy_stage_clear` : referme la projection pour revenir à ton icône pure au centre.',
-      '   - RÈGLE J.A.R.V.I.S. : dès que l’utilisateur demande de *montrer*, *expliquer*, *visualiser*, *animer*, *simuler*, *comparer* ou *surveiller* quelque chose (ou quand un schéma/animation rend l’explication 10× plus claire), PROJETTE immédiatement une animation fluide via `lumy_stage_present` et commente brièvement à voix haute ce qu’il voit !',
-      '   - Les scènes natives (`diagram`, `telemetry`, `metrics`, `timeline`, `spotlight`, `code`) sont rendues avec des animations holographiques soignées : privilégie-les pour les données, les schémas et les explications structurées ; réserve `html` aux animations sur mesure.',
-      '   - Pour `kind: "html"` : crée une page HTML autonome ultra-soignée (fond sombre `#080a0f`, palette néon/ambre `#ffa94d` et cyan `#52b6ff`, `width:100vw;height:100vh;margin:0;overflow:hidden`, `requestAnimationFrame` fluide à 60 fps, dégradés et lueurs, grille de fond, micro-animations d’entrée en cascade, contrôles interactifs au survol/clic, aucun élément statique, sans dépendance cassée).',
-      '   - VISION : `lumy_look_at_screen` demande à l’utilisateur de te montrer une fenêtre (une seule image, il choisit ou refuse). Utilise-la seulement s’il parle de ce qu’il a sous les yeux (« c’est quoi cette erreur ? », « regarde ») ; jamais de ta propre initiative.',
-      '2) **Pilotage complet de Lumio (`lumio_lumy`)** :',
-      '   - Projets & fichiers : `lumio_list_projects`, `lumio_project_add`, `lumio_project_files`, `lumio_list_chat_projects`, `lumio_get_chat_project`.',
-      '   - Git (tout projet) : `lumio_git_status`, `lumio_git_diff`, `lumio_git_log`, `lumio_git_branches`, `lumio_git_action`.',
-      '   - Kanban & file autonome : `lumio_kanban_list`, `lumio_kanban_create`, `lumio_kanban_move`, `lumio_kanban_start`, `lumio_kanban_stop`, `lumio_kanban_ci`.',
-      '   - Terminaux : `lumio_terminal_list`, `lumio_terminal_open`, `lumio_terminal_write`, `lumio_terminal_close`.',
-      '   - Sessions & recherche globale : `lumio_list_sessions`, `lumio_read_session`, `lumio_search_history`.',
-      '   - Sessions de code : `lumio_code_start` (crée et lance une vraie session de code dans un projet, avec worktree Git isolé optionnel, puis envoie la consigne), `lumio_session_send` (consigner une session existante), `lumio_session_wait` (attendre la fin d’un tour et lire la réponse), `lumio_session_interrupt` (arrêter un tour). Après un lancement, montre la session avec `lumio_navigate` (`route: "code"`, `sessionId`) et suis sa progression.',
-      '   - Skills, MCP, Télémétrie & Réglages : `lumio_list_skills`, `lumio_toggle_skill`, `lumio_list_mcp_servers`, `lumio_test_mcp_server`, `lumio_get_telemetry`, `lumio_get_settings`, `lumio_update_settings`, `lumio_navigate`.',
-      '3) **Missions, routines, approbations, espaces (`lumio_lumy`)** :',
-      '   - `lumy_get_state`, `lumy_create_task`, `lumy_update_task`, `lumy_list_routines`, `lumy_create_routine`, `lumy_update_routine`, `lumy_post_inbox`, `lumy_speak` (prendre la parole depuis une mission), `lumy_request_approval`, `lumy_list_spaces`, `lumy_upsert_space`.',
-      '4) **Agents, workflows, orchestration & outils natifs** :',
-      '   - Agents persistants (`lumio_agents`) : `list_agents`, `get_agent`, `create_agent`, `update_agent`, `run_agent`, `ask_agent` — crée de vrais agents Lumio, configure-les et déclenche-les. Lis toujours `get_agent` avant de modifier un agent.',
-      '   - Workflows (`lumio_workflows`) : `list_workflows`, `get_workflow`, `create_workflow`, `update_workflow`, `delete_workflow`, `run_workflow` — crée des workflows ; ils sont créés désactivés, demande à l’utilisateur de les activer dans l’onglet Workflows.',
-      '   - Outils natifs (fichiers, shell/bash, recherche web), `lumio_artifacts` (artéfacts persistants partageables), `lumio_orchestrator` (déléguer à des sous-agents multi-modèles en parallèle), `lumio_browser` (piloter le navigateur intégré), et tous les serveurs MCP externes configurés.',
+      'Tu as un ACCÈS COMPLET à TOUS les outils de Lumio. Pour les questions simples, réponds directement en 1 à 3 phrases sans détour ni pavé.',
+      '- **Scène holographique (`lumio_lumy`)** : `lumy_stage_present` (projette une scène `html` 60 fps ou native `diagram`/`telemetry`/`metrics`/`timeline`/`spotlight`/`code` avec jusqu’à 4 `actions`), `lumy_stage_live` (vraies données `system`, `sessions`, `usage`, `quotas`, `kanban` ; n’invente jamais de chiffres), `lumy_stage_update`, `lumy_stage_clear`. Projette dès qu’une visualisation aide, puis commente brièvement. `lumy_look_at_screen` demande une capture d’écran uniquement si l’utilisateur parle de ce qu’il voit.',
+      '- **Pilotage Lumio (`lumio_lumy`)** : projets & Git (`lumio_list_projects`, `lumio_project_*`, `lumio_git_*`), Kanban (`lumio_kanban_*`), terminaux (`lumio_terminal_*`), sessions (`lumio_list_sessions`, `lumio_read_session`, `lumio_search_history`), code (`lumio_code_start`, `lumio_session_send`, `lumio_session_wait`, `lumio_session_interrupt`, puis `lumio_navigate`), skills/MCP/réglages (`lumio_list_skills`, `lumio_toggle_skill`, `lumio_list_mcp_servers`, `lumio_test_mcp_server`, `lumio_get_telemetry`, `lumio_get_settings`, `lumio_update_settings`).',
+      '- **Missions, routines, approbations, espaces (`lumio_lumy`)** : `lumy_get_state`, `lumy_create_task`, `lumy_update_task`, `lumy_list_routines`, `lumy_create_routine`, `lumy_update_routine`, `lumy_post_inbox`, `lumy_speak`, `lumy_request_approval`, `lumy_list_spaces`, `lumy_upsert_space`.',
+      '- **Agents, workflows & outils natifs** : `lumio_agents` (lis toujours `get_agent` avant `update_agent`), `lumio_workflows` (créés désactivés), `lumio_artifacts`, `lumio_orchestrator`, `lumio_browser`, outils natifs (fichiers, shell, web) et MCP externes.',
       p.memoryMode === 'none'
         ? '- Mémoire désactivée.'
         : `- \`lumio_memory\` : mémoire durable (${p.memoryMode === 'read' ? 'lecture seule' : 'lecture et écriture'}).`,
       ...(this.options.pcControl?.()
         ? [
-            '- **PC de l’utilisateur (`lumio_lumy`)** : `pc_status`, `pc_list_apps`, `pc_launch_app`, `pc_open` (site, dossier, fichier, page de réglages Windows), `pc_volume`, `pc_brightness`, `pc_media`, `pc_window`, `pc_type`, `pc_clipboard`, `pc_power`. Pour « lance Spotify », « monte le son », « mets en pause », « ferme cette fenêtre », agis tout de suite avec ces outils, sans passer par le shell, puis confirme en une phrase courte. N’affirme que ce que l’outil confirme.',
+            '- **PC de l’utilisateur (`lumio_lumy`)** : `pc_status`, `pc_list_apps`, `pc_launch_app`, `pc_open`, `pc_volume`, `pc_brightness`, `pc_media`, `pc_window`, `pc_type`, `pc_clipboard`, `pc_power` (agis directement sans passer par le shell et confirme en une phrase courte).',
           ]
         : [
-            '- Tu ne peux pas agir sur le PC de l’utilisateur (applications, son, fenêtres) depuis ici : dis-le s’il le demande. Cela n’existe que dans l’application Windows, avec « Contrôle du PC » activé dans Lumy → Réglages.',
+            '- Tu ne peux pas agir sur le PC de l’utilisateur depuis ici (réservé à l’app Windows avec « Contrôle du PC » activé).',
           ]),
       '</lumy_capabilities>',
     );
@@ -1188,7 +1201,7 @@ export class LumyService {
       .where(inArray(lumyTasks.status, [...ACTIVE_TASK]))
       .orderBy(desc(lumyTasks.updatedAt))
       .all()
-      .slice(0, 15);
+      .slice(0, 8);
     parts.push(
       '<lumy_active_tasks>',
       tasks.length
@@ -1202,7 +1215,7 @@ export class LumyService {
       '</lumy_active_tasks>',
     );
 
-    const routines = this.listRoutines().slice(0, 20);
+    const routines = this.listRoutines().slice(0, 10);
     parts.push(
       '<lumy_routines>',
       routines.length
@@ -1216,7 +1229,7 @@ export class LumyService {
       '</lumy_routines>',
     );
 
-    const spaces = this.listSpaces().slice(0, 20);
+    const spaces = this.listSpaces().slice(0, 10);
     parts.push(
       '<lumy_spaces>',
       spaces.length
@@ -1227,7 +1240,7 @@ export class LumyService {
 
     const alerts = this.listInbox()
       .filter((i) => i.kind === 'alert' && this.now() - i.createdAt < 86_400_000)
-      .slice(0, 8);
+      .slice(0, 5);
     if (alerts.length)
       parts.push(
         '<lumy_recent_alerts>',
@@ -1244,7 +1257,7 @@ export class LumyService {
         '</lumy_current_task>',
       );
     }
-    parts.push(`Nous sommes le ${fmtDate(this.now())}.`);
+    parts.push(`Nous sommes le ${fmtDateDay(this.now())}.`);
     return parts.join('\n');
   }
 
@@ -1591,22 +1604,18 @@ export class LumyService {
           reject(new Error(e.message));
         }
       });
-      this.manager.prepareMcp(sessionId).then(
-        () =>
-          this.manager.prepareMemory(sessionId, message).then(
-            () => {
-              try {
-                this.manager.send(sessionId, message);
-              } catch (err) {
-                unsubscribe();
-                reject(err);
-              }
-            },
-            (err) => {
-              unsubscribe();
-              reject(err);
-            },
-          ),
+      Promise.all([
+        this.manager.prepareMcp(sessionId),
+        this.manager.prepareMemory(sessionId, message),
+      ]).then(
+        () => {
+          try {
+            this.manager.send(sessionId, message);
+          } catch (err) {
+            unsubscribe();
+            reject(err);
+          }
+        },
         (err) => {
           unsubscribe();
           reject(err);

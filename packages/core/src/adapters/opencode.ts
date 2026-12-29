@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import {
   CAPABILITIES_BY_PROVIDER,
+  type AdapterMcpScope,
   type AdapterMedia,
+  type AdapterSendOptions,
   type AdapterSession,
   type AdapterSink,
   type AdapterStartOptions,
@@ -106,6 +108,7 @@ class OpenCodeSession implements AdapterSession {
   private mode: PermissionMode;
   private model: string | null;
   private effort: Effort | null;
+  private fast: boolean;
   private activeChild: ChildProcess | null = null;
   private interrupted = false;
   private closed = false;
@@ -121,6 +124,7 @@ class OpenCodeSession implements AdapterSession {
     this.mode = start.permissionMode;
     this.model = qualifyModel(engine, start.model ?? null);
     this.effort = start.effort ?? null;
+    this.fast = Boolean(start.fast);
     this.pendingContext = start.systemPromptAppend?.trim() || null;
     this.mapper = new OpenCodeEventMapper(start.secretValues ?? [], this.model ?? undefined);
     const servers = Object.keys(start.mcpServers ?? {});
@@ -132,7 +136,7 @@ class OpenCodeSession implements AdapterSession {
     }
   }
 
-  private buildEnv(): NodeJS.ProcessEnv {
+  private buildEnv(mcpScope: AdapterMcpScope = 'all'): NodeJS.ProcessEnv {
     const env: NodeJS.ProcessEnv = {
       ...(this.opts.env ?? process.env),
       ...(this.opts.extraEnv?.() ?? {}),
@@ -140,7 +144,15 @@ class OpenCodeSession implements AdapterSession {
     // Clés d'autres fournisseurs : jamais transmises par hasard ; DeepSeek et OpenCode n'arrivent que via `extraEnv`.
     if (this.engine === 'opencode') delete env['DEEPSEEK_API_KEY'];
     if (this.engine === 'deepseek') delete env['OPENCODE_API_KEY'];
-    const servers = this.start.mcpServers ?? {};
+    const allServers = this.start.mcpServers ?? {};
+    const servers =
+      mcpScope === 'none'
+        ? {}
+        : mcpScope === 'lumy_only'
+          ? allServers['lumio_lumy']
+            ? { lumio_lumy: allServers['lumio_lumy'] }
+            : {}
+          : allServers;
     if (Object.keys(servers).length || this.start.restrictTools) {
       env['OPENCODE_CONFIG_CONTENT'] = openCodeMcpConfig(
         servers,
@@ -150,10 +162,15 @@ class OpenCodeSession implements AdapterSession {
     return env;
   }
 
-  private buildArgs(prompt: string, files: readonly string[]): string[] {
-    const args = ['run', '--format', 'json', '--thinking'];
+  private buildArgs(
+    prompt: string,
+    files: readonly string[],
+    fastVariant: Effort | null = null,
+  ): string[] {
+    const args = ['run', '--format', 'json', '--thinking', '--pure'];
     if (this.model) args.push('-m', this.model);
-    if (this.effort) args.push('--variant', this.effort);
+    const variant = this.effort ?? fastVariant ?? null;
+    if (variant) args.push('--variant', variant);
     if (this.mode === 'plan') args.push('--agent', 'plan');
     else if (this.mode === 'auto') args.push('--auto');
     if (this.sessionId) args.push('--session', this.sessionId);
@@ -163,7 +180,7 @@ class OpenCodeSession implements AdapterSession {
     return args;
   }
 
-  send(text: string, media?: readonly AdapterMedia[]): void {
+  send(text: string, media?: readonly AdapterMedia[], opts?: AdapterSendOptions): void {
     if (this.closed || this.activeChild) return;
     this.interrupted = false;
     this.mapper.resetTurn();
@@ -202,9 +219,12 @@ class OpenCodeSession implements AdapterSession {
       baseText,
     ].filter(Boolean);
     this.pendingContext = null;
-    const child = spawn(binary, this.buildArgs(parts.join('\n\n'), files), {
-      cwd: this.start.cwd,
-      env: this.buildEnv(),
+    const child = spawn(
+      binary,
+      this.buildArgs(parts.join('\n\n'), files, opts?.fastVariant ?? null),
+      {
+        cwd: this.start.cwd,
+        env: this.buildEnv(opts?.mcpScope ?? 'all'),
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',
       windowsHide: true,
@@ -272,7 +292,7 @@ class OpenCodeSession implements AdapterSession {
     await Promise.resolve();
   }
 
-  async setModel(model: string): Promise<void> {
+  async setModel(model: string | null): Promise<void> {
     this.model = qualifyModel(this.engine, model);
     this.mapper.setModel(this.model ?? undefined);
     await Promise.resolve();
@@ -280,6 +300,11 @@ class OpenCodeSession implements AdapterSession {
 
   async setEffort(effort: Effort | null): Promise<void> {
     this.effort = effort;
+    await Promise.resolve();
+  }
+
+  async setFast(fast: boolean): Promise<void> {
+    this.fast = fast;
     await Promise.resolve();
   }
 

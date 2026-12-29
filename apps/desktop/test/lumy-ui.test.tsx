@@ -1,12 +1,76 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { LumyOrb } from '../src/renderer/src/lumy/LumyOrb';
 import { LumyPresenceCore, resolvePresenceMode } from '../src/renderer/src/lumy/LumyPresenceCore';
+import { LumySettingsTab } from '../src/renderer/src/lumy/LumySettingsTab';
 import { LumyStage } from '../src/renderer/src/lumy/LumyStage';
 import { LumySwitch } from '../src/renderer/src/lumy/lumy-shared';
-import type { LumyStagePresentation } from '@lumio/protocol';
+import type { LumyProfile, LumyStagePresentation } from '@lumio/protocol';
+
+const { mockUpdateProfile } = vi.hoisted(() => ({
+  mockUpdateProfile: vi.fn(async () => {}),
+}));
+const mockProfile: LumyProfile = {
+  id: 'default',
+  name: 'Lumy',
+  handle: 'lumy',
+  orbStyle: 'orb',
+  tagline: '',
+  personality: '',
+  instructions: '',
+  rules: [],
+  autonomy: 'balanced',
+  provider: 'claude',
+  model: 'claude-sonnet',
+  fastMode: true,
+  fastModel: null,
+  effort: 'medium',
+  projectId: null,
+  memoryMode: 'read',
+  mcpEnabled: false,
+  heartbeatEnabled: false,
+  heartbeatCron: '',
+  mainSessionId: 'main-session',
+  lastHeartbeatAt: null,
+  nextHeartbeatAt: null,
+  createdAt: 1,
+  updatedAt: 1,
+};
+
+vi.mock('../src/renderer/src/lumy/hooks', () => ({
+  useLumy: (selector?: (s: unknown) => unknown) => {
+    const state = {
+      snapshot: { profile: mockProfile },
+      updateProfile: mockUpdateProfile,
+      resetMainSession: vi.fn(async () => {}),
+    };
+    return selector ? selector(state) : state;
+  },
+}));
+
+vi.mock('../src/renderer/src/chat/runtime', () => ({
+  useChat: (selector?: (s: unknown) => unknown) => {
+    const state = { providers: [], projects: {} };
+    return selector ? selector(state) : state;
+  },
+  useRuntime: (selector?: (s: unknown) => unknown) => {
+    const state = {
+      settings: {},
+      lumy: { updateProfile: mockUpdateProfile },
+    };
+    return selector ? selector(state) : state;
+  },
+}));
+
+vi.mock('../src/renderer/src/lumy/LumyPcSettings', () => ({
+  LumyPcSettings: () => null,
+}));
+
+vi.mock('../src/renderer/src/lumy/LumyPresenceSettings', () => ({
+  LumyPresenceSettings: () => null,
+}));
 
 describe('LumyOrb', () => {
   const styles = ['orb', 'spark', 'prism', 'halo'] as const;
@@ -213,5 +277,27 @@ describe('LumyStage (scène holographique en direct)', () => {
     expect(screen.getByText('Cycle à 4 temps')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Étape suivante' }));
     expect(onStep).toHaveBeenCalledWith(1);
+  });
+});
+
+describe('LumySettingsTab (mode réactif)', () => {
+  it('affiche le toggle lumy-fast-mode activé par défaut et masque lumy-fast-model quand on le désactive', async () => {
+    mockUpdateProfile.mockClear();
+    render(<LumySettingsTab />);
+
+    const fastModeToggle = screen.getByTestId('lumy-fast-mode');
+    expect(fastModeToggle).toBeInTheDocument();
+    expect(screen.getByText('Mode réactif (réponses rapides)')).toBeInTheDocument();
+    expect(screen.getByTestId('lumy-fast-model')).toBeInTheDocument();
+    expect(screen.getByText('Modèle rapide')).toBeInTheDocument();
+
+    fireEvent.click(fastModeToggle);
+    expect(screen.queryByTestId('lumy-fast-model')).not.toBeInTheDocument();
+
+    expect(screen.getByTestId('lumy-settings-save')).toBeEnabled();
+    fireEvent.click(screen.getByTestId('lumy-settings-save'));
+    await waitFor(() => {
+      expect(mockUpdateProfile).toHaveBeenCalledWith({ fastMode: false });
+    });
   });
 });

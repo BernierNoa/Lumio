@@ -95,12 +95,16 @@ class ClaudeSession implements AdapterSession {
   private closed = false;
   /** Mode « auto » de Lumio : toutes les actions et outils sont acceptés automatiquement sans demander. */
   private autoMode: boolean;
+  private effort: Effort | null;
+  private fast: boolean;
 
   constructor(
     opts: ClaudeAdapterOptions,
     start: AdapterStartOptions,
     private readonly sink: AdapterSink,
   ) {
+    this.effort = start.effort ?? null;
+    this.fast = Boolean(start.fast);
     // Connecteurs du compte inclus : on rapporte tout ; sinon seuls les serveurs injectés par Lumio comptent.
     this.mapper = new SdkEventMapper(
       start.secretValues ?? [],
@@ -163,7 +167,11 @@ class ClaudeSession implements AdapterSession {
         ? { mcpServers: start.mcpServers }
         : {}),
       ...(start.model ? { model: start.model } : {}),
-      ...(start.effort ? { effort: start.effort } : {}),
+      ...(this.fast && (!this.effort || this.effort === 'low')
+        ? { thinking: { type: 'disabled' as const }, effort: 'low' as const }
+        : this.effort
+          ? { effort: this.effort }
+          : {}),
       ...(start.resume ? { resume: start.resume } : {}),
       ...(executable ? { pathToClaudeCodeExecutable: executable } : {}),
       ...(!opts.queryFn
@@ -289,12 +297,40 @@ class ClaudeSession implements AdapterSession {
     await (await this.q).setPermissionMode(sdkMode(mode));
   }
 
-  async setModel(model: string): Promise<void> {
-    await (await this.q).setModel(model);
+  async setModel(model: string | null): Promise<void> {
+    await (await this.q).setModel(model || undefined);
   }
 
   async setEffort(effort: Effort | null): Promise<void> {
-    await (await this.q).applyFlagSettings({ effortLevel: effort });
+    this.effort = effort;
+    const q = await this.q;
+    if (this.fast && (!effort || effort === 'low')) {
+      if (typeof q.setMaxThinkingTokens === 'function')
+        await q.setMaxThinkingTokens(0).catch(() => undefined);
+      if (typeof q.applyFlagSettings === 'function')
+        await q.applyFlagSettings({ effortLevel: 'low' });
+    } else {
+      if (typeof q.setMaxThinkingTokens === 'function')
+        await q.setMaxThinkingTokens(null).catch(() => undefined);
+      if (typeof q.applyFlagSettings === 'function')
+        await q.applyFlagSettings({ effortLevel: effort });
+    }
+  }
+
+  async setFast(fast: boolean): Promise<void> {
+    this.fast = fast;
+    const q = await this.q;
+    if (fast && (!this.effort || this.effort === 'low')) {
+      if (typeof q.setMaxThinkingTokens === 'function')
+        await q.setMaxThinkingTokens(0).catch(() => undefined);
+      if (typeof q.applyFlagSettings === 'function')
+        await q.applyFlagSettings({ effortLevel: 'low' });
+    } else {
+      if (typeof q.setMaxThinkingTokens === 'function')
+        await q.setMaxThinkingTokens(null).catch(() => undefined);
+      if (typeof q.applyFlagSettings === 'function')
+        await q.applyFlagSettings({ effortLevel: this.effort });
+    }
   }
 
   respondPermission(requestId: string, decision: PermissionDecision, message?: string): void {

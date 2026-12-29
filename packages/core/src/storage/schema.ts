@@ -393,6 +393,8 @@ export const lumyProfiles = sqliteTable('lumy_profiles', {
     .notNull()
     .default('read_write'),
   mcpEnabled: integer('mcp_enabled', { mode: 'boolean' }).notNull().default(true),
+  fastMode: integer('fast_mode', { mode: 'boolean' }).notNull().default(true),
+  fastModel: text('fast_model'),
   heartbeatEnabled: integer('heartbeat_enabled', { mode: 'boolean' }).notNull().default(false),
   heartbeatCron: text('heartbeat_cron').notNull().default('0 8 * * *'),
   mainSessionId: text('main_session_id').references(() => sessions.id, { onDelete: 'set null' }),

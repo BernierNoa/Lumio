@@ -96,6 +96,8 @@ export const LumyProfile = z.object({
   projectId: z.string().nullable(),
   memoryMode: AgentMemoryMode,
   mcpEnabled: z.boolean(),
+  fastMode: z.boolean().default(true),
+  fastModel: z.string().nullable().default(null),
   heartbeatEnabled: z.boolean(),
   heartbeatCron: z.string(),
   mainSessionId: z.string().nullable(),
@@ -122,6 +124,8 @@ export const LumyProfilePatch = z
     projectId: z.string().min(1).nullable().optional(),
     memoryMode: AgentMemoryMode.optional(),
     mcpEnabled: z.boolean().optional(),
+    fastMode: z.boolean().optional(),
+    fastModel: z.string().max(120).nullable().optional(),
     heartbeatEnabled: z.boolean().optional(),
     heartbeatCron: LumyHeartbeatCron.optional(),
   })

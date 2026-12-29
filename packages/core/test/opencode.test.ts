@@ -601,3 +601,73 @@ describe('startCore — installation et clé API depuis l’interface (local et 
     }, 30_000);
   }
 });
+
+describe.skipIf(process.platform === 'win32')('OpenCodeAdapter (optimisations de latence)', () => {
+  it('passe --pure, --variant low et filtre OPENCODE_CONFIG_CONTENT selon mcpScope', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'lumio-oc-fast-'));
+    try {
+      const outPath = join(dir, 'captured.json');
+      const binPath = join(dir, 'fake-opencode.sh');
+      writeFileSync(
+        binPath,
+        `#!/bin/sh
+printf '%s\n' "$@" > ${JSON.stringify(outPath + '.args')}
+printf '%s' "$OPENCODE_CONFIG_CONTENT" > ${JSON.stringify(outPath + '.cfg')}
+echo '{"type":"step_finish","part":{"reason":"stop"}}'
+`,
+      );
+      chmodSync(binPath, 0o755);
+
+      const runWith = async (opts: {
+        mcpScope?: 'all' | 'lumy_only' | 'none';
+        fastVariant?: 'low' | null;
+        fast?: boolean;
+      }) => {
+        const adapter = new OpenCodeAdapter({ engine: 'opencode', binary: () => binPath });
+        let done!: () => void;
+        const p = new Promise<void>((r) => (done = r));
+        const sess = adapter.start(
+          {
+            cwd: dir,
+            permissionMode: 'default',
+            ...(opts.fast !== undefined ? { fast: opts.fast } : {}),
+            mcpServers: {
+              lumio_lumy: { type: 'http', url: 'http://127.0.0.1:1/mcp', headers: {} },
+              other_mcp: { type: 'http', url: 'http://127.0.0.1:2/mcp', headers: {} },
+            },
+          },
+          {
+            emit: (e) => {
+              if (e.type === 'turn.completed') done();
+            },
+            setEngineSessionId: () => undefined,
+            crash: () => done(),
+          },
+        );
+        sess.send('Salut', undefined, {
+          ...(opts.mcpScope ? { mcpScope: opts.mcpScope } : {}),
+          ...(opts.fastVariant !== undefined ? { fastVariant: opts.fastVariant } : {}),
+        });
+        await p;
+        await sess.close();
+        return {
+          argv: readFileSync(outPath + '.args', 'utf8').trim().split('\n'),
+          config: readFileSync(outPath + '.cfg', 'utf8'),
+        };
+      };
+
+      const noneRes = await runWith({ mcpScope: 'none', fastVariant: 'low', fast: true });
+      expect(noneRes.argv).toContain('--pure');
+      expect(noneRes.argv).toContain('--variant');
+      expect(noneRes.argv[noneRes.argv.indexOf('--variant') + 1]).toBe('low');
+      const noneCfg = JSON.parse(noneRes.config || '{}') as { mcp?: Record<string, unknown> };
+      expect(Object.keys(noneCfg.mcp ?? {})).toEqual([]);
+
+      const lumyOnlyRes = await runWith({ mcpScope: 'lumy_only' });
+      const lumyCfg = JSON.parse(lumyOnlyRes.config ?? '{}') as { mcp?: Record<string, unknown> };
+      expect(Object.keys(lumyCfg.mcp ?? {})).toEqual(['lumio_lumy']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

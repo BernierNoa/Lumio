@@ -548,3 +548,50 @@ describe('startCore — Ollama disponible en local mais strictement bloqué en m
     expect(completed?.type === 'message.completed' && completed.text).toBe('Salut local');
   });
 });
+
+describe('OllamaAdapter (optimisations de latence)', () => {
+  it('envoie keep_alive: 30m et think: false uniquement quand fast est actif', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const fetchMock: OllamaFetch = async (url, init) => {
+      if (String(url).includes('/api/chat') && init?.body) {
+        bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+      }
+      return streamResponse([
+        JSON.stringify({ message: { role: 'assistant', content: 'ok' }, done: true }) + '\n',
+      ]);
+    };
+
+    const adapter = new OllamaAdapter({ fetchFn: fetchMock });
+    let resolveTurn!: () => void;
+    let turnPromise = new Promise<void>((r) => (resolveTurn = r));
+    const sess = adapter.start(
+      {
+        cwd: '/tmp',
+        permissionMode: 'default',
+        model: 'qwen3:8b',
+        fast: true,
+      },
+      {
+        emit: (e) => {
+          if (e.type === 'turn.completed') resolveTurn();
+        },
+        setEngineSessionId: () => undefined,
+        crash: () => resolveTurn(),
+      },
+    );
+
+    sess.send('Salut');
+    await turnPromise;
+    expect(bodies[0]?.['keep_alive']).toBe('30m');
+    expect(bodies[0]?.['think']).toBe(false);
+
+    await sess.setFast?.(false);
+    turnPromise = new Promise<void>((r) => (resolveTurn = r));
+    sess.send('Analyse');
+    await turnPromise;
+    expect(bodies[1]?.['keep_alive']).toBe('30m');
+    expect('think' in (bodies[1] ?? {})).toBe(false);
+
+    await sess.close();
+  });
+});

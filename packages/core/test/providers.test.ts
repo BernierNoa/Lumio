@@ -8,6 +8,7 @@ import { AGY_CAPABILITIES, CLAUDE_CAPABILITIES, CODEX_CAPABILITIES } from '../sr
 import { AgyAdapter } from '../src/adapters/agy';
 import { AgyEventMapper, agyConversationIdOf } from '../src/adapters/agy-mapper';
 import { SdkEventMapper } from '../src/adapters/claude-mapper';
+import { ClaudeAdapter } from '../src/adapters/claude';
 import { CodexAdapter } from '../src/adapters/codex';
 import { CodexEventMapper, codexThreadIdOf } from '../src/adapters/codex-mapper';
 import { FakeAdapter, loadFixture } from '../src/adapters/fake';
@@ -466,4 +467,108 @@ describe.skipIf(process.env['LUMIO_E2E_AGY'] !== '1')('Antigravity réel (LUMIO_
     await sess.close();
     expect(JSON.stringify(events).toLowerCase()).toContain('pong');
   }, 60_000);
+});
+
+describe('ClaudeAdapter et CodexAdapter (optimisations de latence)', () => {
+  it('ClaudeAdapter passe thinking disabled + effort low quand fast: true, et setFast(false) appelle setMaxThinkingTokens(null)', async () => {
+    const seenOpts: Array<Record<string, unknown>> = [];
+    const maxThinkingCalls: Array<number | null> = [];
+    const adapter = new ClaudeAdapter({
+      queryFn: ((args: { options?: Record<string, unknown> }) => {
+        seenOpts.push(args.options ?? {});
+        const gen = (async function* () {
+          yield {
+            type: 'result',
+            subtype: 'success',
+            is_error: false,
+            duration_ms: 10,
+            total_cost_usd: 0,
+            usage: { input_tokens: 1, output_tokens: 1 },
+          };
+        })();
+        return Object.assign(gen, {
+          interrupt: async () => undefined,
+          setPermissionMode: async () => undefined,
+          setModel: async () => undefined,
+          setMaxThinkingTokens: async (n: number | null) => {
+            maxThinkingCalls.push(n);
+          },
+          applyFlagSettings: async () => undefined,
+        });
+      }) as never,
+    });
+
+    const sess = adapter.start(
+      {
+        cwd: '/tmp',
+        permissionMode: 'default',
+        fast: true,
+      },
+      {
+        emit: () => undefined,
+        setEngineSessionId: () => undefined,
+        crash: () => undefined,
+      },
+    );
+
+    sess.send('Salut');
+    await new Promise((r) => setTimeout(r, 20));
+    expect(seenOpts[0]?.['thinking']).toEqual({ type: 'disabled' });
+    expect(seenOpts[0]?.['effort']).toBe('low');
+
+    await sess.setFast?.(false);
+    expect(maxThinkingCalls).toContain(null);
+    await sess.close();
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'CodexAdapter passe model_reasoning_effort="low" quand fast: true et omet mcp_servers.* quand mcpScope: none',
+    async () => {
+      const dir = join(tmpdir(), `lumio-codex-fast-${Date.now()}`);
+      mkdirSync(dir, { recursive: true });
+      tempDirs.push(dir);
+      const outPath = join(dir, 'args.json');
+      const binPath = join(dir, 'fake-codex.sh');
+      const { writeFileSync, chmodSync } = await import('node:fs');
+      writeFileSync(
+        binPath,
+        `#!/bin/sh
+${JSON.stringify(process.execPath)} -e '
+const fs = require("node:fs");
+fs.writeFileSync(${JSON.stringify(outPath)}, JSON.stringify(process.argv.slice(1)));
+console.log(JSON.stringify({ type: "turn.completed", usage: { input_tokens: 1, output_tokens: 1 } }));
+' "$@"
+`,
+      );
+      chmodSync(binPath, 0o755);
+
+      const adapter = new CodexAdapter({ binary: binPath });
+      let done!: () => void;
+      const p = new Promise<void>((r) => (done = r));
+      const sess = adapter.start(
+        {
+          cwd: dir,
+          permissionMode: 'default',
+          fast: true,
+          mcpServers: {
+            lumio_lumy: { type: 'http', url: 'http://127.0.0.1:1/mcp', headers: {} },
+          },
+        },
+        {
+          emit: (e) => {
+            if (e.type === 'turn.completed') done();
+          },
+          setEngineSessionId: () => undefined,
+          crash: () => done(),
+        },
+      );
+      sess.send('Salut', undefined, { mcpScope: 'none' });
+      await p;
+      await sess.close();
+
+      const argv = JSON.parse(readFileSync(outPath, 'utf8')) as string[];
+      expect(argv).toContain('model_reasoning_effort="low"');
+      expect(argv.some((a) => a.includes('mcp_servers.'))).toBe(false);
+    },
+  );
 });

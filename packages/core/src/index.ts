@@ -102,3 +102,9 @@ export {
   createLumyMcpHandler,
   createLumyMcpServer,
 } from './lumy-mcp';
+export {
+  classifyLumyTurn,
+  modelSupportsEffort,
+  pickFastModel,
+  type LumyTurnTier,
+} from './lumy-fast';

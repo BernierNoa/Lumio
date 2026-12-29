@@ -4,7 +4,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { CLAUDE_CAPABILITIES, type AdapterStartOptions } from '../src/adapter';
 import { FakeAdapter } from '../src/adapters/fake';
@@ -717,5 +717,155 @@ describe('MCP lumio_lumy + RPC WebSocket', () => {
     );
     await agentsClient.close();
     await client.close();
+  });
+});
+
+describe('Optimisations de latence Lumy', () => {
+  it('getProfile() retourne par défaut fastMode: true et fastModel: null', () => {
+    const p = lumy.getProfile();
+    expect(p.fastMode).toBe(true);
+    expect(p.fastModel).toBeNull();
+  });
+
+  it('updateProfile(fastMode/fastModel) met à jour sans fermer la session chaude', async () => {
+    const { session } = lumy.ensureMainSession();
+    let closes = 0;
+    const origClose = manager.close.bind(manager);
+    manager.close = async (id: string) => {
+      if (id === session.id) closes++;
+      return origClose(id);
+    };
+
+    const updated = await lumy.updateProfile({
+      fastMode: false,
+      fastModel: 'claude-haiku-5-5',
+    });
+    expect(updated.fastMode).toBe(false);
+    expect(updated.fastModel).toBe('claude-haiku-5-5');
+    expect(closes).toBe(0);
+  });
+
+  it('contextOf() reste stable à la minute près (identique à 10h01 et 10h02)', () => {
+    const { session } = lumy.ensureMainSession();
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date(2026, 4, 1, 10, 1, 0));
+      const ctx1 = lumy.contextOf(session.id);
+      vi.setSystemTime(new Date(2026, 4, 1, 10, 2, 0));
+      const ctx2 = lumy.contextOf(session.id);
+      expect(ctx1).toBeDefined();
+      expect(ctx1).toBe(ctx2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('routage rapide via startCore + session.send selon le type de message', async () => {
+    const TOKEN = 'lumy-fast-routing-token-0123456789';
+    const calls: Array<{ kind: 'setModel' | 'setFast'; value: unknown }> = [];
+    const adapterOptsList: Array<{ mcpScope?: unknown }> = [];
+    const inner = new FakeAdapter({ fixture: fixture('fake-chat.jsonl') });
+
+    const core: CoreHandle = await startCore({
+      dataDir: ':memory:',
+      token: TOKEN,
+      providersCheck: async () => [],
+      adapters: {
+        claude: {
+          engine: 'claude',
+          capabilities: CLAUDE_CAPABILITIES,
+          start: (o, sink) => {
+            const s = inner.start(o, sink);
+            const origSend = s.send.bind(s);
+            s.send = (t, media, opts) => {
+              adapterOptsList.push({ mcpScope: opts?.mcpScope });
+              origSend(t, media, opts);
+            };
+            const origSetModel = s.setModel.bind(s);
+            s.setModel = async (m) => {
+              calls.push({ kind: 'setModel', value: m });
+              return origSetModel(m);
+            };
+            s.setFast = async (fast) => {
+              calls.push({ kind: 'setFast', value: fast });
+            };
+            return s;
+          },
+        },
+      },
+    });
+
+    const ws = new WebSocket(`${core.url}?token=${TOKEN}`);
+    const events: Array<{ type?: string; event?: { type?: string; sessionId?: string } }> = [];
+    ws.on('message', (d) => events.push(JSON.parse(String(d))));
+    await new Promise<void>((res, rej) => {
+      ws.once('open', res);
+      ws.once('error', rej);
+    });
+
+    let seq = 0;
+    const call = <T = Record<string, unknown>>(type: string, body: Record<string, unknown> = {}) =>
+      new Promise<{ data: T }>((resolve, reject) => {
+        const id = `r-${++seq}`;
+        const onMsg = (raw: WebSocket.RawData) => {
+          const m = JSON.parse(String(raw)) as {
+            id?: string;
+            type?: string;
+            data?: T;
+            error?: { message?: string };
+          };
+          if (m.id !== id) return;
+          ws.off('message', onMsg);
+          if (m.type === 'error') reject(new Error(m.error?.message ?? 'ws error'));
+          else resolve({ data: m.data as T });
+        };
+        ws.on('message', onMsg);
+        ws.send(JSON.stringify({ id, type, ...body }));
+      });
+
+    try {
+      await call('lumy.updateProfile', {
+        patch: {
+          provider: 'claude',
+          model: 'claude-sonnet-4-6',
+          fastMode: true,
+          fastModel: 'claude-haiku-4-5',
+        },
+      });
+      const { data: openData } = await call<{ session: { id: string } }>('lumy.session');
+      const sid = openData.session.id;
+
+      const sendAndWait = async (text: string) => {
+        const before = events.filter((e) => e.type === 'event' && e.event?.sessionId === sid && e.event?.type === 'turn.completed').length;
+        await call('session.send', { sessionId: sid, text });
+        await waitFor(
+          () =>
+            events.filter((e) => e.type === 'event' && e.event?.sessionId === sid && e.event?.type === 'turn.completed').length >
+            before || undefined,
+          5000,
+          `turn.completed pour ${text}`,
+        );
+      };
+
+      // 1. Message simple -> fastModel + mcpScope === 'none'
+      await sendAndWait('Salut !');
+      expect(calls).toContainEqual({ kind: 'setModel', value: 'claude-haiku-4-5' });
+      expect(adapterOptsList.at(-1)?.mcpScope).toBe('none');
+
+      // 2. Action PC -> mcpScope === 'lumy_only'
+      calls.length = 0;
+      await sendAndWait('Monte le son');
+      expect(adapterOptsList.at(-1)?.mcpScope).toBe('lumy_only');
+
+      // 3. Message complexe -> modèle principal + setFast(false) + mcpScope === 'all'
+      calls.length = 0;
+      await sendAndWait('Analyse le code dans src/app.ts');
+      expect(calls).toContainEqual({ kind: 'setModel', value: 'claude-sonnet-4-6' });
+      expect(calls).toContainEqual({ kind: 'setFast', value: false });
+      expect(adapterOptsList.at(-1)?.mcpScope).toBe('all');
+    } finally {
+      ws.close();
+      await core.close();
+    }
   });
 });

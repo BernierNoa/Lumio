@@ -1,4 +1,5 @@
 import {
+  DEFAULT_MODELS_BY_PROVIDER,
   diffLumySnapshot,
   type LumySnapshot,
   HOME_TERMINAL_ID,
@@ -12,6 +13,7 @@ import {
   type ClientMessage,
   type Engine,
   type MemoryItemInfo,
+  type Provider,
   type ProviderStatus,
   type ServerMessage,
   type SessionInfo,
@@ -24,7 +26,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
-import type { AgentAdapter } from './adapter';
+import type { AdapterSendOptions, AgentAdapter } from './adapter';
 import { AgyAdapter } from './adapters/agy';
 import { OpenCodeAdapter } from './adapters/opencode';
 import { ProviderSetup, type SetupFetch } from './provider-setup';
@@ -69,6 +71,7 @@ import { SkillsService } from './skills';
 import { ChatProjectService } from './chat-projects';
 import { AgentService } from './agents';
 import { LumyService } from './lumy';
+import { classifyLumyTurn, modelSupportsEffort, pickFastModel } from './lumy-fast';
 import { LumyLive } from './lumy-live';
 import { PowerShellPc, type PcBackend } from './pc/host';
 import { LUMY_MCP_NAME, LUMY_MCP_PATH, createLumyMcpHandler } from './lumy-mcp';
@@ -227,6 +230,9 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       ? join(options.dataDir, 'providers-cache.json')
       : undefined;
   let statusValue: { at: number; providers: ProviderStatus[]; live: boolean } | undefined;
+  const modelsForProvider = (provider: Provider) =>
+    statusValue?.providers.find((p) => p.provider === provider)?.models ??
+    DEFAULT_MODELS_BY_PROVIDER[provider];
   let statusInflight: Promise<ProviderStatus[]> | undefined;
   let closed = false;
   if (providersCacheFile && existsSync(providersCacheFile)) {
@@ -479,6 +485,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     lumy: {
       contextOf: (sessionId) => ref.lumy?.contextOf(sessionId),
       isLumy: (sessionId) => ref.lumy?.isLumySession(sessionId) ?? false,
+      isMainSession: (sessionId) => ref.lumy?.isMainSession(sessionId) ?? false,
+      isFast: (sessionId) => ref.lumy?.isFastSession(sessionId) ?? false,
     },
     orchestrator: {
       contextOf: (session) => ref.orchestrator?.contextOf(session),
@@ -632,7 +640,12 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         launch.statuses.push({ name: WORKFLOWS_MCP_NAME, status: 'pending' });
         launch.secretValues.push(token);
       }
-      if (lumyAccess.mcp && bound.orchestratorUrl && !launch.servers[ORCHESTRATOR_MCP_NAME]) {
+      if (
+        lumyAccess.mcp &&
+        bound.orchestratorUrl &&
+        ref.orchestrator?.getConfig().workers.length &&
+        !launch.servers[ORCHESTRATOR_MCP_NAME]
+      ) {
         launch.servers[ORCHESTRATOR_MCP_NAME] = {
           type: 'http',
           url: bound.orchestratorUrl,
@@ -884,6 +897,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       return open.length > 0;
     },
     live: () => lumyLive,
+    modelsFor: modelsForProvider,
     pcControl: () => activePc() !== undefined,
     watched: () => wss.clients.size > 0,
     presence: () => settings.get().lumyPresence,
@@ -894,14 +908,18 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     },
     resumeSession: async (sid) => {
       const text = 'Le tour précédent s’est arrêté sur une erreur. Reprends là où tu en étais.';
-      await manager.prepareMcp(sid);
-      await manager.prepareMemory(sid, text);
+      await Promise.all([manager.prepareMcp(sid), manager.prepareMemory(sid, text)]);
       manager.send(sid, text);
     },
     putStagePreview: (html) => artifactPreviews.put(html),
     saveArtifact: (input) => artifactService.create(input),
   });
   ref.lumy = lumy;
+  const warmLumyMain = () => {
+    if (isFakeOnly || process.env['VITEST']) return;
+    const p = lumy.getProfile();
+    if (p.fastMode && p.mainSessionId) void manager.warm(p.mainSessionId);
+  };
   const agentsMcp = createAgentsMcpHandler({
     agents,
     secret: agentsSecret,
@@ -1383,17 +1401,26 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       case 'lumy.get':
         lumy.refreshLive();
         return { type: 'reply', id: m.id, command: m.type, data: { snapshot: lumy.snapshot() } };
-      case 'lumy.updateProfile':
+      case 'lumy.updateProfile': {
+        const profile = await lumy.updateProfile(m.patch);
+        warmLumyMain();
         return {
           type: 'reply',
           id: m.id,
           command: m.type,
-          data: { profile: await lumy.updateProfile(m.patch) },
+          data: { profile },
         };
-      case 'lumy.session':
-        return { type: 'reply', id: m.id, command: m.type, data: lumy.ensureMainSession() };
-      case 'lumy.resetSession':
-        return { type: 'reply', id: m.id, command: m.type, data: await lumy.resetMainSession() };
+      }
+      case 'lumy.session': {
+        const data = lumy.ensureMainSession();
+        warmLumyMain();
+        return { type: 'reply', id: m.id, command: m.type, data };
+      }
+      case 'lumy.resetSession': {
+        const data = await lumy.resetMainSession();
+        warmLumyMain();
+        return { type: 'reply', id: m.id, command: m.type, data };
+      }
       case 'lumy.task.create':
         return {
           type: 'reply',
@@ -1692,10 +1719,17 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           data: manager.get(m.sessionId, m.afterSeq),
         };
       case 'session.send': {
-        await manager.prepareMcp(m.sessionId);
-        await manager.prepareMemory(m.sessionId, m.text);
+        await Promise.all([
+          manager.prepareMcp(m.sessionId),
+          manager.prepareMemory(m.sessionId, m.text),
+        ]);
         const sess = repo.getSession(m.sessionId);
-        if (sess && sess.kind === 'code' && existsSync(sess.cwd)) {
+        if (
+          sess &&
+          sess.kind === 'code' &&
+          existsSync(sess.cwd) &&
+          !lumy.isLumySession(m.sessionId)
+        ) {
           const seqBefore = repo.getLastEventSeq(m.sessionId);
           const snap = await new WorktreeGit(sess.cwd)
             .createSnapshot(m.text.slice(0, 60))
@@ -1716,13 +1750,43 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
             }
           }
         }
-        manager.send(
-          m.sessionId,
-          m.text,
-          m.attachments,
-          m.media,
-          m.voiceMode ? { voiceMode: true } : undefined,
-        );
+        let sendOpts: { voiceMode?: boolean; adapterOpts?: AdapterSendOptions } | undefined =
+          m.voiceMode ? { voiceMode: true } : undefined;
+        if (sess && lumy.isMainSession(m.sessionId)) {
+          const profile = lumy.getProfile();
+          if (profile.fastMode) {
+            const tier = classifyLumyTurn(m.text, {
+              hasMedia: Boolean(m.media?.length),
+              hasAttachments: Boolean(m.attachments?.length),
+              voiceMode: Boolean(m.voiceMode),
+            });
+            const isSimple = tier !== 'complex';
+            const available = modelsForProvider(sess.provider);
+            const fastModel = pickFastModel(sess.provider, available, profile.fastModel);
+            const targetModel = isSimple && fastModel ? fastModel : profile.model;
+            const targetFast = isSimple && (!profile.effort || profile.effort === 'low');
+            await manager.applyTurnOverrides(
+              m.sessionId,
+              { fast: targetFast, ...(fastModel ? { model: targetModel } : {}) },
+              m.text,
+            );
+            const adapterOpts: AdapterSendOptions = {
+              mcpScope:
+                tier === 'simple_chat'
+                  ? 'none'
+                  : tier === 'simple_action'
+                    ? 'lumy_only'
+                    : 'all',
+              fastVariant:
+                targetFast &&
+                modelSupportsEffort(sess.provider, targetModel ?? fastModel, 'low', available)
+                  ? 'low'
+                  : null,
+            };
+            sendOpts = { ...(m.voiceMode ? { voiceMode: true } : {}), adapterOpts };
+          }
+        }
+        manager.send(m.sessionId, m.text, m.attachments, m.media, sendOpts);
         return { type: 'reply', id: m.id, command: m.type, data: {} };
       }
       case 'session.interrupt':

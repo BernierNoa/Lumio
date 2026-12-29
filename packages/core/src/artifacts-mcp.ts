@@ -47,12 +47,20 @@ const summarize = (a: ArtifactInfo): string =>
     a.shared ? 'partagé' : 'privé'
   } | mis à jour ${new Date(a.updatedAt).toISOString()}`;
 
+const importMcpServer = () => import('@modelcontextprotocol/sdk/server/mcp.js');
+const importStreamableHttp = () => import('@modelcontextprotocol/sdk/server/streamableHttp.js');
+let mcpModPromise: ReturnType<typeof importMcpServer> | undefined;
+let httpModPromise: ReturnType<typeof importStreamableHttp> | undefined;
+
+const loadMcpServer = () => (mcpModPromise ??= importMcpServer());
+const loadStreamableHttp = () => (httpModPromise ??= importStreamableHttp());
+
 export async function createArtifactsMcpServer(
   artifacts: ArtifactService,
   sessionId: string,
   onEvent?: (ev: ArtifactsMcpEvent) => void,
 ) {
-  const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
+  const { McpServer } = await loadMcpServer();
   const server = new McpServer({ name: ARTIFACTS_MCP_NAME, version: '1.0.0' });
   const fail = (e: unknown) => text(e instanceof Error ? e.message : String(e), true);
   /** Un agent ne lit et ne modifie que les artéfacts de sa propre conversation. */
@@ -211,8 +219,7 @@ export function createArtifactsMcpHandler(opts: {
       return true;
     }
     void (async () => {
-      const { StreamableHTTPServerTransport } =
-        await import('@modelcontextprotocol/sdk/server/streamableHttp.js');
+      const { StreamableHTTPServerTransport } = await loadStreamableHttp();
       const server = await createArtifactsMcpServer(opts.artifacts, sessionId, opts.onEvent);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
       res.on('close', () => {

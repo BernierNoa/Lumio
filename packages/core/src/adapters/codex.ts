@@ -6,7 +6,9 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import {
   CODEX_CAPABILITIES,
+  type AdapterMcpScope,
   type AdapterMedia,
+  type AdapterSendOptions,
   type AdapterSession,
   type AdapterSink,
   type AdapterStartOptions,
@@ -44,10 +46,12 @@ export class CodexAdapter implements AgentAdapter {
 class CodexSession implements AdapterSession {
   private readonly mapper: CodexEventMapper;
   private readonly mcpPrepared: CodexMcpPrepared | null;
+  private readonly mcpLumyPrepared: CodexMcpPrepared | null;
   private threadId: string | null;
   private mode: PermissionMode;
   private model: string | null;
   private effort: Effort | null;
+  private fast: boolean;
   private activeChild: ChildProcess | null = null;
   private interrupted = false;
   private closed = false;
@@ -62,8 +66,12 @@ class CodexSession implements AdapterSession {
     this.mode = start.permissionMode;
     this.model = start.model ?? null;
     this.effort = start.effort ?? null;
+    this.fast = Boolean(start.fast);
     const servers = start.mcpServers ?? {};
     this.mcpPrepared = Object.keys(servers).length ? prepareCodexMcp(servers) : null;
+    this.mcpLumyPrepared = servers['lumio_lumy']
+      ? prepareCodexMcp({ lumio_lumy: servers['lumio_lumy'] })
+      : null;
     if (Object.keys(servers).length) {
       this.sink.emit({
         type: 'mcp.status',
@@ -72,8 +80,14 @@ class CodexSession implements AdapterSession {
     }
   }
 
-  private buildEnv(): NodeJS.ProcessEnv {
-    const env = { ...(this.opts.env ?? process.env), ...(this.mcpPrepared?.extraEnv ?? {}) };
+  private buildEnv(mcpScope: AdapterMcpScope = 'all'): NodeJS.ProcessEnv {
+    const mcp =
+      mcpScope === 'none'
+        ? null
+        : mcpScope === 'lumy_only'
+          ? this.mcpLumyPrepared
+          : this.mcpPrepared;
+    const env = { ...(this.opts.env ?? process.env), ...(mcp?.extraEnv ?? {}) };
     if (this.opts.stripApiKey !== false) {
       delete env['OPENAI_API_KEY'];
     }
@@ -85,12 +99,22 @@ class CodexSession implements AdapterSession {
     return 'workspace-write';
   }
 
-  private buildArgs(prompt: string, imagePaths: readonly string[] = []): string[] {
+  private buildArgs(
+    prompt: string,
+    imagePaths: readonly string[] = [],
+    mcpScope: AdapterMcpScope = 'all',
+  ): string[] {
     const base = ['--json', '--skip-git-repo-check', '--ignore-user-config'];
     if (this.model) base.push('-m', this.model);
-    if (this.effort)
-      base.push('-c', `model_reasoning_effort="${this.effort === 'max' ? 'xhigh' : this.effort}"`);
-    if (this.mcpPrepared?.configArgs.length) base.push(...this.mcpPrepared.configArgs);
+    const eff = this.effort ?? (this.fast ? 'low' : null);
+    if (eff) base.push('-c', `model_reasoning_effort="${eff === 'max' ? 'xhigh' : eff}"`);
+    const mcp =
+      mcpScope === 'none'
+        ? null
+        : mcpScope === 'lumy_only'
+          ? this.mcpLumyPrepared
+          : this.mcpPrepared;
+    if (mcp?.configArgs.length) base.push(...mcp.configArgs);
     for (const img of imagePaths) base.push('-i', img);
 
     if (this.threadId) {
@@ -105,7 +129,7 @@ class CodexSession implements AdapterSession {
     return args;
   }
 
-  send(text: string, media?: readonly AdapterMedia[]): void {
+  send(text: string, media?: readonly AdapterMedia[], opts?: AdapterSendOptions): void {
     if (this.closed || this.activeChild) return;
     this.interrupted = false;
     this.mapper.resetTurn();
@@ -139,10 +163,11 @@ class CodexSession implements AdapterSession {
     }
     const baseText = text.trim() ? text : 'Analyse les pièces jointes ci-dessus.';
     const finalPrompt = pdfBlocks.length ? `${pdfBlocks.join('\n\n')}\n\n${baseText}` : baseText;
-    const args = this.buildArgs(finalPrompt, imagePaths);
+    const mcpScope = opts?.mcpScope ?? 'all';
+    const args = this.buildArgs(finalPrompt, imagePaths, mcpScope);
     const child = spawn(binary, args, {
       cwd: this.start.cwd,
-      env: this.buildEnv(),
+      env: this.buildEnv(mcpScope),
       stdio: ['ignore', 'pipe', 'pipe'],
       detached: process.platform !== 'win32',
       windowsHide: true,
@@ -219,13 +244,18 @@ class CodexSession implements AdapterSession {
     await Promise.resolve();
   }
 
-  async setModel(model: string): Promise<void> {
+  async setModel(model: string | null): Promise<void> {
     this.model = model;
     await Promise.resolve();
   }
 
   async setEffort(effort: Effort | null): Promise<void> {
     this.effort = effort;
+    await Promise.resolve();
+  }
+
+  async setFast(fast: boolean): Promise<void> {
+    this.fast = fast;
     await Promise.resolve();
   }
 
@@ -240,6 +270,7 @@ class CodexSession implements AdapterSession {
       this.activeChild = null;
     }
     this.mcpPrepared?.cleanup();
+    this.mcpLumyPrepared?.cleanup();
     await Promise.resolve();
   }
 }

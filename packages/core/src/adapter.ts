@@ -10,6 +10,15 @@ import type {
 } from '@lumio/protocol';
 import type { SdkMcpServer } from './mcp/launch';
 
+export type AdapterMcpScope = 'all' | 'lumy_only' | 'none';
+
+export interface AdapterSendOptions {
+  /** Filtre les serveurs MCP attachés pour ce tour (adaptateurs à spawn par tour : Codex, OpenCode). */
+  mcpScope?: AdapterMcpScope;
+  /** Force un effort/variant rapide pour ce tour si le modèle le supporte (OpenCode). */
+  fastVariant?: Effort | null;
+}
+
 /** Pièce jointe riche résolue par le cœur et transmise à l'adaptateur (image ou PDF). */
 export interface AdapterMedia {
   id: string;
@@ -28,6 +37,8 @@ export interface AdapterStartOptions {
   model?: string | null;
   /** Effort de réflexion (null/absent : défaut du modèle). */
   effort?: Effort | null;
+  /** Mode réactif : privilégie la latence minimale (désactive la réflexion longue par défaut). */
+  fast?: boolean;
   permissionMode: PermissionMode;
   /** Identifiant de session du moteur à reprendre (`resume`). */
   resume?: string | null;
@@ -67,12 +78,14 @@ export interface AdapterSink {
 /** Une session vivante d'un moteur (un process Claude Code, un rejeu de fixture…). */
 export interface AdapterSession {
   /** Ajoute un message utilisateur au flux d'entrée (streaming obligatoire), avec pièces jointes riches éventuelles. */
-  send(text: string, media?: readonly AdapterMedia[]): void;
+  send(text: string, media?: readonly AdapterMedia[], opts?: AdapterSendOptions): void;
   interrupt(): Promise<void>;
   setMode(mode: PermissionMode): Promise<void>;
-  setModel(model: string): Promise<void>;
+  setModel(model: string | null): Promise<void>;
   /** Change l'effort de réflexion (à partir du tour suivant). Absent : pas de réglage (Gemini : variantes de modèle). */
   setEffort?(effort: Effort | null): Promise<void>;
+  /** Active ou désactive le mode réactif à chaud (ex. extended thinking sur Claude, reasoning sur Codex/Ollama). */
+  setFast?(fast: boolean): Promise<void>;
   respondPermission(requestId: string, decision: PermissionDecision, message?: string): void;
   /** Compacte la conversation (capacité `compact`). */
   compact?(): void;

@@ -289,7 +289,7 @@ describe('effort de réflexion', () => {
   it('est enregistré à la création, modifiable, et transmis au moteur vivant', async () => {
     const seen: Array<string | null | undefined> = [];
     const adapter: AgentAdapter = {
-      engine: 'fake',
+      engine: 'claude',
       capabilities: CLAUDE_CAPABILITIES,
       start(opts: AdapterStartOptions): AdapterSession {
         seen.push(opts.effort);
@@ -313,5 +313,141 @@ describe('effort de réflexion', () => {
     expect(seen).toEqual(['high', 'low']);
     await mgr.setEffort(s.id, null);
     expect(mgr.get(s.id).session.effort).toBeNull();
+  });
+});
+
+describe('Optimisations de latence SessionManager', () => {
+  it('diffuse immédiatement le premier delta d’un messageId puis regroupe les suivants', async () => {
+    let capturedSink: AdapterSink | undefined;
+    const adapter: AgentAdapter = {
+      engine: 'claude',
+      capabilities: CLAUDE_CAPABILITIES,
+      start(_opts: AdapterStartOptions, sink: AdapterSink): AdapterSession {
+        capturedSink = sink;
+        return {
+          send: () => undefined,
+          interrupt: async () => undefined,
+          setMode: async () => undefined,
+          setModel: async () => undefined,
+          respondPermission: () => undefined,
+          close: async () => undefined,
+        };
+      },
+    };
+    const mgr = makeManager(repo, { claude: adapter }, undefined, { deltaCoalesceMs: 100 });
+    const rec = record(mgr);
+    const s = mgr.create({ ...params, engine: 'claude' });
+    mgr.send(s.id, 'go');
+    await waitFor(() => capturedSink, 2000, 'sink prêt');
+
+    const t0 = Date.now();
+    capturedSink!.emit({ type: 'message.delta', messageId: 'm1', text: 'A' });
+    // Le tout premier delta doit être diffusé immédiatement (< 50ms, sans attendre 100ms)
+    const first = rec.of(s.id).find((e) => e.type === 'message.delta');
+    expect(first).toMatchObject({ type: 'message.delta', messageId: 'm1', text: 'A' });
+    expect(Date.now() - t0).toBeLessThan(50);
+
+    // Les deltas suivants du même messageId sont regroupés
+    capturedSink!.emit({ type: 'message.delta', messageId: 'm1', text: 'B' });
+    capturedSink!.emit({ type: 'message.delta', messageId: 'm1', text: 'C' });
+    expect(rec.of(s.id).filter((e) => e.type === 'message.delta')).toHaveLength(1);
+
+    await waitFor(
+      () => rec.of(s.id).filter((e) => e.type === 'message.delta').length === 2 || undefined,
+      1000,
+      'deltas regroupés',
+    );
+    const deltas = rec.of(s.id).filter((e) => e.type === 'message.delta') as Array<
+      Extract<AgentEvent, { type: 'message.delta' }>
+    >;
+    expect(deltas[1]!.text).toBe('BC');
+  });
+
+  it('protège la session principale Lumy du reapIdleSessions avant 60 min', async () => {
+    const closed: number[] = [];
+    let seq = 0;
+    const adapter: AgentAdapter = {
+      engine: 'claude',
+      capabilities: CLAUDE_CAPABILITIES,
+      start(_opts: AdapterStartOptions, sink: AdapterSink): AdapterSession {
+        const tag = ++seq;
+        sink.setEngineSessionId(`eng-${tag}`);
+        return {
+          send: () => undefined,
+          interrupt: async () => undefined,
+          setMode: async () => undefined,
+          setModel: async () => undefined,
+          respondPermission: () => undefined,
+          close: async () => {
+            closed.push(tag);
+          },
+        };
+      },
+    };
+    let mainId = '';
+    const mgr = makeManager(repo, { claude: adapter }, undefined, {
+      idleCloseMs: 1000,
+      lumy: { contextOf: () => undefined, isMainSession: (id) => id === mainId },
+    });
+    const ordinary = mgr.create({ ...params, engine: 'claude' });
+    const main = mgr.create({ ...params, engine: 'claude', cwd: '/tmp/main' });
+    mainId = main.id;
+
+    mgr.start(ordinary.id);
+    mgr.start(main.id);
+
+    const now = Date.now();
+    mgr.reapIdleSessions(now + 10_000);
+    await waitFor(() => closed.includes(1) || undefined, 1000, 'ordinary fermé');
+    expect(closed).toContain(1);
+    expect(closed).not.toContain(2);
+
+    // Au-delà de 60 min, même la session principale est fermée
+    mgr.reapIdleSessions(now + 60 * 60_000 + 1000);
+    await waitFor(() => closed.includes(2) || undefined, 1000, 'main fermé');
+    expect(closed).toContain(2);
+  });
+
+  it('warm() préchauffe une session streaming et déduplique prepareMcp/prepareMemory', async () => {
+    let starts = 0;
+    let mcpCalls = 0;
+    let memCalls = 0;
+    const adapter: AgentAdapter = {
+      engine: 'claude',
+      capabilities: CLAUDE_CAPABILITIES,
+      start(): AdapterSession {
+        starts++;
+        return {
+          send: () => undefined,
+          interrupt: async () => undefined,
+          setMode: async () => undefined,
+          setModel: async () => undefined,
+          respondPermission: () => undefined,
+          close: async () => undefined,
+        };
+      },
+    };
+    const mgr = makeManager(repo, { claude: adapter }, undefined, {
+      mcp: {
+        resolveSession: async () => {
+          mcpCalls++;
+          await new Promise((r) => setTimeout(r, 20));
+          return { servers: {}, statuses: [], secretValues: [] };
+        },
+      },
+      memory: {
+        contextOf: () => 'mem',
+        prepareContext: async () => {
+          memCalls++;
+          await new Promise((r) => setTimeout(r, 20));
+          return 'mem';
+        },
+      },
+    });
+    const s = mgr.create({ ...params, engine: 'claude' });
+    await Promise.all([mgr.warm(s.id), mgr.warm(s.id)]);
+    expect(starts).toBe(1);
+    expect(mcpCalls).toBe(1);
+    expect(memCalls).toBe(1);
   });
 });

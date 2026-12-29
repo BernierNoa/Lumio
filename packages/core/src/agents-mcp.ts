@@ -55,12 +55,20 @@ function unknownAgentMessage(agents: AgentService, query: string): string {
   return `Agent inconnu : « ${query} ». Agents existants : ${names.join(', ') || 'aucun'}`;
 }
 
+const importMcpServer = () => import('@modelcontextprotocol/sdk/server/mcp.js');
+const importStreamableHttp = () => import('@modelcontextprotocol/sdk/server/streamableHttp.js');
+let mcpModPromise: ReturnType<typeof importMcpServer> | undefined;
+let httpModPromise: ReturnType<typeof importStreamableHttp> | undefined;
+
+const loadMcpServer = () => (mcpModPromise ??= importMcpServer());
+const loadStreamableHttp = () => (httpModPromise ??= importStreamableHttp());
+
 export async function createAgentsMcpServer(
   agents: AgentService,
   sessionId: string,
   mode: AgentsMcpMode = 'agent',
 ): Promise<McpServer> {
-  const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
+  const { McpServer } = await loadMcpServer();
   const server = new McpServer({ name: AGENTS_MCP_NAME, version: '1.0.0' });
 
   if (mode === 'chat' || mode === 'lumy') {
@@ -366,8 +374,7 @@ export function createAgentsMcpHandler(opts: {
       return true;
     }
     void (async () => {
-      const { StreamableHTTPServerTransport } =
-        await import('@modelcontextprotocol/sdk/server/streamableHttp.js');
+      const { StreamableHTTPServerTransport } = await loadStreamableHttp();
       const server = await createAgentsMcpServer(opts.agents, sessionId, mode);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
       res.on('close', () => {

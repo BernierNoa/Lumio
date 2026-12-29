@@ -7,7 +7,7 @@ import {
 } from 'react';
 import { useChat, useRuntime, useVoice } from '../chat/runtime';
 import { navigate, type Route } from '../router';
-import { IconClose } from '../shell/icons';
+import { IconClose, IconMic } from '../shell/icons';
 import type { VoicePhase } from '../voice/voice-controller';
 import { useLumy } from './hooks';
 import { LumyOrb } from './LumyOrb';
@@ -80,7 +80,9 @@ export function LumyFloatingOrb({ route }: { route: Route }) {
   const phase = useVoice((s) => s.phase);
   const muted = useVoice((s) => s.muted);
   const pttPressed = useVoice((s) => s.pttPressed);
-  const ptt = useChat((s) => s.settings.voiceInputMode === 'ptt');
+  const woken = useVoice((s) => s.woken);
+  const wakeListening = useVoice((s) => s.wakeListening);
+  const ptt = useChat((s) => s.settings.voiceInputMode === 'ptt') && !woken;
   const announcement = useVoice((s) => s.announcement);
   const ask = useVoice((s) => s.ask);
   const liveTranscript = useVoice((s) => s.liveTranscript);
@@ -101,7 +103,7 @@ export function LumyFloatingOrb({ route }: { route: Route }) {
 
   if ((route === 'lumy' && ask === null) || !snapshotLoaded || !profile || !status) return null;
 
-  const showOrb = showBySetting || voiceActive || announcement !== null || ask !== null;
+  const showOrb = showBySetting || voiceActive || wakeListening || announcement !== null || ask !== null;
   if (!showOrb) return null;
 
   const mode = resolvePresenceMode(status, phase);
@@ -332,6 +334,15 @@ export function LumyFloatingOrb({ route }: { route: Route }) {
           />
         )}
         <LumyOrb style={profile.orbStyle} status={orbStatus} size="md" showDot={false} />
+        {wakeListening && (
+          <span
+            data-testid="lumy-wake-indicator"
+            title="Micro ouvert : dis « Hey Lumy »"
+            className="absolute -bottom-0.5 -left-0.5 grid size-4 place-items-center rounded-full border border-line-strong bg-panel text-accent [&_svg]:size-2.5"
+          >
+            <IconMic />
+          </span>
+        )}
       </button>
     </div>
   );

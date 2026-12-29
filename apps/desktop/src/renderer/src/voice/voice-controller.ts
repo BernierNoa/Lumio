@@ -13,6 +13,7 @@ import type { ChatStore } from '../store';
 import { VoiceRecorder } from './audio-capture';
 import { VoicePlayer } from './audio-player';
 import { parseSpokenAnswer } from './spoken-answer';
+import { matchWakeWord } from './wake-word';
 import { StreamSentenceBuffer, cleanSpeechText } from './speech-stream';
 
 export type VoicePhase = 'idle' | 'listening' | 'transcribing' | 'thinking' | 'speaking' | 'error';
@@ -59,6 +60,13 @@ export interface VoiceUiState {
   /** Annonce spontanée de Lumy en cours de lecture. */
   announcement: string | null;
   ask: VoiceAsk | null;
+  /** Mot d'éveil activé sur cet appareil (jamais partagé : activer un PC n'ouvre pas le micro du téléphone). */
+  wakeEnabled: boolean;
+  /** Le micro de veille est ouvert. */
+  wakeListening: boolean;
+  wakeError: string | null;
+  /** Conversation ouverte à la voix : mains libres même en « appuyer pour parler ». */
+  woken: boolean;
   downloads: Record<string, VoiceDownloadProgress>;
   error: string | null;
 }
@@ -79,6 +87,10 @@ const INITIAL_STATE: VoiceUiState = {
   speakingMessageId: null,
   announcement: null,
   ask: null,
+  wakeEnabled: false,
+  wakeListening: false,
+  wakeError: null,
+  woken: false,
   downloads: {},
   error: null,
 };
@@ -91,6 +103,22 @@ const ANSWER_SILENCE_MS = 20_000;
 const ASK_VISIBLE_MS = 60_000;
 /** Au-delà, une phrase incomprise est une vraie phrase pour Lumy, pas un oui ou un non mal entendu. */
 const SHORT_ANSWER_WORDS = 3;
+
+const WAKE_KEY = 'lumio.wakeWord';
+/** Un appel suivi d'une demande tient largement dedans ; au-delà, c'est une conversation de fond. */
+const WAKE_MAX_MS = 15_000;
+const WAKE_SILENCE_MS = 800;
+/** Conversation ouverte à la voix : refermée après ce silence. */
+const WOKEN_IDLE_MS = 30_000;
+const WAKE_MAX_FAILURES = 3;
+
+function readWakeEnabled(): boolean {
+  try {
+    return window.localStorage.getItem(WAKE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 interface Announcement {
   text: string;
@@ -137,6 +165,20 @@ export class VoiceController {
   /** L'utilisateur a coupé la question pour y répondre tout de suite. */
   private answerNow = false;
   private askRetried = false;
+  /** Micro de veille, distinct de celui des conversations. */
+  private readonly wakeRecorder = new VoiceRecorder();
+  private wakeStarting = false;
+  private wakeBusy = false;
+  /** Dernier énoncé entendu pendant une transcription : le plus récent seul compte. */
+  private wakeNext: string | null = null;
+  private wakeFailures = 0;
+  /** Une seule fenêtre de Lumio écoute à la fois. */
+  private wakeLock: 'none' | 'asked' | 'held' = 'none';
+  private releaseWakeLock: (() => void) | null = null;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private onWake: ((rest: string) => Promise<void>) | null = null;
+  private readonly unsubSettings: () => void;
+  private disposed = false;
 
   constructor(
     private readonly client: CoreClient,
@@ -145,7 +187,7 @@ export class VoiceController {
   ) {
     this.player = new VoicePlayer((speaking) => {
       const active = this.state.voiceChatOpen || this.state.lumyVoiceActive;
-      const vad = this.store.getState().settings.voiceInputMode === 'vad';
+      const vad = this.vadMode;
       if (this.state.ask) {
         if (!speaking) return this.onAskSpoken();
         // Micro fermé pendant la question : son écho ne doit jamais passer pour une réponse.
@@ -179,6 +221,10 @@ export class VoiceController {
     });
 
     this.unsubClient = this.client.subscribe((m) => this.onServerMessage(m));
+    this.unsubSettings = this.store.subscribe((s, prev) => {
+      if (s.link !== prev.link) this.syncWake();
+      if (s.settings.voiceMicDeviceId !== prev.settings.voiceMicDeviceId) this.restartWake();
+    });
     this.refreshSystemVoices();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       window.speechSynthesis.onvoiceschanged = () => this.refreshSystemVoices();
@@ -193,14 +239,204 @@ export class VoiceController {
   };
 
   dispose(): void {
+    this.disposed = true;
     this.clearAnnouncements();
     this.closeVoiceChat();
+    this.syncWake();
+    this.unsubSettings();
     this.unsubClient?.();
   }
 
   private set(patch: Partial<VoiceUiState>): void {
     this.state = { ...this.state, ...patch };
     for (const l of this.listeners) l();
+    // Le niveau du micro change dix fois par seconde et n'influe sur rien ici.
+    if (Object.keys(patch).every((k) => k === 'level')) return;
+    this.syncWake();
+    this.syncIdle();
+  }
+
+  // ---------- mot d'éveil « Hey Lumy » ----------
+
+  /** Appelé au démarrage : sans gestionnaire, le micro de veille ne s'ouvre jamais. */
+  enableWake(handler: (rest: string) => Promise<void>): void {
+    this.onWake = handler;
+    this.set({ wakeEnabled: readWakeEnabled() });
+  }
+
+  setWakeEnabled(on: boolean): void {
+    try {
+      if (on) window.localStorage.setItem(WAKE_KEY, '1');
+      else window.localStorage.removeItem(WAKE_KEY);
+    } catch {
+      /* Stockage indisponible : le choix vaut pour cette session. */
+    }
+    this.wakeFailures = 0;
+    this.set({ wakeEnabled: on, wakeError: null });
+  }
+
+  /** Whisper et le modèle choisi sont installés sur la machine. */
+  get canWake(): boolean {
+    const { status } = this.state;
+    const model = this.store.getState().settings.voiceSttModel;
+    return !!status?.whisperInstalled && status.sttModels.some((m) => m.id === model && m.installed);
+  }
+
+  private get wakeWanted(): boolean {
+    const s = this.state;
+    return (
+      !this.disposed &&
+      s.wakeEnabled &&
+      s.wakeError === null &&
+      this.onWake !== null &&
+      this.store.getState().link === 'open' &&
+      this.canWake &&
+      !this.conversing &&
+      !s.dictating &&
+      !s.ask
+    );
+  }
+
+  /** Ouvre, met en pause ou ferme le micro de veille selon ce que fait la voix. */
+  private syncWake(): void {
+    this.syncWakeLock();
+    const wanted = this.wakeWanted && this.wakeLock === 'held';
+    if (!wanted) {
+      this.wakeNext = null;
+      if (this.wakeRecorder.active) this.wakeRecorder.stop();
+    } else if (!this.wakeRecorder.active) {
+      if (!this.wakeStarting) void this.startWake();
+      return;
+    } else this.wakeRecorder.setPaused(this.player.isSpeaking);
+    // Reste vrai pendant une annonce : l'analyse est en pause, mais le micro est bien ouvert.
+    if (this.state.wakeListening !== wanted) this.set({ wakeListening: wanted });
+  }
+
+  private syncWakeLock(): void {
+    const enabled = this.state.wakeEnabled && !this.disposed;
+    if (!enabled) {
+      // Rendu : la place n'est redemandée qu'une fois l'ancienne demande close (`finally`).
+      if (this.wakeLock === 'held') this.wakeLock = this.releaseWakeLock ? 'asked' : 'none';
+      this.releaseWakeLock?.();
+      this.releaseWakeLock = null;
+      return;
+    }
+    if (this.wakeLock !== 'none') return;
+    const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+    if (!locks) {
+      this.wakeLock = 'held';
+      return;
+    }
+    this.wakeLock = 'asked';
+    void locks
+      .request('lumio-wake-word', () => {
+        // Désactivé pendant l'attente : la place est rendue aussitôt.
+        if (!this.state.wakeEnabled || this.disposed) return;
+        return new Promise<void>((release) => {
+          this.releaseWakeLock = release;
+          this.wakeLock = 'held';
+          this.syncWake();
+        });
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        this.wakeLock = 'none';
+        this.syncWake();
+      });
+  }
+
+  private restartWake(): void {
+    if (this.wakeRecorder.active) this.wakeRecorder.stop();
+    if (this.state.wakeError) this.set({ wakeError: null });
+    else this.syncWake();
+  }
+
+  private async startWake(): Promise<void> {
+    this.wakeStarting = true;
+    const { voiceMicDeviceId } = this.store.getState().settings;
+    try {
+      await this.wakeRecorder.start({
+        ...(voiceMicDeviceId ? { deviceId: voiceMicDeviceId } : {}),
+        vad: true,
+        silenceMs: WAKE_SILENCE_MS,
+        maxMs: WAKE_MAX_MS,
+        onUtterance: (wav) => void this.hearWake(wav),
+      });
+    } catch (e) {
+      this.set({ wakeError: e instanceof Error ? e.message : 'Accès au microphone refusé.' });
+    } finally {
+      this.wakeStarting = false;
+    }
+    // Une conversation a pu commencer pendant l'ouverture du micro : il est alors refermé ici.
+    if (this.wakeRecorder.active || this.wakeWanted) this.syncWake();
+  }
+
+  private async hearWake(wav: string): Promise<void> {
+    if (this.wakeBusy) {
+      this.wakeNext = wav;
+      return;
+    }
+    this.wakeBusy = true;
+    try {
+      for (let next: string | null = wav; next && this.wakeWanted; ) {
+        this.wakeNext = null;
+        const { voiceLanguage, voiceSttModel } = this.store.getState().settings;
+        const r = await this.client.request(
+          {
+            type: 'voice.transcribe',
+            audioBase64: next,
+            language: voiceLanguage,
+            model: voiceSttModel,
+            background: true,
+          },
+          { timeoutMs: 60_000 },
+        );
+        this.wakeFailures = 0;
+        // Tout ce qui ne s'adresse pas à Lumy est oublié ici, sans être affiché ni enregistré.
+        const rest = r.command === 'voice.transcribe' ? matchWakeWord(r.data.text) : null;
+        if (rest !== null && this.wakeWanted) {
+          await this.onWake?.(rest);
+          return;
+        }
+        next = this.wakeNext;
+      }
+    } catch (e) {
+      this.wakeFailures++;
+      if (this.wakeFailures >= WAKE_MAX_FAILURES)
+        this.set({ wakeError: e instanceof Error ? e.message : String(e) });
+    } finally {
+      this.wakeBusy = false;
+    }
+  }
+
+  /** « Hey Lumy » entendu : ouvre la conversation, avec la demande si elle suivait l'appel. */
+  async wakeUp(sessionId: string, rest: string, ctx?: Partial<VoiceChatSendContext>): Promise<void> {
+    if (this.conversing) return;
+    await this.startLumyVoice(sessionId, ctx, true);
+    if (!this.state.lumyVoiceActive || !this.recorder.active) return;
+    if (rest) await this.sendTranscript(rest);
+    else this.say('Oui ?');
+  }
+
+  /** Conversation ouverte à la voix : personne n'est là pour cliquer, elle se referme seule. */
+  private syncIdle(): void {
+    const waiting =
+      this.state.woken && !this.state.muted && ['listening', 'idle', 'error'].includes(this.state.phase);
+    if (!waiting) {
+      if (this.idleTimer) clearTimeout(this.idleTimer);
+      this.idleTimer = null;
+    } else this.idleTimer ??= setTimeout(() => this.onIdle(), WOKEN_IDLE_MS);
+  }
+
+  private onIdle(): void {
+    this.idleTimer = null;
+    if (this.recorder.hearing || this.state.ask) this.syncIdle();
+    else this.stopLumyVoice();
+  }
+
+  /** Le micro détecte lui-même la parole (sinon : appuyer pour parler). */
+  private get vadMode(): boolean {
+    return this.state.woken || this.store.getState().settings.voiceInputMode === 'vad';
   }
 
   async refreshStatus(): Promise<VoiceStatus | null> {
@@ -346,7 +582,7 @@ export class VoiceController {
   }
 
   private get handsFree(): boolean {
-    return this.conversing && this.store.getState().settings.voiceInputMode === 'vad';
+    return this.conversing && this.vadMode;
   }
 
   private clearAskTimer(): void {
@@ -499,7 +735,7 @@ export class VoiceController {
       // Second clic pendant l'écoute : referme le micro.
       if (ask.listening) this.endAsk();
       else void this.listenForAnswer();
-    } else if (this.store.getState().settings.voiceInputMode === 'ptt') {
+    } else if (!this.vadMode) {
       if (this.state.pttPressed) void this.stopPtt();
       else if (!lumyVoiceActive && phase === 'speaking') this.stopSpeaking();
       else if (!lumyVoiceActive) void this.startLumyVoice(sessionId, ctx).then(() => this.startPtt());
@@ -565,6 +801,7 @@ export class VoiceController {
     this.set({
       voiceChatOpen: true,
       lumyVoiceActive: false,
+      woken: false,
       muted: false,
       liveTranscript: '',
       liveReply: '',
@@ -574,14 +811,17 @@ export class VoiceController {
     void this.refreshStatus();
     void this.refreshMics();
 
-    const settings = this.store.getState().settings;
-    if (settings.voiceInputMode === 'vad') {
+    if (this.vadMode) {
       await this.startVadLoop();
     }
   }
 
   /** Démarre la voix directe intégrée dans la présence JARVIS de Lumy (sans modale par-dessus). */
-  async startLumyVoice(sessionId: string, ctx?: Partial<VoiceChatSendContext>): Promise<void> {
+  async startLumyVoice(
+    sessionId: string,
+    ctx?: Partial<VoiceChatSendContext>,
+    woken = false,
+  ): Promise<void> {
     this.endAsk();
     this.sendCtx = { ...this.sendCtx, ...ctx, sessionId };
     this.activeSessionId = sessionId;
@@ -590,6 +830,7 @@ export class VoiceController {
     this.set({
       voiceChatOpen: false,
       lumyVoiceActive: true,
+      woken,
       muted: false,
       liveTranscript: '',
       liveReply: '',
@@ -599,8 +840,7 @@ export class VoiceController {
     void this.refreshStatus();
     void this.refreshMics();
 
-    const settings = this.store.getState().settings;
-    if (settings.voiceInputMode === 'vad') {
+    if (this.vadMode) {
       await this.startVadLoop();
     }
   }
@@ -614,6 +854,7 @@ export class VoiceController {
     this.sentenceBuffer.reset();
     this.set({
       lumyVoiceActive: false,
+      woken: false,
       phase: 'idle',
       level: 0,
       pttPressed: false,
@@ -634,6 +875,7 @@ export class VoiceController {
     this.set({
       voiceChatOpen: false,
       lumyVoiceActive: false,
+      woken: false,
       phase: 'idle',
       level: 0,
       pttPressed: false,
@@ -650,8 +892,7 @@ export class VoiceController {
       this.recorder.setPaused(true);
       if (this.state.phase === 'listening') this.set({ phase: 'idle', level: 0 });
     } else if (active) {
-      const settings = this.store.getState().settings;
-      if (settings.voiceInputMode === 'vad') {
+      if (this.vadMode) {
         if (!this.recorder.active) void this.startVadLoop();
         else this.recorder.setPaused(false);
         this.set({ phase: 'listening' });
@@ -769,7 +1010,11 @@ export class VoiceController {
       }
       return;
     }
+    await this.sendTranscript(text);
+  }
 
+  private async sendTranscript(text: string): Promise<void> {
+    this.recorder.setPaused(true);
     this.sentenceBuffer.reset();
     this.streamedForMessage = false;
     this.set({ liveTranscript: text, liveReply: '', phase: 'thinking' });
@@ -815,7 +1060,7 @@ export class VoiceController {
     if (!active || this.player.isSpeaking) return;
     this.recorder.setBargeIn(false);
     if (!this.state.muted) this.recorder.setPaused(false);
-    const listens = !this.state.muted && this.store.getState().settings.voiceInputMode === 'vad';
+    const listens = !this.state.muted && this.vadMode;
     this.set({ phase: listens ? 'listening' : 'idle' });
   }
 

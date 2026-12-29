@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { IconAudioLines, IconMic, IconPaperclip, IconSend, IconStop } from '../shell/icons';
 import { MEDIA_ACCEPT } from './media';
 import { MediaTray, useMediaAttachments } from './MediaTray';
-import { touchKeyboard, useIsMobile } from '../shell/mobile';
+import { autoFocusField, touchKeyboard, useIsMobile } from '../shell/mobile';
 
 export interface ComposerProps {
   disabled: boolean;
@@ -51,7 +51,7 @@ export function Composer({
 
   useEffect(() => {
     // Sur écran tactile, le focus ouvrirait le clavier virtuel à chaque conversation affichée.
-    if (!touchKeyboard()) ref.current?.focus();
+    autoFocusField(ref.current);
   }, [focusKey]);
 
   useEffect(() => {

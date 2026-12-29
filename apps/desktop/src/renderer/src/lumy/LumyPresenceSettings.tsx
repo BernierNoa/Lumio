@@ -93,8 +93,39 @@ export function LumyPresenceSettings() {
               </Field>
             </div>
           )}
+          <Toggle
+            checked={presence.autoListen}
+            testId="lumy-presence-auto-listen"
+            label="Ouvrir le micro après une question"
+            hint="Le micro s’ouvre seul quelques secondes pour ton oui ou ton non. Sinon, clique sur l’orbe pour répondre."
+            onChange={(v) => save({ autoListen: v })}
+          />
         </div>
       )}
+      <div role="group" aria-label="Ce que Lumy surveille" className="space-y-4">
+        <p className="text-sm font-medium text-fg">Ce que Lumy surveille</p>
+        <Toggle
+          checked={presence.watchSessions}
+          testId="lumy-presence-watch-sessions"
+          label="Sessions de code"
+          hint="Fin d’un long tour, erreur ou permission qui attend."
+          onChange={(v) => save({ watchSessions: v })}
+        />
+        <Toggle
+          checked={presence.watchCi}
+          testId="lumy-presence-watch-ci"
+          label="CI des pull requests"
+          hint="Vérifie toutes les 5 minutes les PR du Kanban et propose de corriger un échec."
+          onChange={(v) => save({ watchCi: v })}
+        />
+        <Toggle
+          checked={presence.watchQuota}
+          testId="lumy-presence-watch-quota"
+          label="Quotas"
+          hint="Prévient quand une limite d’abonnement est presque atteinte."
+          onChange={(v) => save({ watchQuota: v })}
+        />
+      </div>
     </>
   );
 }

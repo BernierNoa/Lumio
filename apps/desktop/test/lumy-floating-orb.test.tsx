@@ -16,6 +16,10 @@ let runtimeMock: {
   voice: {
     toggleLumyVoice: ReturnType<typeof vi.fn>;
     stopLumyVoice: ReturnType<typeof vi.fn>;
+    answerAsk: ReturnType<typeof vi.fn>;
+  };
+  controller: {
+    selectCode: ReturnType<typeof vi.fn>;
   };
 };
 
@@ -34,6 +38,7 @@ const VOICE_DEFAULTS: VoiceUiState = {
   liveReply: '',
   speakingMessageId: null,
   announcement: null,
+  ask: null,
   downloads: {},
   error: null,
 };
@@ -151,14 +156,26 @@ function mount(options: {
   const mainSessionId = vi.fn(async () => 'main-created');
   const toggleLumyVoice = vi.fn();
   const stopLumyVoice = vi.fn();
+  const answerAsk = vi.fn(async () => {});
+  const selectCode = vi.fn(async () => {});
   voiceState = { ...VOICE_DEFAULTS, ...options.voice };
   runtimeMock = {
     store,
     lumy: { store: lumyStore, mainSessionId },
-    voice: { toggleLumyVoice, stopLumyVoice },
+    voice: { toggleLumyVoice, stopLumyVoice, answerAsk },
+    controller: { selectCode },
   };
   const view = render(<LumyFloatingOrb route={options.route ?? 'chat'} />);
-  return { ...view, store, lumyStore, mainSessionId, toggleLumyVoice, stopLumyVoice };
+  return {
+    ...view,
+    store,
+    lumyStore,
+    mainSessionId,
+    toggleLumyVoice,
+    stopLumyVoice,
+    answerAsk,
+    selectCode,
+  };
 }
 
 beforeEach(() => {
@@ -272,5 +289,138 @@ describe('LumyFloatingOrb', () => {
       );
     });
     expect(screen.getByRole('status')).toHaveTextContent('Supprimer le dossier');
+  });
+
+  it('affiche la question complète avec les boutons Oui et Non', () => {
+    const text =
+      'La session « API » veut exécuter la commande : git push origin main --force-with-lease. Tu autorises ?';
+    mount({
+      voice: {
+        ask: {
+          id: 'ask-1',
+          text,
+          canApprove: true,
+          sessionId: null,
+          listening: true,
+        },
+      },
+    });
+    expect(screen.getByRole('status')).toHaveTextContent(text);
+    expect(screen.getByRole('status')).toHaveTextContent('Je t’écoute : oui ou non ?');
+    expect(screen.getByRole('button', { name: 'Oui' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Non' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Répondre à Lumy' })).toBeInTheDocument();
+  });
+
+  it('masque Oui quand canApprove est faux', () => {
+    mount({
+      voice: {
+        ask: {
+          id: 'ask-1',
+          text: 'Puis-je continuer ?',
+          canApprove: false,
+          sessionId: null,
+          listening: false,
+        },
+      },
+    });
+    expect(screen.queryByRole('button', { name: 'Oui' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Non' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('À valider à l’écran.');
+  });
+
+  it('affiche les autres aides selon listening et canApprove', () => {
+    mount({
+      voice: {
+        ask: {
+          id: 'ask-1',
+          text: 'Question ?',
+          canApprove: false,
+          sessionId: null,
+          listening: true,
+        },
+      },
+    });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Je t’écoute : dis non, ou réponds à l’écran.',
+    );
+  });
+
+  it('transmet les réponses Oui et Non à answerAsk', () => {
+    const view = mount({
+      voice: {
+        ask: {
+          id: 'ask-1',
+          text: 'Tu autorises ?',
+          canApprove: true,
+          sessionId: null,
+          listening: false,
+        },
+      },
+    });
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Clique sur l’orbe pour répondre à la voix.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Oui' }));
+    expect(view.answerAsk).toHaveBeenCalledWith('approved');
+    fireEvent.click(screen.getByRole('button', { name: 'Non' }));
+    expect(view.answerAsk).toHaveBeenCalledWith('rejected');
+  });
+
+  it('affiche la bulle et l’orbe même si floatingOrb est désactivé', () => {
+    mount({
+      floatingOrb: false,
+      voice: {
+        ask: {
+          id: 'ask-1',
+          text: 'Tu autorises ?',
+          canApprove: true,
+          sessionId: null,
+          listening: false,
+        },
+      },
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('Tu autorises ?');
+    expect(screen.getByRole('button', { name: 'Répondre à Lumy' })).toBeInTheDocument();
+  });
+
+  it('remplace l’annonce et la confirmation en attente sans doublon', () => {
+    mount({
+      snapshot: { status: 'waiting_approval', approvals: [makeApproval()] },
+      voice: {
+        lumyVoiceActive: true,
+        phase: 'listening',
+        announcement: 'Texte annoncé',
+        ask: {
+          id: 'ask-1',
+          text: 'Tu autorises ?',
+          canApprove: true,
+          sessionId: null,
+          listening: false,
+        },
+      },
+    });
+    const status = screen.getByRole('status');
+    expect(status).not.toHaveTextContent('Confirmation requise');
+    expect(status).not.toHaveTextContent('Texte annoncé');
+    expect(screen.getAllByText('Tu autorises ?')).toHaveLength(1);
+  });
+
+  it('« Voir la session » navigue vers code et sélectionne la session', () => {
+    const view = mount({
+      voice: {
+        ask: {
+          id: 'ask-1',
+          text: 'Tu autorises ?',
+          canApprove: true,
+          sessionId: 'code-42',
+          listening: false,
+        },
+      },
+    });
+    expect(screen.queryByRole('button', { name: 'Ouvrir Lumy' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Voir la session' }));
+    expect(window.location.hash).toBe('#/code');
+    expect(view.selectCode).toHaveBeenCalledWith('code-42');
   });
 });

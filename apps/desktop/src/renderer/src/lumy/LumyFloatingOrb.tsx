@@ -69,7 +69,7 @@ function pendingApprovalOf(approvals: readonly LumyApproval[] | undefined): Lumy
  * ou de l'interrompre depuis n'importe quel écran. Un micro ouvert reste toujours visible et coupable.
  */
 export function LumyFloatingOrb({ route }: { route: Route }) {
-  const { lumy, voice } = useRuntime();
+  const { lumy, voice, controller } = useRuntime();
   const snapshotLoaded = useLumy((s) => s.snapshot !== null);
   const profile = useLumy((s) => s.snapshot?.profile);
   const status = useLumy((s) => s.snapshot?.status);
@@ -82,6 +82,7 @@ export function LumyFloatingOrb({ route }: { route: Route }) {
   const pttPressed = useVoice((s) => s.pttPressed);
   const ptt = useChat((s) => s.settings.voiceInputMode === 'ptt');
   const announcement = useVoice((s) => s.announcement);
+  const ask = useVoice((s) => s.ask);
   const liveTranscript = useVoice((s) => s.liveTranscript);
   const liveReply = useVoice((s) => s.liveReply);
   const voiceError = useVoice((s) => s.error);
@@ -98,9 +99,9 @@ export function LumyFloatingOrb({ route }: { route: Route }) {
     moved: boolean;
   } | null>(null);
 
-  if (route === 'lumy' || !snapshotLoaded || !profile || !status) return null;
+  if ((route === 'lumy' && ask === null) || !snapshotLoaded || !profile || !status) return null;
 
-  const showOrb = showBySetting || voiceActive || announcement !== null;
+  const showOrb = showBySetting || voiceActive || announcement !== null || ask !== null;
   if (!showOrb) return null;
 
   const mode = resolvePresenceMode(status, phase);
@@ -108,25 +109,37 @@ export function LumyFloatingOrb({ route }: { route: Route }) {
     mode === 'waiting_approval' ? 'waiting_approval' : mode === 'idle' ? 'idle' : 'working';
   const name = profile.name;
   const busy = phase === 'speaking' || phase === 'thinking' || phase === 'transcribing';
-  const ariaLabel = pttPressed
-    ? `Envoyer à ${name}`
-    : busy
-    ? `Interrompre ${name}`
-    : voiceActive && phase === 'listening' && !ptt
-      ? 'Arrêter l’écoute'
-      : `Parler à ${name}`;
+  const ariaLabel =
+    ask && !busy
+      ? `Répondre à ${name}`
+      : pttPressed
+        ? `Envoyer à ${name}`
+        : busy
+          ? `Interrompre ${name}`
+          : voiceActive && phase === 'listening' && !ptt
+            ? 'Arrêter l’écoute'
+            : `Parler à ${name}`;
 
   const pendingApproval = pendingApprovalOf(approvals);
   const visibleApproval =
     pendingApproval && pendingApproval.id !== dismissedApprovalId ? pendingApproval : null;
-  const errorText = clickError ?? (voiceActive ? voiceError : null);
+  const errorText = clickError ?? (voiceActive || ask ? voiceError : null);
   const transcript = voiceActive ? liveTranscript.trim() : '';
   const reply = voiceActive ? tail(liveReply) : '';
-  const showApproval = visibleApproval !== null;
+  const showApproval = visibleApproval !== null && ask === null;
   const hasBubble =
-    voiceActive || announcement !== null || errorText !== null || showApproval;
+    voiceActive || announcement !== null || errorText !== null || showApproval || ask !== null;
   const approvalOnly =
     showApproval && !voiceActive && announcement === null && errorText === null;
+  const askHelp = ask
+    ? ask.listening
+      ? ask.canApprove
+        ? 'Je t’écoute : oui ou non ?'
+        : 'Je t’écoute : dis non, ou réponds à l’écran.'
+      : ask.canApprove
+        ? 'Clique sur l’orbe pour répondre à la voix.'
+        : 'À valider à l’écran.'
+    : null;
 
   const applyY = (next: number) => {
     const clamped = clampY(next);
@@ -213,14 +226,22 @@ export function LumyFloatingOrb({ route }: { route: Route }) {
       {hasBubble && (
         <div className="flex max-w-[18rem] flex-col gap-2 rounded-2xl border border-line-strong bg-panel/95 p-3 text-xs shadow-[var(--shadow-pop)] backdrop-blur-md">
           <div role="status" className="space-y-1.5">
-            {voiceActive && <p className="font-medium text-fg">{voiceLabel(phase, muted, ptt, pttPressed)}</p>}
-            {announcement !== null && (
+            {voiceActive && ask === null && (
+              <p className="font-medium text-fg">{voiceLabel(phase, muted, ptt, pttPressed)}</p>
+            )}
+            {ask && (
+              <>
+                <p className="max-h-40 overflow-y-auto break-words text-fg">{ask.text}</p>
+                {askHelp && <p className="text-fg-2">{askHelp}</p>}
+              </>
+            )}
+            {ask === null && announcement !== null && (
               <p className="line-clamp-3 break-words text-fg">{announcement}</p>
             )}
             {transcript && <p className="line-clamp-2 break-words text-fg-2">{transcript}</p>}
             {reply && <p className="line-clamp-3 break-words text-fg-2">{reply}</p>}
             {errorText !== null && <p className="break-words text-warn">{errorText}</p>}
-            {visibleApproval && (
+            {showApproval && visibleApproval && (
               <div>
                 <p className="font-medium text-warn">Confirmation requise</p>
                 <p className="line-clamp-2 text-fg">{visibleApproval.title}</p>
@@ -228,13 +249,47 @@ export function LumyFloatingOrb({ route }: { route: Route }) {
             )}
           </div>
           <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => navigate('lumy')}
-              className="rounded-lg px-2 py-1 font-medium text-accent hover:bg-panel-3"
-            >
-              Ouvrir Lumy
-            </button>
+            {ask && (
+              <>
+                {ask.canApprove && (
+                  <button
+                    type="button"
+                    onClick={() => void voice.answerAsk('approved')}
+                    className="rounded-lg bg-accent px-3 py-1 font-medium text-ink"
+                  >
+                    Oui
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => void voice.answerAsk('rejected')}
+                  className="rounded-lg border border-line-strong px-3 py-1 font-medium text-fg hover:bg-panel-3"
+                >
+                  Non
+                </button>
+              </>
+            )}
+            {ask && ask.sessionId !== null ? (
+              <button
+                type="button"
+                onClick={() => {
+                  const sessionId = ask.sessionId;
+                  navigate('code');
+                  if (sessionId !== null) void controller.selectCode(sessionId);
+                }}
+                className="rounded-lg px-2 py-1 font-medium text-accent hover:bg-panel-3"
+              >
+                Voir la session
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => navigate('lumy')}
+                className="rounded-lg px-2 py-1 font-medium text-accent hover:bg-panel-3"
+              >
+                Ouvrir Lumy
+              </button>
+            )}
             {voiceActive && (
               <button
                 type="button"

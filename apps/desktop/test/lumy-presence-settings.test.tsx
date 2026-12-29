@@ -67,6 +67,10 @@ describe('LumyPresenceSettings', () => {
         quietHours: true,
         quietStart: '22:30',
         quietEnd: '07:15',
+        watchSessions: true,
+        watchCi: true,
+        watchQuota: true,
+        autoListen: false,
       },
     });
     expect(screen.queryByTestId('lumy-presence-speech-options')).toBeNull();
@@ -111,6 +115,10 @@ describe('LumyPresenceSettings', () => {
         quietHours: false,
         quietStart: '21:15',
         quietEnd: '06:45',
+        watchSessions: true,
+        watchCi: true,
+        watchQuota: true,
+        autoListen: false,
       },
     });
     fireEvent.click(screen.getByTestId('lumy-presence-importance'));
@@ -125,7 +133,53 @@ describe('LumyPresenceSettings', () => {
         quietHours: false,
         quietStart: '21:15',
         quietEnd: '06:45',
+        watchSessions: true,
+        watchCi: true,
+        watchQuota: true,
+        autoListen: false,
       },
     });
+  });
+
+  it('chaque toggle de surveillance envoie l’objet lumyPresence complet avec le seul champ changé', () => {
+    const base: Partial<LumyPresenceSettings> = {
+      floatingOrb: true,
+      speech: true,
+      minImportance: 'high',
+      quietHours: true,
+      quietStart: '22:30',
+      quietEnd: '07:15',
+      watchSessions: true,
+      watchCi: true,
+      watchQuota: true,
+      autoListen: false,
+    };
+    const cases: Array<{
+      testId: string;
+      field: 'watchSessions' | 'watchCi' | 'watchQuota' | 'autoListen';
+      value: boolean;
+    }> = [
+      { testId: 'lumy-presence-watch-sessions', field: 'watchSessions', value: false },
+      { testId: 'lumy-presence-watch-ci', field: 'watchCi', value: false },
+      { testId: 'lumy-presence-watch-quota', field: 'watchQuota', value: false },
+      { testId: 'lumy-presence-auto-listen', field: 'autoListen', value: true },
+    ];
+    for (const { testId, field, value } of cases) {
+      cleanup();
+      const { updateSettings } = mount(base);
+      fireEvent.click(screen.getByTestId(testId));
+      expect(updateSettings).toHaveBeenCalledTimes(1);
+      expect(updateSettings).toHaveBeenCalledWith({
+        lumyPresence: { ...DEFAULT_LUMY_PRESENCE, ...base, [field]: value },
+      });
+    }
+  });
+
+  it('garde les toggles de surveillance visibles et masque autoListen quand speech est false', () => {
+    mount({ speech: false });
+    expect(screen.getByTestId('lumy-presence-watch-sessions')).toBeInTheDocument();
+    expect(screen.getByTestId('lumy-presence-watch-ci')).toBeInTheDocument();
+    expect(screen.getByTestId('lumy-presence-watch-quota')).toBeInTheDocument();
+    expect(screen.queryByTestId('lumy-presence-auto-listen')).toBeNull();
   });
 });

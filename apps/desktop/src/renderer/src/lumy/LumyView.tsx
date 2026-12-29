@@ -293,6 +293,7 @@ export function LumyView() {
 
   const toggleVoice = useCallback(() => {
     if (!sessionId || !snapshot) return;
+    if (voice.getState().ask) return voice.toggleLumyVoice(sessionId);
     if (isSpeaking || isBusy) {
       voice.interrupt();
       return;
@@ -329,7 +330,7 @@ export function LumyView() {
         const tag = (e.target as HTMLElement | null)?.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
         e.preventDefault();
-        if (settings.voiceInputMode === 'ptt') {
+        if (settings.voiceInputMode === 'ptt' && !(voice.getState().ask && !voiceActive)) {
           if (!voiceActive && sessionId && snapshot) {
             void voice
               .startLumyVoice(sessionId, {

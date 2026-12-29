@@ -239,7 +239,7 @@ export function Message({
           />
         )}
         {!item.streaming && item.text.trim() && (
-          <div className="mt-2.5 flex items-center gap-1 opacity-75 transition-opacity group-hover/assistant:opacity-100">
+          <div className="mt-2.5 flex items-center gap-1 opacity-75 transition-opacity group-hover/assistant:opacity-100 pointer-coarse:opacity-100 max-md:opacity-100">
             <button
               type="button"
               onClick={() => {
@@ -249,7 +249,7 @@ export function Message({
                 });
               }}
               aria-label={copied ? 'Réponse copiée' : 'Copier la réponse'}
-              className="inline-flex h-6.5 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-fg-2 transition hover:bg-panel-3 hover:text-fg [&_svg]:size-3.5"
+              className="inline-flex h-6.5 items-center gap-1 rounded-lg px-2 text-[11px] font-medium text-fg-2 transition hover:bg-panel-3 hover:text-fg [&_svg]:size-3.5 max-md:min-h-9 max-md:px-2.5"
             >
               {copied ? <IconCheck /> : <IconCopy />}
               {copied ? 'Copié' : 'Copier'}
@@ -261,7 +261,7 @@ export function Message({
                 aria-label={speaking ? 'Arrêter la lecture' : 'Écouter la réponse'}
                 title={speaking ? 'Arrêter la lecture' : 'Écouter avec la voix de Lumio'}
                 data-testid="msg-speak"
-                className={`inline-flex h-6.5 items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition [&_svg]:size-3.5 ${
+                className={`inline-flex h-6.5 items-center gap-1 rounded-lg px-2 text-[11px] font-medium transition [&_svg]:size-3.5 max-md:min-h-9 max-md:px-2.5 ${
                   speaking
                     ? 'bg-accent/15 text-accent'
                     : 'text-fg-2 hover:bg-panel-3 hover:text-fg'
@@ -710,7 +710,7 @@ export function ConversationView({
   return (
     <>
       {!embedded && (
-        <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-line/65 px-4">
+        <header className="flex h-12 shrink-0 items-center gap-2.5 border-b border-line/65 px-4 max-md:px-3 max-md:gap-1.5">
           {listCollapsed && onToggleList && (
             <button
               type="button"

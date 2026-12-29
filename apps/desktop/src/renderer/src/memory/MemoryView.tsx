@@ -58,7 +58,7 @@ function Switch({
       aria-label={label}
       data-testid={testId}
       onClick={onToggle}
-      className={`relative h-6 w-11 shrink-0 rounded-full border transition ${checked ? 'border-accent bg-accent-btn' : 'border-line bg-panel-3'}`}
+      className={`relative h-6 w-11 shrink-0 rounded-full border transition max-md:before:absolute max-md:before:-inset-2.5 max-md:before:content-[''] ${checked ? 'border-accent bg-accent-btn' : 'border-line bg-panel-3'}`}
     >
       <span
         className={`absolute top-0.5 size-4.5 rounded-full bg-fg transition-all ${checked ? 'left-[22px]' : 'left-0.5'}`}
@@ -165,7 +165,7 @@ function Row({
         checked={selected}
         onChange={onToggleSelect}
         aria-label="Sélectionner ce fait"
-        className="mt-1.5 size-3.5 shrink-0 cursor-pointer accent-[var(--accent)] opacity-40 transition group-hover:opacity-100 checked:opacity-100"
+        className="mt-1.5 size-3.5 max-md:size-5 shrink-0 cursor-pointer accent-[var(--accent)] opacity-40 transition group-hover:opacity-100 checked:opacity-100"
       />
       <button
         type="button"
@@ -173,7 +173,7 @@ function Row({
         aria-pressed={item.pinned}
         aria-label={item.pinned ? 'Désépingler' : 'Épingler (toujours injecté en priorité)'}
         title={item.pinned ? 'Épinglé dans le bloc Core' : 'Épingler'}
-        className={`mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md text-xs transition hover:bg-panel-3 ${item.pinned ? 'text-accent' : 'text-fg-2 opacity-50 hover:opacity-100'}`}
+        className={`mt-0.5 flex size-6 max-md:size-10 shrink-0 items-center justify-center rounded-md text-xs transition hover:bg-panel-3 ${item.pinned ? 'text-accent' : 'text-fg-2 opacity-50 hover:opacity-100'}`}
       >
         ★
       </button>
@@ -208,7 +208,7 @@ function Row({
           )}
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-1 opacity-0 transition group-hover:opacity-100 pointer-coarse:opacity-100 focus-within:opacity-100">
+      <div className="flex shrink-0 items-center gap-1 opacity-0 transition group-hover:opacity-100 pointer-coarse:opacity-100 max-md:opacity-100 focus-within:opacity-100">
         <button
           type="button"
           onClick={() => {
@@ -218,7 +218,7 @@ function Row({
             setImportance(item.importance);
             setEditing(true);
           }}
-          className="rounded-lg px-2 py-1 text-xs text-fg-2 hover:bg-panel-3 hover:text-fg"
+          className="rounded-lg px-2 py-1 max-md:min-h-10 max-md:px-3 text-xs text-fg-2 hover:bg-panel-3 hover:text-fg"
         >
           Modifier
         </button>
@@ -226,7 +226,7 @@ function Row({
           type="button"
           onClick={() => void memory.remove(item.id)}
           aria-label="Oublier ce fait"
-          className="flex size-8 items-center justify-center rounded-lg text-fg-2 hover:bg-panel-3 hover:text-danger"
+          className="flex size-8 max-md:size-10 items-center justify-center rounded-lg text-fg-2 hover:bg-panel-3 hover:text-danger"
         >
           <IconTrash />
         </button>
@@ -618,7 +618,7 @@ export function MemoryView() {
         )}
 
         {/* Onglets */}
-        <div className="mt-6 inline-flex flex-wrap gap-0.5 rounded-lg border border-line/70 bg-panel-2/90 p-0.5 text-xs">
+        <div className="mt-6 inline-flex flex-wrap gap-0.5 rounded-lg border border-line/70 bg-panel-2/90 p-0.5 text-xs max-md:flex max-md:w-full max-md:flex-nowrap max-md:overflow-x-auto no-scrollbar">
           {(
             [
               ['active', `Souvenirs (${items.length})`],
@@ -631,7 +631,7 @@ export function MemoryView() {
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`rounded-md px-3 py-1.5 font-medium transition-colors ${
+              className={`rounded-md px-3 py-1.5 max-md:min-h-10 max-md:shrink-0 max-md:whitespace-nowrap font-medium transition-colors ${
                 tab === id
                   ? 'bg-panel-3 text-fg shadow-xs'
                   : 'text-fg-2 hover:text-fg'
@@ -731,11 +731,11 @@ export function MemoryView() {
               </Button>
             </div>
 
-            <div className="mt-3 flex flex-wrap gap-1.5 text-xs">
+            <div className="mt-3 flex flex-wrap gap-1.5 text-xs max-md:flex-nowrap max-md:overflow-x-auto no-scrollbar">
               <button
                 type="button"
                 onClick={() => setCatFilter('all')}
-                className={`rounded-full border px-2.5 py-0.5 transition ${catFilter === 'all' ? 'border-accent bg-accent/15 text-accent' : 'border-line text-fg-2 hover:text-fg'}`}
+                className={`rounded-full border px-2.5 py-0.5 max-md:min-h-9 max-md:shrink-0 max-md:px-3 transition ${catFilter === 'all' ? 'border-accent bg-accent/15 text-accent' : 'border-line text-fg-2 hover:text-fg'}`}
               >
                 Toutes ({items.length})
               </button>
@@ -747,7 +747,7 @@ export function MemoryView() {
                     key={c}
                     type="button"
                     onClick={() => setCatFilter(c)}
-                    className={`rounded-full border px-2.5 py-0.5 transition ${catFilter === c ? 'border-accent bg-accent/15 text-accent' : 'border-line text-fg-2 hover:text-fg'}`}
+                    className={`rounded-full border px-2.5 py-0.5 max-md:min-h-9 max-md:shrink-0 max-md:px-3 transition ${catFilter === c ? 'border-accent bg-accent/15 text-accent' : 'border-line text-fg-2 hover:text-fg'}`}
                   >
                     {MEMORY_CATEGORY_LABELS[c]} ({count})
                   </button>

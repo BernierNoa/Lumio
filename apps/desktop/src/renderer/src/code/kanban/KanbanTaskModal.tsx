@@ -77,7 +77,7 @@ export function KanbanTaskModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade max-md:items-end max-md:p-0"
       onClick={onCancel}
     >
       <div
@@ -85,7 +85,7 @@ export function KanbanTaskModal({
         aria-modal="true"
         aria-labelledby="kanban-task-modal-title"
         data-testid="kanban-task-modal"
-        className="w-full max-w-lg rounded-2xl border border-line-strong bg-panel p-5 shadow-[var(--shadow-pop)] lumio-pop"
+        className="w-full max-w-lg rounded-2xl border border-line-strong bg-panel p-5 shadow-[var(--shadow-pop)] lumio-pop max-md:max-h-[90dvh] max-md:overflow-y-auto max-md:rounded-t-2xl max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pb-[calc(env(safe-area-inset-bottom)+1.25rem)] max-md:lumy-sheet"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           if (e.key === 'Escape') onCancel();
@@ -119,7 +119,7 @@ export function KanbanTaskModal({
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Ex. Ajouter la pagination sur GET /api/items"
               data-testid="kanban-task-title"
-              className="mt-1"
+              className="mt-1 max-md:text-base"
             />
           </div>
 
@@ -134,11 +134,11 @@ export function KanbanTaskModal({
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Décris le comportement attendu, les fichiers concernés, les cas limites et les tests à écrire…"
               data-testid="kanban-task-description"
-              className="mt-1 w-full rounded-lg border border-line bg-panel-2 px-3 py-2 text-sm text-fg placeholder:text-fg-2/60 focus:border-accent focus:outline-none"
+              className="mt-1 w-full rounded-lg border border-line bg-panel-2 px-3 py-2 text-sm text-fg placeholder:text-fg-2/60 focus:border-accent focus:outline-none max-md:text-base"
             />
           </div>
 
-          <div className="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
+          <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
             <div>
               <label htmlFor="kanban-priority" className="block text-xs font-medium text-fg-2">
                 Priorité
@@ -148,7 +148,7 @@ export function KanbanTaskModal({
                 value={priority}
                 onChange={(e) => setPriority(e.target.value as KanbanPriority)}
                 data-testid="kanban-task-priority"
-                className="mt-1 h-9 w-full rounded-lg border border-line bg-panel-2 px-2.5 text-sm text-fg"
+                className="mt-1 h-9 w-full rounded-lg border border-line bg-panel-2 px-2.5 text-sm text-fg max-md:text-base"
               >
                 <option value="high">Haute</option>
                 <option value="medium">Moyenne</option>
@@ -168,12 +168,12 @@ export function KanbanTaskModal({
                 onChange={(e) =>
                   setMaxRetries(Math.min(10, Math.max(0, Number(e.target.value) || 0)))
                 }
-                className="mt-1 h-9 w-full rounded-lg border border-line bg-panel-2 px-2.5 text-sm text-fg"
+                className="mt-1 h-9 w-full rounded-lg border border-line bg-panel-2 px-2.5 text-sm text-fg max-md:text-base"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-2.5 max-sm:grid-cols-1">
+          <div className="grid grid-cols-3 gap-2.5 max-md:grid-cols-1">
             <div>
               <label htmlFor="kanban-provider" className="block text-xs font-medium text-fg-2">
                 Fournisseur
@@ -186,7 +186,7 @@ export function KanbanTaskModal({
                   setProvider(next);
                   setModel('');
                 }}
-                className="mt-1 h-9 w-full rounded-lg border border-line bg-panel-2 px-2 text-xs text-fg"
+                className="mt-1 h-9 w-full rounded-lg border border-line bg-panel-2 px-2 text-xs text-fg max-md:text-base"
               >
                 <option value="">Défaut ({PROVIDER_INFO[settings.defaultCodeProvider].short})</option>
                 {enabledProviders.map((p) => (
@@ -205,7 +205,7 @@ export function KanbanTaskModal({
                 value={model}
                 disabled={!provider}
                 onChange={(e) => setModel(e.target.value)}
-                className="mt-1 h-9 w-full rounded-lg border border-line bg-panel-2 px-2 text-xs text-fg disabled:opacity-50"
+                className="mt-1 h-9 w-full rounded-lg border border-line bg-panel-2 px-2 text-xs text-fg disabled:opacity-50 max-md:text-base"
               >
                 <option value="">Défaut</option>
                 {models.map((m) => (
@@ -223,7 +223,7 @@ export function KanbanTaskModal({
                 id="kanban-effort"
                 value={effort}
                 onChange={(e) => setEffort(e.target.value as Effort | '')}
-                className="mt-1 h-9 w-full rounded-lg border border-line bg-panel-2 px-2 text-xs text-fg"
+                className="mt-1 h-9 w-full rounded-lg border border-line bg-panel-2 px-2 text-xs text-fg max-md:text-base"
               >
                 <option value="">Défaut</option>
                 {EFFORT_ORDER.map((ef) => (

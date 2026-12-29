@@ -40,13 +40,14 @@ function WorktreeMergeDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 max-md:items-end max-md:p-0"
       role="dialog"
       aria-modal="true"
       aria-labelledby="worktree-merge-title"
       data-testid="worktree-merge-modal"
     >
-      <div className="w-full max-w-lg rounded-xl border border-line bg-panel p-5 shadow-2xl">
+      <div className="w-full max-w-lg rounded-xl border border-line bg-panel p-5 shadow-2xl max-md:max-h-[90dvh] max-md:overflow-y-auto max-md:rounded-t-2xl max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pb-[calc(env(safe-area-inset-bottom)+1.25rem)] max-md:[animation:lumy-sheet-in_0.26s_var(--ease-out)_both]">
+        <div aria-hidden className="mx-auto -mt-2 mb-3 h-1 w-10 rounded-full bg-line-strong md:hidden" />
         <h2 id="worktree-merge-title" className="text-base font-semibold text-fg">
           Fusionner les branches d’agents sur « {prompt.targetBranch} »
         </h2>

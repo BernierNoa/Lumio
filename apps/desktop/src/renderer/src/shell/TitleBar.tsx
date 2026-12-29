@@ -135,10 +135,31 @@ export function TitleBar({ route }: { route: Route }) {
 
   const toggleHint = displayKeys('Ctrl+Maj+H', platform);
 
+  // Mobile web sans barre retour (la barre est masquée) : réserve la zone sûre du haut (encoche, Dynamic Island
+  // en PWA). Hauteur 0 dans un navigateur classique ; rendu hors du header car celui-ci est masqué.
+  const safeTopSpacer =
+    web && !back ? (
+      <div aria-hidden className="h-[env(safe-area-inset-top)] shrink-0 bg-bg md:hidden" />
+    ) : null;
+
+  // Recherche tactile sur la barre retour mobile : ouvre la palette de commandes (Spotlight).
+  const mobileSearch = back ? (
+    <button
+      type="button"
+      data-testid="mobile-search"
+      aria-label="Rechercher"
+      onClick={() => store.actions.setOverlay('palette')}
+      className="ml-auto flex size-11 shrink-0 items-center justify-center rounded-lg text-fg-2 active:bg-panel-3 md:hidden [&_svg]:size-5"
+    >
+      <IconSearch />
+    </button>
+  ) : null;
+
   // Mode réduit sur bureau : 0 px avec languette flottante en mode web, ou micro-bandeau 28 px sous Electron.
   if (collapsed) {
     return (
       <>
+        {safeTopSpacer}
         {/* Mobile (< 768 px) conserve son en-tête retour habituel. */}
         {back && (
           <header className="relative z-30 flex box-content h-12 shrink-0 items-center border-b border-line/80 bg-panel-2 px-3 pt-[env(safe-area-inset-top)] select-none md:hidden">
@@ -151,6 +172,7 @@ export function TitleBar({ route }: { route: Route }) {
               <IconArrowLeft />
               {listName}
             </button>
+            {mobileSearch}
           </header>
         )}
 
@@ -252,6 +274,8 @@ export function TitleBar({ route }: { route: Route }) {
   }
 
   return (
+    <>
+    {safeTopSpacer}
     <header
       className={`relative z-30 flex h-[52px] shrink-0 items-center select-none max-md:box-content max-md:h-12 max-md:border-b max-md:border-line/80 max-md:bg-panel-2 max-md:pt-[env(safe-area-inset-top)] ${web && !back ? 'max-md:hidden' : ''}`}
       style={!web ? ({ WebkitAppRegion: 'drag' } as React.CSSProperties) : undefined}
@@ -285,6 +309,7 @@ export function TitleBar({ route }: { route: Route }) {
             </>
           )}
         </div>
+        {mobileSearch}
 
         {/* Centre : Dock segmenté des 5 espaces + lanceur Bento « Outils » */}
         <nav
@@ -532,5 +557,6 @@ export function TitleBar({ route }: { route: Route }) {
         </div>
       </div>
     </header>
+    </>
   );
 }

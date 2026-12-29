@@ -160,7 +160,7 @@ export function CodeComposer(p: CodeComposerProps) {
   }
 
   return (
-    <div className="bg-gradient-to-t from-bg via-bg/95 to-transparent px-4 pt-3 pb-4 max-md:px-2 max-md:pt-2 max-md:pb-2">
+    <div className="bg-gradient-to-t from-bg via-bg/95 to-transparent px-4 pt-3 pb-4 max-md:px-2 max-md:pt-2 max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
       <div className="relative mx-auto max-w-3xl">
         {popupOpen && (
           <ul
@@ -243,7 +243,7 @@ export function CodeComposer(p: CodeComposerProps) {
             className="max-h-[200px] min-h-9 flex-1 resize-none bg-transparent px-1 py-1 text-sm leading-relaxed text-fg outline-none placeholder:text-fg-2/75 disabled:opacity-60 max-md:max-h-[40dvh]"
           />
           <div className="flex items-center justify-between gap-2 pt-0.5">
-            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 max-md:flex-nowrap max-md:overflow-x-auto max-md:[scrollbar-width:none] max-md:[&>*]:shrink-0">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 max-md:gap-1.5 max-md:flex-wrap max-md:[&>*]:shrink-0">
               {p.onUploadMedia && (
                 <>
                   <button
@@ -253,7 +253,7 @@ export function CodeComposer(p: CodeComposerProps) {
                     aria-label="Joindre une image ou un PDF"
                     title="Joindre une image ou un PDF (ou colle une image avec Ctrl+V)"
                     data-testid="code-attach-media"
-                    className="flex size-7 shrink-0 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg disabled:opacity-50"
+                    className="flex size-7 shrink-0 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg disabled:opacity-50 max-md:size-11"
                   >
                     <IconPaperclip />
                   </button>
@@ -292,7 +292,7 @@ export function CodeComposer(p: CodeComposerProps) {
                 size="sm"
                 onClick={p.onStop}
                 aria-label="Arrêter la réponse"
-                className="h-8 shrink-0 rounded-lg px-2.5"
+                className="h-8 shrink-0 rounded-lg px-2.5 max-md:min-h-10"
               >
                 <IconStop />
                 Stop
@@ -304,7 +304,7 @@ export function CodeComposer(p: CodeComposerProps) {
                 onClick={submit}
                 disabled={!canSend}
                 aria-label="Envoyer"
-                className="size-8 shrink-0 rounded-lg p-0"
+                className="size-8 shrink-0 rounded-lg p-0 max-md:size-11"
               >
                 <IconSend />
               </Button>

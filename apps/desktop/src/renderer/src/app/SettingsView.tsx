@@ -60,7 +60,7 @@ const EFFORT_CHOICES: ReadonlyArray<{ value: '' | Effort; label: string }> = [
 ];
 
 const selectCls =
-  'h-8.5 rounded-lg border border-line/80 bg-panel-2/90 px-2.5 text-sm text-fg transition hover:border-line-strong focus-visible:border-accent focus-visible:outline-none';
+  'h-8.5 max-md:h-11 max-md:w-full max-md:text-base rounded-lg border border-line/80 bg-panel-2/90 px-2.5 text-sm text-fg transition hover:border-line-strong focus-visible:border-accent focus-visible:outline-none';
 
 /** Options d'un `<select>` natif, regroupées en `<optgroup>` quand les modèles déclarent un `group`. */
 function ModelOptions({ models }: { models: readonly ProviderModelInfo[] }) {
@@ -340,7 +340,7 @@ export function SettingsView() {
 
           {section === 'providers' && (
             <>
-              <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center justify-between gap-4 max-md:flex-wrap max-md:gap-2">
                 <h1 className="text-lg font-semibold">Fournisseurs et modèles</h1>
                 <Button
                   variant="ghost"
@@ -366,7 +366,7 @@ export function SettingsView() {
                   title="Fournisseur et modèle par défaut — Chat"
                   hint="Utilisés pour toute nouvelle conversation dans l’onglet Chat."
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 max-md:flex-col max-md:w-full max-md:items-stretch">
                     <select
                       aria-label="Fournisseur par défaut Chat"
                       data-testid="default-chat-provider"
@@ -407,7 +407,7 @@ export function SettingsView() {
                   title="Fournisseur et modèle par défaut — Code"
                   hint="Utilisés pour toute nouvelle session dans l’onglet Code."
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 max-md:flex-col max-md:w-full max-md:items-stretch">
                     <select
                       aria-label="Fournisseur par défaut Code"
                       data-testid="default-code-provider"
@@ -481,7 +481,7 @@ export function SettingsView() {
                       data-testid={`provider-card-${pr}`}
                       className="rounded-xl border border-line bg-panel p-4"
                     >
-                      <div className="flex items-start justify-between gap-4">
+                      <div className="flex items-start justify-between gap-4 max-md:flex-wrap">
                         <div>
                           <div className="flex items-center gap-2 text-sm font-medium">
                             <span
@@ -516,7 +516,7 @@ export function SettingsView() {
                         <div className="mt-3 space-y-2 border-t border-line pt-3">
                           <label className="block text-xs text-fg-2">
                             Adresse du serveur Ollama local
-                            <div className="mt-1 flex items-center gap-2">
+                            <div className="mt-1 flex items-center gap-2 max-md:flex-wrap">
                               <input
                                 type="url"
                                 data-testid="ollama-url"

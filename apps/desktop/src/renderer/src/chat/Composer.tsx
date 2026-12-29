@@ -113,11 +113,11 @@ export function Composer({
                   : 'Écris ton message… (Entrée pour envoyer, Maj+Entrée pour nouvelle ligne)'
           }
           aria-label="Message"
-          enterKeyHint={mobile ? 'enter' : 'send'}
-          className={`max-h-[200px] w-full resize-none bg-transparent px-0.5 py-1 text-[14.5px] leading-relaxed text-fg outline-none placeholder:text-fg-muted disabled:opacity-60 max-md:max-h-[40dvh] ${hero ? 'min-h-14' : 'min-h-9'}`}
+          enterKeyHint={touchKeyboard() ? 'enter' : 'send'}
+          className={`max-h-[200px] w-full resize-none bg-transparent px-0.5 py-1 text-[14.5px] leading-relaxed text-fg outline-none placeholder:text-fg-muted disabled:opacity-60 max-md:max-h-[40dvh] max-md:text-base ${hero ? 'min-h-14' : 'min-h-9'}`}
         />
         <div className="flex items-center justify-between gap-2 pt-0.5">
-          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 max-md:flex-nowrap max-md:overflow-x-auto max-md:[scrollbar-width:none] max-md:[&>*]:shrink-0">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1 max-md:flex-wrap max-md:gap-1.5 max-md:overflow-x-auto max-md:[scrollbar-width:none] max-md:[&>*]:shrink-0">
             {onUploadMedia && (
               <>
                 <button
@@ -127,7 +127,7 @@ export function Composer({
                   aria-label="Joindre une image ou un PDF"
                   title="Joindre une image ou un PDF (ou colle une image avec Ctrl+V)"
                   data-testid="chat-attach-media"
-                  className="flex size-7 shrink-0 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg disabled:opacity-50"
+                  className="flex size-7 shrink-0 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg disabled:opacity-50 max-md:size-11"
                 >
                   <IconPaperclip />
                 </button>
@@ -163,7 +163,7 @@ export function Composer({
                   dictating ? 'Arrêter la dictée et transcrire' : 'Dicter au micro (Whisper local)'
                 }
                 data-testid="chat-dictate"
-                className={`flex size-8 shrink-0 items-center justify-center rounded-lg transition disabled:opacity-50 ${
+                className={`flex size-8 shrink-0 items-center justify-center rounded-lg transition disabled:opacity-50 max-md:size-11 ${
                   dictating
                     ? 'animate-pulse bg-danger/20 text-danger ring-1 ring-danger/50'
                     : 'text-fg-2 hover:bg-panel-3 hover:text-fg'
@@ -180,7 +180,7 @@ export function Composer({
                 aria-label="Ouvrir le Chat vocal"
                 title="Parler directement en Chat vocal (100 % local)"
                 data-testid="chat-voice-open"
-                className="flex size-8 shrink-0 items-center justify-center rounded-lg text-accent transition hover:bg-accent/15 disabled:opacity-50"
+                className="flex size-8 shrink-0 items-center justify-center rounded-lg text-accent transition hover:bg-accent/15 disabled:opacity-50 max-md:size-11"
               >
                 <IconAudioLines />
               </button>
@@ -191,7 +191,7 @@ export function Composer({
                 size="sm"
                 onClick={onStop}
                 aria-label="Arrêter la réponse"
-                className="h-8 rounded-lg px-2.5"
+                className="h-8 rounded-lg px-2.5 max-md:min-h-11 max-md:min-w-11"
               >
                 <IconStop />
                 Stop
@@ -203,7 +203,7 @@ export function Composer({
                 onClick={submit}
                 disabled={!canSend}
                 aria-label="Envoyer"
-                className="size-8 rounded-lg p-0"
+                className="size-8 rounded-lg p-0 max-md:size-11"
               >
                 <IconSend />
               </Button>

@@ -101,6 +101,8 @@ export interface LumyServiceOptions {
   onAction?: (action: LumyUiAction) => unknown;
   /** Données réelles des scènes en direct (lues à l'usage : leurs services démarrent après Lumy). */
   live?: () => LumyLive;
+  /** Les outils `pc_*` sont proposés (PC Windows local, réglage actif). */
+  pcControl?: () => boolean;
   /** Une interface est ouverte ; sinon les scènes en direct ne sont pas rafraîchies. */
   watched?: () => boolean;
   /** Temps laissé à l'utilisateur pour montrer son écran (défaut : 2 min). */
@@ -1170,6 +1172,13 @@ export class LumyService {
       p.memoryMode === 'none'
         ? '- Mémoire désactivée.'
         : `- \`lumio_memory\` : mémoire durable (${p.memoryMode === 'read' ? 'lecture seule' : 'lecture et écriture'}).`,
+      ...(this.options.pcControl?.()
+        ? [
+            '- **PC de l’utilisateur (`lumio_lumy`)** : `pc_status`, `pc_list_apps`, `pc_launch_app`, `pc_open` (site, dossier, fichier, page de réglages Windows), `pc_volume`, `pc_brightness`, `pc_media`, `pc_window`, `pc_type`, `pc_clipboard`, `pc_power`. Pour « lance Spotify », « monte le son », « mets en pause », « ferme cette fenêtre », agis tout de suite avec ces outils, sans passer par le shell, puis confirme en une phrase courte. N’affirme que ce que l’outil confirme.',
+          ]
+        : [
+            '- Tu ne peux pas agir sur le PC de l’utilisateur (applications, son, fenêtres) depuis ici : dis-le s’il le demande. Cela n’existe que dans l’application Windows, avec « Contrôle du PC » activé dans Lumy → Réglages.',
+          ]),
       '</lumy_capabilities>',
     );
 

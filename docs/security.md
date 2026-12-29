@@ -28,6 +28,12 @@ Cœur `--web` sur 127.0.0.1 derrière un reverse proxy HTTPS ; mot de passe scry
 jeton WebSocket dérivé de la session (jamais le jeton maître), contrôle d'`Origin`, limitation des tentatives :
 [web.md](web.md).
 
+## Contrôle du PC
+
+Outils `pc_*` de Lumy, dans l'application Windows seulement (jamais sur un cœur `--server` ou `--web`), soumis à sa garde
+d'autonomie et à un réglage que Lumy ne peut pas modifier. Script PowerShell fixe, arguments transmis comme données ;
+chemins réseau et protocoles hors liste refusés, fichiers exécutables soumis à accord : [pc-control.md](pc-control.md).
+
 ## Navigateur intégré
 
 Profil isolé `persist:lumio-browser`, pages sans Node (`sandbox`, `contextIsolation`), seulement `http(s)`, permissions

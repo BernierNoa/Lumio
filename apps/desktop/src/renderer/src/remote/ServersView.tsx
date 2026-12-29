@@ -162,7 +162,7 @@ function RemoteForm({
         <div className="text-xs font-medium text-fg-2">Authentification</div>
         <div
           role="radiogroup"
-          className="mt-1.5 inline-flex rounded-lg border border-line bg-panel-2 p-0.5"
+          className="mt-1.5 inline-flex rounded-lg border border-line bg-panel-2 p-0.5 max-md:flex max-md:w-full"
         >
           {(Object.keys(AUTH_LABEL) as RemoteAuth[]).map((a) => (
             <button
@@ -172,7 +172,7 @@ function RemoteForm({
               aria-checked={f.auth === a}
               onClick={() => set({ auth: a, secret: '' })}
               data-testid={`remote-auth-${a}`}
-              className={`h-8 rounded-md px-3 text-xs font-medium transition ${f.auth === a ? 'bg-panel-3 text-fg' : 'text-fg-2 hover:text-fg'}`}
+              className={`h-8 rounded-md px-3 text-xs font-medium transition max-md:h-10 max-md:flex-1 ${f.auth === a ? 'bg-panel-3 text-fg' : 'text-fg-2 hover:text-fg'}`}
             >
               {AUTH_LABEL[a]}
             </button>
@@ -255,7 +255,7 @@ function MachineCard({
       className={`rounded-2xl border bg-panel p-4 transition ${active ? 'border-accent/60 bg-accent/[0.05] ring-1 ring-inset ring-accent/25' : 'border-line/85'}`}
       data-testid={testId}
     >
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 max-md:flex-wrap">
         <span className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-line-strong bg-panel-2 text-accent [&_svg]:size-5">
           {icon}
         </span>
@@ -295,7 +295,7 @@ function MachineCard({
 }
 
 const iconBtn =
-  'flex size-8 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg';
+  'flex size-8 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg max-md:size-10';
 
 /** Page « Serveurs » : ce PC et les serveurs distants pilotés par SSH. */
 export function ServersView() {
@@ -333,7 +333,7 @@ export function ServersView() {
   return (
     <main className="min-w-0 flex-1 overflow-y-auto bg-bg" aria-label="Serveurs">
       <div className="mx-auto max-w-3xl p-8 max-md:p-4">
-        <div className="flex items-start justify-between gap-6">
+        <div className="flex items-start justify-between gap-6 max-md:flex-col max-md:gap-3">
           <div>
             <h1 className="text-lg font-semibold">Serveurs</h1>
             <p className="mt-1 max-w-xl text-sm leading-relaxed text-fg-2">

@@ -27,7 +27,7 @@ export function CommitBox({ projectId }: { projectId: string }) {
         }}
         rows={2}
         placeholder="Message de commit"
-        className="w-full resize-none rounded-lg border border-line bg-panel-2 px-3 py-2 font-mono text-xs text-fg outline-none placeholder:text-fg-2 focus:border-accent"
+        className="w-full resize-none rounded-lg border border-line bg-panel-2 px-3 py-2 font-mono text-xs text-fg outline-none placeholder:text-fg-2 focus:border-accent max-md:text-base"
       />
       {git?.commitError && (
         <p
@@ -58,7 +58,7 @@ export function CommitBox({ projectId }: { projectId: string }) {
       <div className="flex gap-2">
         <Button
           variant="ghost"
-          className="h-8 flex-1 px-2 text-xs"
+          className="h-8 flex-1 px-2 text-xs max-md:min-h-10"
           disabled={!hasStaged || git?.suggesting === true}
           onClick={() => void panel.suggest(projectId)}
           data-testid="commit-suggest"
@@ -67,7 +67,7 @@ export function CommitBox({ projectId }: { projectId: string }) {
           {git?.suggesting ? 'Rédaction…' : 'Proposer un message'}
         </Button>
         <Button
-          className="h-8 flex-1 px-2 text-xs"
+          className="h-8 flex-1 px-2 text-xs max-md:min-h-10"
           disabled={blocker !== null}
           title={blocker ?? 'Créer le commit (Ctrl+Entrée)'}
           onClick={() => void panel.commit(projectId)}

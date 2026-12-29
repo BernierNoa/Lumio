@@ -70,6 +70,7 @@ import { ChatProjectService } from './chat-projects';
 import { AgentService } from './agents';
 import { LumyService } from './lumy';
 import { LumyLive } from './lumy-live';
+import { PowerShellPc, type PcBackend } from './pc/host';
 import { LUMY_MCP_NAME, LUMY_MCP_PATH, createLumyMcpHandler } from './lumy-mcp';
 import { MemoryService, agentScopeId, projectScopeId, type MemoryItem } from './memory';
 import { LocalEmbeddingService } from './memory-embeddings';
@@ -145,6 +146,8 @@ export interface CoreOptions {
   web?: WebOptions;
   /** Service voix injectable (tests) ; défaut : LocalVoiceService (ou FakeVoiceService en mode fake). */
   voice?: VoiceServiceLike;
+  /** Contrôle du PC injectable (tests) ; défaut : PowerShell, seulement dans l'app Windows locale. */
+  pc?: PcBackend;
   /** Exécuteur de commande de vérification Kanban injectable (tests). */
   kanbanRunVerify?: (
     command: string,
@@ -858,6 +861,13 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       usage.summary({ days, utcOffsetMinutes: new Date().getTimezoneOffset() }),
     limits: () => usage.limits(),
   });
+  // Sur un serveur ou en interface web, « le PC » ne serait pas celui de l'utilisateur.
+  const pc =
+    options.serverMode || options.web
+      ? undefined
+      : (options.pc ??
+        (process.platform === 'win32' && !isFakeOnly ? new PowerShellPc({ logger }) : undefined));
+  const activePc = () => (settings.get().lumyPcControl ? pc : undefined);
   const lumy = new LumyService(storage.db, manager, {
     engineFor: (provider) => (adapters[provider] ? provider : 'fake'),
     logger,
@@ -874,6 +884,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       return open.length > 0;
     },
     live: () => lumyLive,
+    pcControl: () => activePc() !== undefined,
     watched: () => wss.clients.size > 0,
     presence: () => settings.get().lumyPresence,
     ci: {
@@ -1019,6 +1030,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     mcp,
     settings,
     usage,
+    pc: activePc,
     cpuPercent: () => lumyLive.cpuPercent(),
     providerStatuses,
     ...(options.remote ? { remote: options.remote } : {}),
@@ -2851,6 +2863,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       workflows.stopScheduler();
       agents.stopScheduler();
       lumy.stopScheduler();
+      pc?.close();
       for (const ws of wss.clients) ws.terminate();
       wss.close();
       await new Promise<void>((resolve) => http.close(() => resolve()));

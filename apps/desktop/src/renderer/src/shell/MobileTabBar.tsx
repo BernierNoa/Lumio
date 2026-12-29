@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useAgentSessionIds } from '../agents/hooks';
 import { useLumyBadge, useLumySessionIds } from '../lumy/hooks';
-import { useChat } from '../chat/runtime';
+import { useChat, useRuntime } from '../chat/runtime';
 import { isWeb } from '../host/web-host';
 import { usePendingApprovals } from '../workflows/hooks';
 import { navigate, type Route } from '../router';
-import { IconMore } from './icons';
+import { IconMore, IconSearch } from './icons';
+import { MASTER_DETAIL, setMobilePane, useSwipeToDismiss } from './mobile';
 import { activityOf } from './rail-state';
 import { ACTIVE, WEB_HIDDEN } from './Sidebar';
 
@@ -42,7 +43,7 @@ function BadgeCount({ waiting, working }: Activity) {
     return (
       <span
         title={`${waiting} en attente de ta réponse`}
-        className="grid min-w-4 place-items-center rounded-full bg-warn px-1 text-[10px] leading-4 font-semibold text-bg"
+        className="grid min-w-4 place-items-center rounded-full bg-warn px-1 text-[10px] leading-4 font-semibold text-ink"
       >
         {waiting}
       </span>
@@ -90,6 +91,8 @@ function useVirtualKeyboardOpen(): boolean {
 export function MobileTabBar({ route }: { route: Route }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const keyboardOpen = useVirtualKeyboardOpen();
+  const { store } = useRuntime();
+  const sheet = useSwipeToDismiss(() => setMoreOpen(false));
   const sessions = useChat((s) => s.sessions);
   const list = Object.values(sessions);
   const agentSessions = useAgentSessionIds();
@@ -139,7 +142,7 @@ export function MobileTabBar({ route }: { route: Route }) {
       data-testid={`mobile-tab-${id}`}
       aria-current={active ? 'page' : undefined}
       onClick={onClick}
-      className={`relative flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium transition [&_svg]:size-[22px] ${
+      className={`relative flex min-h-14 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium transition active:scale-[0.95] [&_svg]:size-[22px] ${
         active ? 'text-accent' : 'text-fg-2 active:text-fg'
       }`}
     >
@@ -164,30 +167,77 @@ export function MobileTabBar({ route }: { route: Route }) {
         >
           <div
             role="dialog"
+            aria-modal="true"
             aria-label="Plus de pages"
             onClick={(e) => e.stopPropagation()}
-            className="lumio-pop absolute inset-x-0 bottom-0 max-h-[80dvh] overflow-y-auto rounded-t-2xl border-t border-line-strong bg-panel px-3 pt-2 pb-[calc(env(safe-area-inset-bottom)+4.5rem)] shadow-[var(--shadow-pop)]"
+            className="mobile-sheet-in absolute inset-x-0 bottom-0 max-h-[80dvh] overflow-y-auto rounded-t-2xl border-t border-line-strong bg-panel px-3 pt-2 pb-[calc(env(safe-area-inset-bottom)+4.5rem)] shadow-[var(--shadow-pop)]"
           >
-            <div aria-hidden className="mx-auto mb-2 h-1 w-10 rounded-full bg-line-strong" />
-            <ul className="grid grid-cols-1 gap-1">
-              {more.map((it) => (
-                <li key={it.id}>
-                  <button
-                    type="button"
-                    data-testid={`mobile-tab-${it.id}`}
-                    aria-current={route === it.id ? 'page' : undefined}
-                    onClick={() => go(it.id)}
-                    className={`flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-left text-[15px] transition [&_svg]:size-5 ${
-                      route === it.id ? 'bg-panel-3 text-fg' : 'text-fg-2 active:bg-panel-3'
-                    }`}
-                  >
-                    <span className={route === it.id ? 'text-accent' : ''}>{it.icon}</span>
-                    <span className="flex-1">{it.label}</span>
-                    <BadgeCount {...activityOfRoute(it.id)} />
-                  </button>
-                </li>
-              ))}
-            </ul>
+            {/* Le décalage du glisser est appliqué à un wrapper : l'animation d'entrée du sheet le verrouillerait. */}
+            <div
+              style={{
+                transform: sheet.dragY ? `translateY(${sheet.dragY}px)` : undefined,
+                transition: sheet.dragging ? 'none' : 'transform 180ms var(--ease-out)',
+              }}
+            >
+              <div
+                role="button"
+                tabIndex={0}
+                aria-label="Fermer le menu"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setMoreOpen(false);
+                  }
+                }}
+                {...sheet.handlers}
+                className="touch-none mx-auto mb-2 flex h-6 w-16 items-center justify-center"
+              >
+                <span aria-hidden className="h-1 w-10 rounded-full bg-line-strong" />
+              </div>
+              <button
+                type="button"
+                data-testid="mobile-more-search"
+                onClick={() => {
+                  setMoreOpen(false);
+                  store.actions.setOverlay('palette');
+                }}
+                className="mb-2 flex min-h-11 w-full items-center gap-3 rounded-xl border border-line/80 bg-panel-2/60 px-3 text-left text-[15px] text-fg-2 transition active:scale-[0.98] active:bg-panel-3 [&_svg]:size-5"
+              >
+                <IconSearch />
+                <span className="flex-1">Rechercher ou commande…</span>
+              </button>
+              <ul className="grid grid-cols-2 gap-2">
+                {more.map((it) => {
+                  const current = route === it.id;
+                  return (
+                    <li key={it.id}>
+                      <button
+                        type="button"
+                        data-testid={`mobile-tab-${it.id}`}
+                        aria-current={current ? 'page' : undefined}
+                        onClick={() => go(it.id)}
+                        className={`relative flex min-h-12 w-full items-center gap-2.5 rounded-xl border px-2.5 text-left text-[14px] font-medium transition active:scale-[0.95] ${
+                          current
+                            ? 'border-accent/40 bg-accent/12 text-fg'
+                            : 'border-line/70 bg-panel-2/55 text-fg-2 active:bg-panel-3'
+                        }`}
+                      >
+                        <span
+                          aria-hidden
+                          className={`grid size-9 shrink-0 place-items-center rounded-xl [&_svg]:size-[18px] ${
+                            current ? 'bg-accent/18 text-accent' : 'bg-panel-3/80 text-fg-2'
+                          }`}
+                        >
+                          {it.icon}
+                        </span>
+                        <span className="min-w-0 flex-1 truncate">{it.label}</span>
+                        <BadgeCount {...activityOfRoute(it.id)} />
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
           </div>
         </div>
       )}
@@ -203,7 +253,11 @@ export function MobileTabBar({ route }: { route: Route }) {
             it.label,
             it.icon,
             route === it.id && !moreOpen,
-            () => go(it.id),
+            () => {
+              // Second appui sur l'onglet actif : retour à la liste racine (comportement iOS).
+              if (route === it.id && MASTER_DETAIL[it.id]) setMobilePane(it.id, 'list');
+              go(it.id);
+            },
             activityOfRoute(it.id),
           ),
         )}

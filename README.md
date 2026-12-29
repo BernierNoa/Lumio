@@ -1,7 +1,7 @@
 # Lumio
 
 [![CI](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml/badge.svg)](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.14.0-8B7CF6)
+![Version](https://img.shields.io/badge/version-0.15.0-8B7CF6)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](LICENSE)
 ![Electron](https://img.shields.io/badge/Electron-45-47848F)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB)
@@ -64,6 +64,7 @@ Streaming chat, coding sessions with permissions approved in the UI, isolated Gi
 - Full access to Lumio's internal MCP tools (`lumio_lumy`, `lumio_memory`, `lumio_agents`, `lumio_workflows`, `lumio_artifacts`, `lumio_orchestrator`, `lumio_browser`) and direct control of coding sessions (`lumio_code_start`, `lumio_session_send`, `lumio_session_wait`, `lumio_session_interrupt`).
 - Live stages: `system`, `sessions`, `usage`, `quotas` and `kanban` panels fed by real Lumio data, action buttons, and a history of the last 20 projections restored after a restart.
 - Vision on request: Lumy can ask to see a window; you pick it or refuse, and a single image is sent to the model.
+- PC control (Windows app): Lumy launches your apps, opens sites and folders, sets volume and brightness, and drives music and windows; sensitive actions need your approval depending on its autonomy. See [docs/pc-control.md](docs/pc-control.md).
 - Optional "Hey Lumy" wake word, transcribed locally by Whisper, off by default and set per device.
 - Floating orb on every screen and spoken announcements (importance threshold, quiet hours). Lumy watches coding sessions, quotas and Kanban PR checks, offers to relaunch or fix, and takes a spoken yes/no for permissions; risky commands still need the screen.
 
@@ -172,4 +173,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). For a vulnerability: [SECURITY.md](SECUR
 
 Most documents are written in French.
 
-[Providers](docs/providers.md) · [Workflows](docs/workflows.md) · [Security](docs/security.md) · [Remote servers](docs/remote.md) · [Web interface](docs/web.md) · [Voice](docs/voice.md) · [Browser](docs/browser.md) · [MCP secrets](docs/mcp-secrets.md) · [Skills and tokens](docs/skills-et-tokens.md) · [Updates](docs/updates.md) · [Known limitations](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Provider spikes](docs/spikes-providers.md) · [MVP checklist](docs/mvp-checklist.md) · Release notes: [v0.14.0](docs/release-notes-v0.14.0.md) · License: [MIT](LICENSE)
+[Providers](docs/providers.md) · [Workflows](docs/workflows.md) · [Security](docs/security.md) · [Remote servers](docs/remote.md) · [Web interface](docs/web.md) · [Voice](docs/voice.md) · [Browser](docs/browser.md) · [MCP secrets](docs/mcp-secrets.md) · [Skills and tokens](docs/skills-et-tokens.md) · [Updates](docs/updates.md) · [Known limitations](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Provider spikes](docs/spikes-providers.md) · [MVP checklist](docs/mvp-checklist.md) · Release notes: [v0.15.0](docs/release-notes-v0.15.0.md) · License: [MIT](LICENSE)

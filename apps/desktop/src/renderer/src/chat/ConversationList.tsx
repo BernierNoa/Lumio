@@ -99,7 +99,7 @@ function Row({ session, selected }: { session: SessionInfo; selected: boolean })
           }}
           aria-current={selected ? 'true' : undefined}
           data-testid="conversation-item"
-          className={`flex w-full min-w-0 flex-col gap-0.5 rounded-[10px] px-2.5 py-2 text-left transition-all ${
+          className={`flex w-full min-w-0 flex-col gap-0.5 rounded-[10px] px-2.5 py-2 text-left transition-all max-md:min-h-12 max-md:py-2.5 ${
             selected
               ? 'bg-accent/12 text-fg ring-1 ring-inset ring-accent/25'
               : 'hover:bg-panel-3/65'
@@ -128,7 +128,7 @@ function Row({ session, selected }: { session: SessionInfo; selected: boolean })
         </button>
       )}
       {!editing && (
-        <div className="absolute top-1.5 right-2 hidden gap-0.5 rounded-lg border border-line/80 bg-panel/95 p-0.5 shadow-xs backdrop-blur-xs group-focus-within/row:flex group-hover/row:flex pointer-coarse:static pointer-coarse:flex pointer-coarse:shrink-0 pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:shadow-none">
+        <div className="absolute top-1.5 right-2 hidden gap-0.5 rounded-lg border border-line/80 bg-panel/95 p-0.5 shadow-xs backdrop-blur-xs group-focus-within/row:flex group-hover/row:flex pointer-coarse:static pointer-coarse:flex pointer-coarse:shrink-0 pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:shadow-none pointer-coarse:opacity-100 max-md:opacity-100">
           <button
             type="button"
             aria-label={`Renommer « ${session.title} »`}
@@ -136,7 +136,7 @@ function Row({ session, selected }: { session: SessionInfo; selected: boolean })
               setDraft(session.title);
               setEditing(true);
             }}
-            className="rounded-md p-1.5 text-fg-2 hover:text-fg"
+            className="rounded-md p-1.5 text-fg-2 hover:text-fg max-md:size-10 max-md:flex max-md:items-center max-md:justify-center"
           >
             <IconPencil />
           </button>
@@ -145,7 +145,7 @@ function Row({ session, selected }: { session: SessionInfo; selected: boolean })
             type="button"
             aria-label={`Supprimer « ${session.title} »`}
             onClick={() => setConfirming(true)}
-            className="rounded-md p-1.5 text-fg-2 hover:text-danger"
+            className="rounded-md p-1.5 text-fg-2 hover:text-danger max-md:size-10 max-md:flex max-md:items-center max-md:justify-center"
           >
             <IconTrash />
           </button>
@@ -233,7 +233,7 @@ export function ConversationList({
             }}
             data-testid="new-chat"
             aria-label="Nouveau chat"
-            className="h-7.5 gap-1 rounded-full px-2.5 text-xs font-semibold"
+            className="h-7.5 gap-1 rounded-full px-2.5 text-xs font-semibold max-md:min-h-10 max-md:px-3"
           >
             <IconPlus />
             Nouveau
@@ -257,7 +257,7 @@ export function ConversationList({
           <IconSearch />
         </span>
         <Input
-          className="h-8 pl-7.5 pr-7 text-xs"
+          className="h-8 pl-7.5 pr-7 text-xs max-md:h-10 max-md:text-base"
           placeholder="Rechercher…"
           aria-label="Rechercher dans les conversations"
           value={search}
@@ -268,7 +268,7 @@ export function ConversationList({
             type="button"
             aria-label="Effacer la recherche"
             onClick={() => store.actions.setSearch('')}
-            className="absolute top-3.5 right-4 rounded px-1 text-xs text-fg-2 hover:text-fg"
+            className="absolute top-3.5 right-4 rounded px-1 text-xs text-fg-2 hover:text-fg max-md:size-9 max-md:flex max-md:items-center max-md:justify-center"
           >
             ×
           </button>

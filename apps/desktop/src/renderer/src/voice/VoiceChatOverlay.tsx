@@ -75,7 +75,7 @@ export function VoiceChatOverlay() {
       data-testid="voice-chat-overlay"
       role="dialog"
       aria-label="Chat vocal Lumio"
-      className="absolute inset-0 z-30 flex flex-col justify-between bg-bg/95 px-6 py-5 backdrop-blur-md max-md:px-4 max-md:py-4"
+      className="absolute inset-0 z-30 flex flex-col justify-between bg-bg/95 px-6 py-5 backdrop-blur-md max-md:px-4 max-md:py-4 max-md:pt-[calc(1rem+env(safe-area-inset-top))] max-md:pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
     >
       {/* Barre supérieure : sélecteur de voix rapide + mode + fermeture */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -93,7 +93,7 @@ export function VoiceChatOverlay() {
             data-testid="voice-overlay-select"
             value={settings.voiceId}
             onChange={(e) => void app.updateSettings({ voiceId: e.target.value })}
-            className="h-8 max-w-full rounded-lg border border-line bg-panel px-2.5 text-xs text-fg"
+            className="h-8 max-w-full rounded-lg border border-line bg-panel px-2.5 text-xs text-fg max-md:min-h-11"
           >
             <optgroup label="Voix neurales locales (Piper)">
               {piperVoices.map((v) => (
@@ -119,7 +119,7 @@ export function VoiceChatOverlay() {
             onChange={(e) =>
               void app.updateSettings({ voiceInputMode: e.target.value as VoiceInputMode })
             }
-            className="h-8 rounded-lg border border-line bg-panel px-2.5 text-xs text-fg"
+            className="h-8 rounded-lg border border-line bg-panel px-2.5 text-xs text-fg max-md:min-h-11"
           >
             <option value="vad">Mains-libres</option>
             <option value="ptt">Appuyer pour parler</option>
@@ -127,7 +127,7 @@ export function VoiceChatOverlay() {
 
           <Button
             variant="ghost"
-            className="h-8 px-2.5 text-xs"
+            className="h-8 px-2.5 text-xs max-md:min-h-11"
             aria-label="Fermer le chat vocal"
             data-testid="voice-overlay-close"
             onClick={() => voice.closeVoiceChat()}
@@ -200,7 +200,7 @@ export function VoiceChatOverlay() {
       </div>
 
       {/* Contrôles inférieurs */}
-      <div className="flex items-center justify-center gap-3 pb-2">
+      <div className="flex items-center justify-center gap-3 pb-2 max-md:flex-wrap">
         {settings.voiceInputMode === 'ptt' ? (
           <Button
             variant="send"

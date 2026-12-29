@@ -48,13 +48,13 @@ export function NotificationToasts() {
     <div
       aria-live="polite"
       data-testid="notification-toasts"
-      className="pointer-events-none fixed right-4 bottom-4 z-50 flex flex-col gap-2"
+      className="pointer-events-none fixed right-4 bottom-4 z-50 flex flex-col gap-2 max-md:right-3 max-md:left-3 max-md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))]"
     >
       {items.map((n) => (
         <div
           key={n.id}
           role="status"
-          className="pointer-events-auto flex w-84 items-start gap-3 rounded-2xl border border-line-strong bg-panel p-3.5 shadow-[var(--shadow-pop)] lumio-pop"
+          className="pointer-events-auto flex w-84 items-start gap-3 rounded-2xl border border-line-strong bg-panel p-3.5 shadow-[var(--shadow-pop)] lumio-pop max-md:w-full"
         >
           <span aria-hidden className="mt-1.5 size-2 shrink-0 rounded-full bg-accent" />
           <button
@@ -74,7 +74,7 @@ export function NotificationToasts() {
           <button
             type="button"
             aria-label="Fermer la notification"
-            className="shrink-0 text-fg-2 hover:text-fg"
+            className="shrink-0 text-fg-2 hover:text-fg max-md:flex max-md:size-10 max-md:-mr-2 max-md:-my-1 max-md:items-center max-md:justify-center max-md:rounded-lg max-md:active:bg-panel-3"
             onClick={() => setItems((prev) => prev.filter((x) => x.id !== n.id))}
           >
             <IconClose />

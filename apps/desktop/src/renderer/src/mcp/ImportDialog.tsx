@@ -66,7 +66,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
   const projectList = Object.values(projects);
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade max-md:items-end max-md:p-0"
       onClick={onClose}
     >
       <div
@@ -74,7 +74,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         aria-modal="true"
         aria-labelledby="imp-title"
         data-testid="import-dialog"
-        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line-strong bg-panel lumio-pop p-5 shadow-[var(--shadow-pop)]"
+        className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line-strong bg-panel lumio-pop p-5 shadow-[var(--shadow-pop)] max-md:max-h-[90dvh] max-md:overflow-y-auto max-md:rounded-t-2xl max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pb-[calc(env(safe-area-inset-bottom)+1.25rem)] max-md:lumy-sheet"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 id="imp-title" className="text-base font-semibold">
@@ -99,7 +99,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
                 setSource(e.target.value as typeof source);
                 setPreview(null);
               }}
-              className="h-9 rounded-lg border border-line bg-panel-2 px-3 text-sm text-fg"
+              className="h-9 rounded-lg border border-line bg-panel-2 px-3 text-sm text-fg max-md:h-11 max-md:w-full max-md:text-base"
             >
               <option value="claude-global">~/.claude.json (global)</option>
               <option value="claude-project">.mcp.json d’un projet</option>
@@ -115,7 +115,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
                 data-testid="import-project"
                 value={projectId}
                 onChange={(e) => setProjectId(e.target.value)}
-                className="h-9 rounded-lg border border-line bg-panel-2 px-3 text-sm text-fg"
+                className="h-9 rounded-lg border border-line bg-panel-2 px-3 text-sm text-fg max-md:h-11 max-md:w-full max-md:text-base"
               >
                 <option value="">Choisir…</option>
                 {projectList.map((p) => (

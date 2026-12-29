@@ -11,7 +11,7 @@ import { BrowserSurface } from '../../browser/BrowserSurface';
 import { useIsMobile } from '../../shell/mobile';
 
 const tabClass = (on: boolean) =>
-  `h-7 rounded-[8px] px-2.5 text-xs font-medium transition max-md:h-9 ${
+  `h-7 rounded-[8px] px-2.5 text-xs font-medium transition max-md:h-11 max-md:px-3 ${
     on
       ? 'bg-panel-3 text-fg shadow-xs ring-1 ring-inset ring-line-strong/70'
       : 'text-fg-2 hover:bg-panel-3/50 hover:text-fg'
@@ -253,7 +253,7 @@ export function BottomPanel({
                 type="button"
                 data-testid="diff-refresh"
                 disabled={loading}
-                className="rounded border border-line px-2 py-1 text-fg-2 hover:text-fg disabled:opacity-40"
+                className="rounded border border-line px-2 py-1 text-fg-2 hover:text-fg disabled:opacity-40 max-md:min-h-10 max-md:px-3"
                 onClick={() =>
                   void (tab === 'history'
                     ? Promise.all([panel.refresh(projectId), panel.loadLog(projectId)])

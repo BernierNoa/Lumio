@@ -126,7 +126,7 @@ export function KanbanCard({
             </span>
           )}
         </div>
-        <div className="flex items-center gap-0.5 opacity-70 transition group-hover:opacity-100">
+        <div className="flex items-center gap-0.5 opacity-70 transition group-hover:opacity-100 max-md:opacity-100">
           {prevCol && (
             <button
               type="button"
@@ -134,7 +134,7 @@ export function KanbanCard({
               onClick={() => onMove(task, prevCol)}
               aria-label={`Déplacer vers ${prevCol}`}
               title="Déplacer vers la colonne précédente"
-              className="rounded p-1 text-fg-2 hover:bg-panel-3 hover:text-fg disabled:opacity-30"
+              className="rounded p-1 text-fg-2 hover:bg-panel-3 hover:text-fg disabled:opacity-30 max-md:flex max-md:min-h-9 max-md:min-w-9 max-md:items-center max-md:justify-center max-md:p-2"
             >
               <IconArrowLeft />
             </button>
@@ -146,7 +146,7 @@ export function KanbanCard({
               onClick={() => onMove(task, nextCol)}
               aria-label={`Déplacer vers ${nextCol}`}
               title="Déplacer vers la colonne suivante"
-              className="rounded p-1 text-fg-2 hover:bg-panel-3 hover:text-fg disabled:opacity-30"
+              className="rounded p-1 text-fg-2 hover:bg-panel-3 hover:text-fg disabled:opacity-30 max-md:flex max-md:min-h-9 max-md:min-w-9 max-md:items-center max-md:justify-center max-md:p-2"
             >
               <IconArrowRight />
             </button>
@@ -247,7 +247,7 @@ export function KanbanCard({
               disabled={disabled || Boolean(busy)}
               onClick={() => onStart(task)}
               data-testid="kanban-start-task"
-              className="inline-flex items-center gap-1 rounded-md bg-accent/15 px-2 py-1 text-xs font-medium text-accent transition hover:bg-accent/25 disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-md bg-accent/15 px-2 py-1 text-xs font-medium text-accent transition hover:bg-accent/25 disabled:opacity-40 max-md:min-h-9 max-md:py-2"
             >
               <IconPlay />
               {busy === 'start' ? 'Démarrage…' : 'Lancer'}
@@ -257,7 +257,7 @@ export function KanbanCard({
               disabled={disabled || Boolean(busy)}
               onClick={() => onEdit(task)}
               aria-label={`Modifier ${task.title}`}
-              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-fg-2 hover:bg-panel-3 hover:text-fg disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-fg-2 hover:bg-panel-3 hover:text-fg disabled:opacity-40 max-md:min-h-9 max-md:py-2"
             >
               <IconPencil />
               Modifier
@@ -267,7 +267,7 @@ export function KanbanCard({
               disabled={disabled || Boolean(busy)}
               onClick={() => setConfirmDelete(true)}
               aria-label={`Supprimer ${task.title}`}
-              className="ml-auto rounded-md p-1 text-fg-2 hover:bg-panel-3 hover:text-danger disabled:opacity-40"
+              className="ml-auto rounded-md p-1 text-fg-2 hover:bg-panel-3 hover:text-danger disabled:opacity-40 max-md:min-h-9 max-md:py-2"
             >
               <IconTrash />
             </button>
@@ -281,7 +281,7 @@ export function KanbanCard({
                 type="button"
                 onClick={() => onOpenSession(task.sessionId!, false)}
                 data-testid="kanban-open-session"
-                className="inline-flex items-center gap-1 rounded-md bg-panel-3 px-2 py-1 text-xs font-medium text-fg hover:bg-panel-3/80"
+                className="inline-flex items-center gap-1 rounded-md bg-panel-3 px-2 py-1 text-xs font-medium text-fg hover:bg-panel-3/80 max-md:min-h-9 max-md:py-2"
               >
                 Ouvrir la session
               </button>
@@ -291,7 +291,7 @@ export function KanbanCard({
               disabled={disabled || Boolean(busy)}
               onClick={() => onStop(task)}
               data-testid="kanban-stop-task"
-              className="ml-auto inline-flex items-center gap-1 rounded-md bg-danger/15 px-2 py-1 text-xs font-medium text-danger hover:bg-danger/25 disabled:opacity-40"
+              className="ml-auto inline-flex items-center gap-1 rounded-md bg-danger/15 px-2 py-1 text-xs font-medium text-danger hover:bg-danger/25 disabled:opacity-40 max-md:min-h-9 max-md:py-2"
             >
               <IconStop />
               {busy === 'stop' ? 'Arrêt…' : 'Interrompre'}
@@ -306,7 +306,7 @@ export function KanbanCard({
                 type="button"
                 onClick={() => onOpenSession(task.sessionId!, true)}
                 data-testid="kanban-review-session"
-                className="rounded-md bg-panel-3 px-2 py-1 text-xs text-fg hover:bg-panel-3/80"
+                className="rounded-md bg-panel-3 px-2 py-1 text-xs text-fg hover:bg-panel-3/80 max-md:min-h-9 max-md:py-2"
               >
                 Session / Diff
               </button>
@@ -317,7 +317,7 @@ export function KanbanCard({
                 disabled={disabled || Boolean(busy)}
                 onClick={() => onMerge(task)}
                 data-testid="kanban-merge-task"
-                className="rounded-md bg-ok/15 px-2 py-1 text-xs font-medium text-ok hover:bg-ok/25 disabled:opacity-40"
+                className="rounded-md bg-ok/15 px-2 py-1 text-xs font-medium text-ok hover:bg-ok/25 disabled:opacity-40 max-md:min-h-9 max-md:py-2"
               >
                 {busy === 'merge' ? 'Fusion…' : 'Fusionner'}
               </button>
@@ -328,7 +328,7 @@ export function KanbanCard({
                 disabled={disabled || Boolean(busy)}
                 onClick={() => onCreatePr(task)}
                 data-testid="kanban-create-pr"
-                className="inline-flex items-center gap-1 rounded-md bg-accent/15 px-2 py-1 text-xs font-medium text-accent hover:bg-accent/25 disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded-md bg-accent/15 px-2 py-1 text-xs font-medium text-accent hover:bg-accent/25 disabled:opacity-40 max-md:min-h-9 max-md:py-2"
               >
                 <IconPullRequest />
                 {busy === 'pr' ? 'Création…' : 'Créer PR'}
@@ -342,7 +342,7 @@ export function KanbanCard({
                   onClick={() => onCheckCi(task)}
                   data-testid="kanban-check-ci"
                   title="Vérifier le statut CI GitHub"
-                  className="inline-flex items-center gap-1 rounded-md bg-panel-3 px-2 py-1 text-xs text-fg-2 hover:text-fg disabled:opacity-40"
+                  className="inline-flex items-center gap-1 rounded-md bg-panel-3 px-2 py-1 text-xs text-fg-2 hover:text-fg disabled:opacity-40 max-md:min-h-9 max-md:py-2"
                 >
                   <IconReload />
                   {busy === 'ci' ? 'CI…' : 'CI'}
@@ -353,7 +353,7 @@ export function KanbanCard({
                     disabled={disabled || Boolean(busy)}
                     onClick={() => onFixCi(task)}
                     data-testid="kanban-fix-ci"
-                    className="rounded-md bg-danger/15 px-2 py-1 text-xs font-medium text-danger hover:bg-danger/25 disabled:opacity-40"
+                    className="rounded-md bg-danger/15 px-2 py-1 text-xs font-medium text-danger hover:bg-danger/25 disabled:opacity-40 max-md:min-h-9 max-md:py-2"
                   >
                     {busy === 'fixCi' ? 'Correction…' : 'Corriger la CI'}
                   </button>
@@ -369,7 +369,7 @@ export function KanbanCard({
               <button
                 type="button"
                 onClick={() => onOpenSession(task.sessionId!, false)}
-                className="rounded-md bg-panel-3 px-2 py-1 text-xs text-fg-2 hover:text-fg"
+                className="rounded-md bg-panel-3 px-2 py-1 text-xs text-fg-2 hover:text-fg max-md:min-h-9 max-md:py-2"
               >
                 Session archivée
               </button>
@@ -379,7 +379,7 @@ export function KanbanCard({
               disabled={disabled || Boolean(busy)}
               onClick={() => setConfirmDelete(true)}
               aria-label={`Supprimer ${task.title}`}
-              className="ml-auto rounded-md p-1 text-fg-2 hover:bg-panel-3 hover:text-danger disabled:opacity-40"
+              className="ml-auto rounded-md p-1 text-fg-2 hover:bg-panel-3 hover:text-danger disabled:opacity-40 max-md:min-h-9 max-md:py-2"
             >
               <IconTrash />
             </button>

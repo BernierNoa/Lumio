@@ -105,7 +105,7 @@ export function DiffPanel({ projectId }: { projectId: string }) {
             </button>
           )}
         </div>
-        <ul className="min-h-[4.5rem] flex-1 overflow-y-auto" data-testid="git-files">
+        <ul className="min-h-[4.5rem] flex-1 overflow-y-auto max-md:max-h-[32dvh]" data-testid="git-files">
           {files.length === 0 && (
             <li className="px-3 py-4 text-sm text-fg-2" data-testid="git-clean">
               Aucune modification.
@@ -119,7 +119,7 @@ export function DiffPanel({ projectId }: { projectId: string }) {
                 data-testid="git-file"
                 data-path={f.path}
                 data-staged={state}
-                className={`group flex items-center gap-2 px-3 py-1 text-sm ${git?.selected === f.path ? 'bg-panel-3' : 'hover:bg-panel-3'}`}
+                className={`group flex items-center gap-2 px-3 py-1 text-sm max-md:min-h-10 max-md:py-2 ${git?.selected === f.path ? 'bg-panel-3' : 'hover:bg-panel-3'}`}
               >
                 <input
                   type="checkbox"

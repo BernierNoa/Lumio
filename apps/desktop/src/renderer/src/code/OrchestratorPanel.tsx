@@ -118,7 +118,7 @@ function RunCard({
             aria-label={`Arrêter ${run.title}`}
             title="Arrêter ce sous-agent"
             data-testid={`orchestrator-stop-${run.id}`}
-            className="shrink-0 rounded-md p-1 text-danger transition hover:bg-danger/10"
+            className="shrink-0 rounded-md p-1 text-danger transition hover:bg-danger/10 max-md:size-10 max-md:flex max-md:items-center max-md:justify-center"
           >
             <IconStop />
           </button>
@@ -257,7 +257,7 @@ export function OrchestratorPanel({
               title="Effacer l’historique de l’orchestrateur"
               aria-label="Effacer le panneau Orchestrateur"
               data-testid="orchestrator-clear-btn"
-              className="rounded-md p-1 text-fg-2 transition hover:bg-panel-3 hover:text-fg [&_svg]:size-3.5"
+              className="rounded-md p-1 text-fg-2 transition hover:bg-panel-3 hover:text-fg [&_svg]:size-3.5 max-md:size-10 max-md:flex max-md:items-center max-md:justify-center"
             >
               <IconTrash />
             </button>
@@ -268,7 +268,7 @@ export function OrchestratorPanel({
             title="Configurer les modèles ouvriers"
             aria-label="Configurer l’orchestrateur"
             data-testid="orchestrator-panel-config-btn"
-            className="rounded-md p-1 text-fg-2 transition hover:bg-panel-3 hover:text-fg [&_svg]:size-3.5"
+            className="rounded-md p-1 text-fg-2 transition hover:bg-panel-3 hover:text-fg [&_svg]:size-3.5 max-md:size-10 max-md:flex max-md:items-center max-md:justify-center"
           >
             <IconSettings />
           </button>

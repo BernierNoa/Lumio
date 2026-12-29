@@ -22,12 +22,12 @@ export function HostKeyDialog({ switchAfter = true }: { switchAfter?: boolean })
   const r = remotes.find((x) => x.id === hostKey.remoteId);
   const changed = !!hostKey.expected;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade max-md:items-end max-md:p-0">
       <div
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="hk-title"
-        className="w-full max-w-md rounded-2xl border border-line-strong bg-panel p-5 shadow-[var(--shadow-pop)] lumio-pop"
+        className="w-full max-w-md rounded-2xl border border-line-strong bg-panel p-5 shadow-[var(--shadow-pop)] lumio-pop max-md:max-h-[90dvh] max-md:overflow-y-auto max-md:rounded-t-2xl max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pb-[calc(env(safe-area-inset-bottom)+1.25rem)] max-md:lumy-sheet"
         data-testid="host-key-dialog"
       >
         <h2 id="hk-title" className={`text-base font-semibold ${changed ? 'text-danger' : ''}`}>

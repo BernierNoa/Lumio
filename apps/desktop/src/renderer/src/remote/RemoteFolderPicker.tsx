@@ -37,14 +37,14 @@ export function RemoteFolderPicker() {
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade max-md:items-end max-md:p-0"
       onClick={() => remote.finishPick(null)}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="rfp-title"
-        className="flex max-h-[80vh] w-full max-w-lg flex-col rounded-2xl border border-line-strong bg-panel p-5 shadow-[var(--shadow-pop)] lumio-pop"
+        className="flex max-h-[80vh] w-full max-w-lg flex-col rounded-2xl border border-line-strong bg-panel p-5 shadow-[var(--shadow-pop)] lumio-pop max-md:max-h-[90dvh] max-md:overflow-y-auto max-md:rounded-t-2xl max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pb-[calc(env(safe-area-inset-bottom)+1.25rem)] max-md:lumy-sheet"
         onClick={(e) => e.stopPropagation()}
         data-testid="remote-folder-picker"
       >
@@ -63,7 +63,7 @@ export function RemoteFolderPicker() {
             aria-label="Dossier parent"
             disabled={!listing?.parent}
             onClick={() => listing?.parent && void load(listing.parent)}
-            className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-line text-fg-2 transition hover:bg-panel-3 hover:text-fg disabled:opacity-30"
+            className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-line text-fg-2 transition hover:bg-panel-3 hover:text-fg disabled:opacity-30 max-md:size-11"
           >
             <IconArrowLeft />
           </button>
@@ -93,7 +93,7 @@ export function RemoteFolderPicker() {
               <button
                 type="button"
                 onClick={() => void load(`${listing.path.replace(/\/$/, '')}/${d}`)}
-                className="flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm text-fg transition hover:bg-panel-3 max-md:min-h-10 [&_svg]:text-fg-2"
+                className="flex h-8 w-full items-center gap-2 rounded-lg px-2.5 text-left text-sm text-fg transition hover:bg-panel-3 max-md:min-h-11 [&_svg]:text-fg-2"
                 data-testid="remote-folder-item"
               >
                 <IconFolder />

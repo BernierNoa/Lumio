@@ -10,10 +10,13 @@ import {
   paneClasses,
   setMobilePane,
   touchKeyboard,
+  useEdgeSwipeBack,
   useIsMobile,
   useMobilePane,
   useOpenDetailOn,
+  useSwipeToDismiss,
 } from '../src/renderer/src/shell/mobile';
+import { ConfirmDialog } from '../src/renderer/src/shell/ConfirmDialog';
 
 function mockMatchMedia(matches: (q: string) => boolean) {
   const listeners = new Set<() => void>();
@@ -233,5 +236,103 @@ describe('mise en page mobile', () => {
     expect(screen.getAllByRole('option')).toHaveLength(1);
     fireEvent.click(screen.getByRole('option', { name: /Big Pickle/i }));
     expect(onChange).toHaveBeenCalledWith('opencode/big-pickle');
+  });
+
+  it('useEdgeSwipeBack : glisser depuis le bord gauche en mobile revient à la liste, sans effet sur bureau', () => {
+    let narrow = true;
+    mockMatchMedia((q) => (q.includes('max-width') ? narrow : false));
+
+    function EdgeHost() {
+      useEdgeSwipeBack('chat');
+      return <span data-testid="edge-pane">{useMobilePane('chat')}</span>;
+    }
+
+    render(<EdgeHost />);
+    act(() => openMobileDetail('chat'));
+    expect(screen.getByTestId('edge-pane')).toHaveTextContent('detail');
+
+    const swipe = (startX: number, startY: number, endX: number, endY: number) => {
+      const startEv = new Event('touchstart');
+      Object.defineProperty(startEv, 'touches', { value: [{ clientX: startX, clientY: startY }] });
+      const endEv = new Event('touchend');
+      Object.defineProperty(endEv, 'changedTouches', {
+        value: [{ clientX: endX, clientY: endY }],
+      });
+      act(() => {
+        window.dispatchEvent(startEv);
+        window.dispatchEvent(endEv);
+      });
+    };
+
+    // Glissement depuis le centre de l'écran : ignoré (ne perturbe pas le scroll horizontal).
+    swipe(120, 200, 240, 205);
+    expect(screen.getByTestId('edge-pane')).toHaveTextContent('detail');
+
+    // Glissement trop vertical : ignoré.
+    swipe(10, 200, 100, 280);
+    expect(screen.getByTestId('edge-pane')).toHaveTextContent('detail');
+
+    // Sur bureau (>= 768 px) : ignoré.
+    narrow = false;
+    swipe(10, 200, 120, 205);
+    expect(screen.getByTestId('edge-pane')).toHaveTextContent('detail');
+
+    // Sur mobile depuis le bord gauche (x <= 28, dx >= 68, |dy| < 48) : retour à la liste.
+    narrow = true;
+    swipe(12, 200, 110, 208);
+    expect(screen.getByTestId('edge-pane')).toHaveTextContent('list');
+  });
+
+  it('useSwipeToDismiss : ferme la feuille au-delà du seuil et annule en dessous', () => {
+    const onDismiss = vi.fn();
+    function SheetHandle() {
+      const { dragY, dragging, handlers } = useSwipeToDismiss(onDismiss);
+      return (
+        <div
+          data-testid="sheet-handle"
+          data-dragy={dragY}
+          data-dragging={String(dragging)}
+          {...handlers}
+        />
+      );
+    }
+
+    render(<SheetHandle />);
+    const handle = screen.getByTestId('sheet-handle');
+
+    // Petit mouvement (< 72 px) : revient à 0 sans fermer.
+    fireEvent.pointerDown(handle, { pointerId: 1, clientY: 100 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 140 });
+    expect(handle).toHaveAttribute('data-dragy', '40');
+    expect(handle).toHaveAttribute('data-dragging', 'true');
+    fireEvent.pointerUp(handle, { pointerId: 1, clientY: 140 });
+    expect(onDismiss).not.toHaveBeenCalled();
+    expect(handle).toHaveAttribute('data-dragy', '0');
+
+    // Grand mouvement (>= 72 px) : déclenche la fermeture.
+    fireEvent.pointerDown(handle, { pointerId: 2, clientY: 100 });
+    fireEvent.pointerMove(handle, { pointerId: 2, clientY: 200 });
+    fireEvent.pointerUp(handle, { pointerId: 2, clientY: 200 });
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it('ConfirmDialog s’adapte en bottom-sheet mobile tout en préservant la modale bureau', () => {
+    const onCancel = vi.fn();
+    const onConfirm = vi.fn();
+    render(
+      <ConfirmDialog
+        title="Supprimer ?"
+        text="Action irréversible."
+        confirmLabel="Supprimer"
+        onCancel={onCancel}
+        onConfirm={onConfirm}
+      />,
+    );
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog.className).toContain('max-md:rounded-t-2xl');
+    expect(dialog.className).toContain('max-md:rounded-b-none');
+    expect(dialog.parentElement?.className).toContain('max-md:items-end');
+    fireEvent.click(screen.getByTestId('confirm-action'));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 });

@@ -40,7 +40,7 @@ function Detail({ id }: { id: string }) {
 
   return (
     <div
-      className="mx-auto max-w-2xl space-y-5 p-6"
+      className="mx-auto max-w-2xl space-y-5 p-6 max-md:p-4"
       data-testid="mcp-detail"
       data-name={server.name}
     >
@@ -54,7 +54,7 @@ function Detail({ id }: { id: string }) {
         </span>
       </header>
 
-      <dl className="grid grid-cols-[8rem_1fr] gap-y-1.5 text-sm">
+      <dl className="grid grid-cols-[8rem_1fr] gap-y-1.5 text-sm max-md:grid-cols-1 max-md:gap-y-1">
         {server.transport === 'stdio' ? (
           <>
             <dt className="text-fg-2">Commande</dt>
@@ -113,7 +113,10 @@ function Detail({ id }: { id: string }) {
           {Object.values(projects).map((p) => {
             const b = bindingOf(p.id);
             return (
-              <div key={p.id} className="flex items-center gap-2 py-0.5 text-sm">
+              <div
+                key={p.id}
+                className="flex items-center gap-2 py-0.5 text-sm max-md:flex-wrap max-md:py-1.5"
+              >
                 <span className="min-w-0 flex-1 truncate">{p.name}</span>
                 <select
                   aria-label={`Activation pour ${p.name}`}
@@ -128,7 +131,7 @@ function Detail({ id }: { id: string }) {
                       ),
                     )
                   }
-                  className="h-8 rounded-lg border border-line bg-panel-2 px-2 text-xs text-fg"
+                  className="h-8 rounded-lg border border-line bg-panel-2 px-2 text-xs text-fg max-md:h-10 max-md:w-full"
                 >
                   <option value="inherit">
                     {server.enabledGlobal ? 'Selon la portée (actif)' : 'Selon la portée (inactif)'}
@@ -146,7 +149,7 @@ function Detail({ id }: { id: string }) {
         aria-label="Test de connexion"
         className="space-y-3 rounded-xl border border-line p-4"
       >
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 max-md:flex-wrap">
           <span className={`size-2.5 rounded-full ${DOT[status]}`} />
           <span className="text-sm" data-testid="mcp-status">
             {STATUS_LABEL[status]}
@@ -268,7 +271,7 @@ export function McpView() {
               disabled={link !== 'open'}
               onClick={() => setImporting(true)}
               data-testid="mcp-import"
-              className="h-7 px-2 text-xs"
+              className="h-7 px-2 text-xs max-md:min-h-9"
             >
               Importer
             </Button>
@@ -278,7 +281,7 @@ export function McpView() {
               disabled={link !== 'open'}
               onClick={() => select('new')}
               data-testid="mcp-add"
-              className="h-7 gap-1 px-2 text-xs"
+              className="h-7 gap-1 px-2 text-xs max-md:min-h-9"
             >
               <IconPlus /> Ajouter
             </Button>
@@ -301,7 +304,7 @@ export function McpView() {
                     data-status={st}
                     aria-current={selectedId === s.id}
                     onClick={() => select(s.id)}
-                    className={`flex w-full flex-col gap-0.5 rounded-[10px] px-2.5 py-2 text-left transition-all ${
+                    className={`flex w-full flex-col gap-0.5 rounded-[10px] px-2.5 py-2 text-left transition-all max-md:min-h-12 max-md:py-2.5 ${
                       selectedId === s.id
                         ? 'bg-accent/12 text-fg ring-1 ring-inset ring-accent/25'
                         : 'hover:bg-panel-3/65'

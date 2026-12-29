@@ -442,7 +442,7 @@ function Breakdown<T extends UsageTotals>({
                   type="button"
                   disabled={!onOpen}
                   onClick={() => onOpen?.(r)}
-                  className="w-full text-left enabled:hover:text-accent"
+                  className="w-full text-left enabled:hover:text-accent max-md:py-2"
                 >
                   <div className="flex justify-between gap-3 text-sm">
                     <span className="truncate">
@@ -629,7 +629,7 @@ export function UsageView() {
         {/* Barre de filtres : Période + CLI */}
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-line/70 pt-5">
           <div
-            className="inline-flex flex-wrap gap-0.5 rounded-lg border border-line/70 bg-panel-2/90 p-0.5"
+            className="inline-flex flex-wrap gap-0.5 rounded-lg border border-line/70 bg-panel-2/90 p-0.5 max-md:flex max-md:w-full max-md:flex-nowrap max-md:overflow-x-auto no-scrollbar"
             role="tablist"
             aria-label="Période"
           >
@@ -641,7 +641,7 @@ export function UsageView() {
                 aria-selected={days === p.days}
                 data-testid={`usage-period-${p.days}`}
                 onClick={() => void usage.refresh(p.days, provider)}
-                className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`rounded-md px-2.5 py-1 max-md:min-h-10 max-md:shrink-0 max-md:px-3 max-md:whitespace-nowrap text-xs font-medium transition-colors ${
                   days === p.days ? 'bg-panel-3 text-fg shadow-xs' : 'text-fg-2 hover:text-fg'
                 }`}
               >
@@ -651,7 +651,7 @@ export function UsageView() {
           </div>
 
           <div
-            className="inline-flex flex-wrap gap-0.5 rounded-lg border border-line/70 bg-panel-2/90 p-0.5"
+            className="inline-flex flex-wrap gap-0.5 rounded-lg border border-line/70 bg-panel-2/90 p-0.5 max-md:flex max-md:w-full max-md:flex-nowrap max-md:overflow-x-auto no-scrollbar"
             role="tablist"
             aria-label="Filtrer par CLI"
           >
@@ -661,7 +661,7 @@ export function UsageView() {
               aria-selected={provider === null}
               data-testid="usage-filter-all"
               onClick={() => void usage.refresh(days, null)}
-              className={`rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+              className={`rounded-md px-2.5 py-1 max-md:min-h-10 max-md:shrink-0 max-md:px-3 max-md:whitespace-nowrap text-xs font-medium transition-colors ${
                 provider === null ? 'bg-panel-3 text-fg shadow-xs' : 'text-fg-2 hover:text-fg'
               }`}
             >
@@ -675,7 +675,7 @@ export function UsageView() {
                 aria-selected={provider === p}
                 data-testid={`usage-filter-${p}`}
                 onClick={() => void usage.refresh(days, p)}
-                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 max-md:min-h-10 max-md:shrink-0 max-md:px-3 max-md:whitespace-nowrap text-xs font-medium transition-colors ${
                   provider === p ? 'bg-panel-3 text-fg shadow-xs' : 'text-fg-2 hover:text-fg'
                 }`}
               >

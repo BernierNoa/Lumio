@@ -40,11 +40,20 @@ export function PlanCard({
         <Markdown text={planText(item)} />
       </div>
       {pending ? (
-        <div className="mt-3 flex gap-2">
-          <Button onClick={() => onRespond('allow')} data-testid="plan-approve">
+        <div className="mt-3 flex gap-2 max-md:flex-wrap">
+          <Button
+            onClick={() => onRespond('allow')}
+            data-testid="plan-approve"
+            className="max-md:min-h-11 max-md:flex-1"
+          >
             Approuver le plan
           </Button>
-          <Button variant="ghost" onClick={() => onRespond('deny')} data-testid="plan-reject">
+          <Button
+            variant="ghost"
+            onClick={() => onRespond('deny')}
+            data-testid="plan-reject"
+            className="max-md:min-h-11 max-md:flex-1"
+          >
             Refuser
           </Button>
         </div>
@@ -123,15 +132,19 @@ export function PermissionRequestCard({
       ) : null}
       {pending ? (
         <div className="mt-4 flex flex-col gap-2">
-          <div className="flex gap-2">
-            <Button onClick={() => onRespond('allow')} data-testid="perm-allow" className="flex-1">
+          <div className="flex gap-2 max-md:flex-wrap">
+            <Button
+              onClick={() => onRespond('allow')}
+              data-testid="perm-allow"
+              className="flex-1 max-md:min-h-11"
+            >
               Autoriser une fois
             </Button>
             <Button
               variant="danger"
               onClick={() => onRespond('deny')}
               data-testid="perm-deny"
-              className="flex-1"
+              className="flex-1 max-md:min-h-11"
             >
               Refuser
             </Button>
@@ -142,7 +155,7 @@ export function PermissionRequestCard({
             onClick={() => onRespond('allowAlways')}
             data-testid="perm-always"
             title="Limité à cette session et à cet outil"
-            className="text-fg-2 hover:text-fg"
+            className="text-fg-2 hover:text-fg max-md:min-h-11"
           >
             {alwaysLabel(item.tool)}
           </Button>

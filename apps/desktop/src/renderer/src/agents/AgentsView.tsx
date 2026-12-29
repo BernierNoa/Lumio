@@ -794,7 +794,7 @@ function AgentItem({ agent, active }: { agent: AgentInfo; active: boolean }) {
           openMobileDetail('agents');
           void agents.open(agent.id);
         }}
-        className={`flex w-full items-start gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-all ${active ? 'bg-accent/12 text-fg ring-1 ring-inset ring-accent/25' : 'hover:bg-panel-3/65'}`}
+        className={`flex w-full items-start gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-all max-md:min-h-12 ${active ? 'bg-accent/12 text-fg ring-1 ring-inset ring-accent/25' : 'hover:bg-panel-3/65'}`}
       >
         <span
           className={`mt-1.5 size-2 shrink-0 rounded-full ${status.dot}`}
@@ -846,7 +846,7 @@ export function AgentsView() {
             size="sm"
             onClick={() => setCreating(true)}
             data-testid="agent-new"
-            className="h-7 gap-1 px-2 text-xs"
+            className="h-7 gap-1 px-2 text-xs max-md:min-h-10 max-md:px-3"
           >
             <IconPlus />
             Nouveau

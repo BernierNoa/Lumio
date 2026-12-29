@@ -290,7 +290,7 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-bg/70 p-4 pt-[12vh] backdrop-blur-[3px] lumio-fade"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-bg/70 p-4 pt-[12vh] backdrop-blur-[3px] lumio-fade max-md:items-start max-md:p-2.5 max-md:pt-[calc(env(safe-area-inset-top)+0.75rem)]"
       onClick={onClose}
     >
       <div
@@ -336,13 +336,20 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
             }}
             className="h-13 min-w-0 flex-1 bg-transparent text-[15px] text-fg outline-none placeholder:text-fg-muted"
           />
-          <Kbd>Échap</Kbd>
+          <Kbd className="max-md:hidden">Échap</Kbd>
+          <button
+            type="button"
+            onClick={onClose}
+            className="hidden min-h-10 items-center rounded-lg px-2.5 text-xs font-medium text-accent active:bg-panel-3 max-md:inline-flex"
+          >
+            Fermer
+          </button>
         </div>
         <ul
           id="palette-list"
           role="listbox"
           aria-label="Commandes"
-          className="max-h-88 overflow-y-auto p-2"
+          className="max-h-88 overflow-y-auto p-2 max-md:max-h-[65dvh]"
         >
           {results.length === 0 && (
             <li className="px-3 py-8 text-center text-sm text-fg-2" data-testid="palette-empty">
@@ -350,7 +357,7 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
             </li>
           )}
           {results.map((it, i) => {
-            const cls = `flex cursor-pointer items-center gap-3 rounded-[10px] px-3 py-2 text-[13px] transition-colors ${i === active ? 'bg-accent/14 text-fg ring-1 ring-inset ring-accent/25' : 'text-fg-2 hover:bg-panel-3/60 hover:text-fg'}`;
+            const cls = `flex cursor-pointer items-center gap-3 rounded-[10px] px-3 py-2 text-[13px] transition-colors max-md:min-h-11 max-md:py-2.5 ${i === active ? 'bg-accent/14 text-fg ring-1 ring-inset ring-accent/25' : 'text-fg-2 hover:bg-panel-3/60 hover:text-fg'}`;
             if (it.kind === 'cmd')
               return (
                 <li
@@ -365,7 +372,9 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
                   className={cls}
                 >
                   <span className="flex-1">{it.cmd.label}</span>
-                  {it.cmd.keys && <Kbd>{displayKeys(it.cmd.keys, platform)}</Kbd>}
+                  {it.cmd.keys && (
+                    <Kbd className="max-md:hidden">{displayKeys(it.cmd.keys, platform)}</Kbd>
+                  )}
                 </li>
               );
             const h = it.hit;
@@ -408,7 +417,7 @@ function CommandPalette({ onClose }: { onClose: () => void }) {
           })}
         </ul>
         <div className="flex items-center justify-between border-t border-line/70 bg-panel-2/60 px-3.5 py-2 text-[11px] text-fg-2">
-          <span className="flex items-center gap-3">
+          <span className="flex items-center gap-3 max-md:hidden">
             <span className="inline-flex items-center gap-1">
               <Kbd>↑↓</Kbd> naviguer
             </span>
@@ -435,7 +444,7 @@ function ShortcutsHelp({ onClose }: { onClose: () => void }) {
   const groups = [...new Set(SHORTCUTS.map((s) => s.group))];
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade max-md:items-end max-md:p-0"
       onClick={onClose}
     >
         <div
@@ -443,7 +452,7 @@ function ShortcutsHelp({ onClose }: { onClose: () => void }) {
           aria-modal="true"
           aria-labelledby="help-title"
           data-testid="shortcuts-help"
-          className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line-strong bg-panel p-6 shadow-[var(--shadow-pop)] lumio-pop"
+          className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-line-strong bg-panel p-6 shadow-[var(--shadow-pop)] lumio-pop max-md:max-h-[88dvh] max-md:rounded-b-none max-md:p-4 max-md:pb-[calc(env(safe-area-inset-bottom)+1rem)] mobile-sheet-in"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="flex items-center justify-between border-b border-line/80 pb-3">
@@ -460,7 +469,7 @@ function ShortcutsHelp({ onClose }: { onClose: () => void }) {
               type="button"
               aria-label="Fermer l’aide"
               onClick={onClose}
-              className="flex size-8 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg"
+              className="flex size-8 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg max-md:size-11"
             >
               ×
             </button>

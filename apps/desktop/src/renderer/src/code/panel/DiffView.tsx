@@ -143,12 +143,12 @@ export function DiffView({
                   }
                 }}
                 placeholder="Instruction pour l’agent (ex. simplifie cette condition)…"
-                className="min-w-[14rem] flex-1 rounded-md border border-line bg-bg px-2.5 py-1 text-xs text-fg outline-none focus:border-accent"
+                className="min-w-[14rem] flex-1 rounded-md border border-line bg-bg px-2.5 py-1 text-xs text-fg outline-none focus:border-accent max-md:text-base"
               />
-              <Button size="sm" variant="ghost" onClick={() => submit('explain')}>
+              <Button size="sm" variant="ghost" className="max-md:min-h-9" onClick={() => submit('explain')}>
                 Expliquer
               </Button>
-              <Button size="sm" variant="primary" onClick={() => submit('edit')}>
+              <Button size="sm" variant="primary" className="max-md:min-h-9" onClick={() => submit('edit')}>
                 Modifier
               </Button>
             </div>

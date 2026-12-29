@@ -26,7 +26,7 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
   };
 
   return (
-    <main className="flex h-full min-h-dvh items-center justify-center bg-bg p-4 text-fg">
+    <main className="flex h-full min-h-dvh items-center justify-center bg-bg p-4 text-fg max-md:px-4 max-md:pt-[max(1.5rem,env(safe-area-inset-top))] max-md:pb-[max(1.5rem,env(safe-area-inset-bottom))]">
       <form
         onSubmit={(e) => void submit(e)}
         className="flex w-full max-w-80 flex-col gap-4 rounded-2xl border border-line bg-panel p-6"
@@ -42,6 +42,7 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             data-testid="web-password"
+            className="max-md:h-11 max-md:text-base"
           />
         </label>
         {error && (
@@ -49,7 +50,7 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
             {error}
           </p>
         )}
-        <Button type="submit" disabled={busy || !password} data-testid="web-login">
+        <Button type="submit" disabled={busy || !password} data-testid="web-login" className="max-md:min-h-11">
           {busy ? 'Connexion…' : 'Se connecter'}
         </Button>
       </form>

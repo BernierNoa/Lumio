@@ -649,6 +649,8 @@ export const AppSettings = z.object({
   notifications: PushPreferences.default(DEFAULT_PUSH_PREFERENCES),
   /** Présence de Lumy hors de son onglet : orbe flottante et prise de parole spontanée. */
   lumyPresence: LumyPresenceSettings.default(DEFAULT_LUMY_PRESENCE),
+  /** Lumy peut agir sur le PC Windows où tourne le cœur (applications, son, fenêtres…), selon son autonomie. */
+  lumyPcControl: z.boolean().default(true),
   /** Mode Orchestrateur : pool de modèles ouvriers, parallélisme et permissions des sous-agents. */
   orchestrator: OrchestratorConfig.default(DEFAULT_ORCHESTRATOR_CONFIG),
 });
@@ -730,6 +732,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   voiceConcisePrompt: true,
   notifications: DEFAULT_PUSH_PREFERENCES,
   lumyPresence: DEFAULT_LUMY_PRESENCE,
+  lumyPcControl: true,
   orchestrator: DEFAULT_ORCHESTRATOR_CONFIG,
 };
 

@@ -3,7 +3,7 @@
 **Français** · [English](README.md)
 
 [![CI](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml/badge.svg)](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.14.0-8B7CF6)
+![Version](https://img.shields.io/badge/version-0.15.0-8B7CF6)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-22c55e)](LICENSE)
 ![Electron](https://img.shields.io/badge/Electron-45-47848F)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB)
@@ -64,6 +64,7 @@ Chat en streaming, sessions de code avec permissions validées dans l'interface,
 - Accès intégral aux outils MCP internes (`lumio_lumy`, `lumio_memory`, `lumio_agents`, `lumio_workflows`, `lumio_artifacts`, `lumio_orchestrator`, `lumio_browser`) et pilotage direct des sessions de code (`lumio_code_start`, `lumio_session_send`, `lumio_session_wait`, `lumio_session_interrupt`).
 - Scènes en direct : panneaux `system`, `sessions`, `usage`, `quotas` et `kanban` alimentés par les vraies données de Lumio, boutons d’action, et historique des 20 dernières projections remis en place au redémarrage.
 - Vision à la demande : Lumy peut demander à voir une fenêtre ; tu la choisis ou tu refuses, et une seule image est envoyée au modèle.
+- Contrôle du PC (application Windows) : Lumy lance tes applications, ouvre sites et dossiers, règle le son et la luminosité, pilote la musique et les fenêtres ; les actions sensibles demandent ton accord selon son autonomie. Voir [docs/pc-control.md](docs/pc-control.md).
 - Mot d’éveil « Hey Lumy » facultatif, transcrit localement par Whisper, désactivé par défaut et réglé appareil par appareil.
 - Orbe flottante sur tous les écrans et annonces vocales (seuil d’importance, heures de silence). Lumy surveille sessions de code, quotas et CI des PR du Kanban, propose de relancer ou corriger, et accepte un oui ou un non à la voix ; les commandes risquées se valident à l’écran.
 
@@ -170,4 +171,4 @@ Voir [CONTRIBUTING.md](CONTRIBUTING.md). Vulnérabilité : [SECURITY.md](SECURIT
 
 ## Documentation
 
-[Fournisseurs](docs/providers.md) · [Workflows](docs/workflows.md) · [Sécurité](docs/security.md) · [Serveurs distants](docs/remote.md) · [Interface web](docs/web.md) · [Voix](docs/voice.md) · [Navigateur](docs/browser.md) · [Secrets MCP](docs/mcp-secrets.md) · [Skills et tokens](docs/skills-et-tokens.md) · [Mises à jour](docs/updates.md) · [Limites connues](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Spikes fournisseurs](docs/spikes-providers.md) · [Checklist MVP](docs/mvp-checklist.md) · Notes de version : [v0.14.0](docs/release-notes-v0.14.0.md) · [Contribuer](CONTRIBUTING.md) · [Sécurité](SECURITY.md) · Licence : [MIT](LICENSE)
+[Fournisseurs](docs/providers.md) · [Workflows](docs/workflows.md) · [Sécurité](docs/security.md) · [Serveurs distants](docs/remote.md) · [Interface web](docs/web.md) · [Voix](docs/voice.md) · [Navigateur](docs/browser.md) · [Secrets MCP](docs/mcp-secrets.md) · [Skills et tokens](docs/skills-et-tokens.md) · [Mises à jour](docs/updates.md) · [Limites connues](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Spikes fournisseurs](docs/spikes-providers.md) · [Checklist MVP](docs/mvp-checklist.md) · Notes de version : [v0.15.0](docs/release-notes-v0.15.0.md) · [Contribuer](CONTRIBUTING.md) · [Sécurité](SECURITY.md) · Licence : [MIT](LICENSE)

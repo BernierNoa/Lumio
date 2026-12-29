@@ -139,7 +139,7 @@ export function LumyStageMenu({
         aria-expanded={open}
         data-testid="lumy-stage-menu-button"
         onClick={toggle}
-        className={`grid size-8 place-items-center rounded-full transition [&_svg]:size-4 ${
+        className={`grid size-8 place-items-center rounded-full transition [&_svg]:size-4 max-md:size-10 pointer-coarse:size-10 ${
           open ? 'bg-accent/18 text-accent' : 'text-fg-2 hover:bg-panel-3 hover:text-fg'
         }`}
       >
@@ -151,7 +151,7 @@ export function LumyStageMenu({
           role="menu"
           aria-label="Projections"
           data-testid="lumy-stage-menu"
-          className="lumio-pop absolute top-10 right-0 z-50 w-72 rounded-2xl border border-line-strong bg-panel p-2 shadow-[var(--shadow-pop)]"
+          className="lumio-pop absolute top-10 right-0 z-50 w-72 rounded-2xl border border-line-strong bg-panel p-2 shadow-[var(--shadow-pop)] max-md:w-[calc(100vw-1.5rem)] max-md:max-w-72"
         >
           <div className="px-2 pt-1 pb-1.5 text-[11px] font-semibold tracking-[0.06em] text-fg-muted uppercase">
             En direct
@@ -164,7 +164,7 @@ export function LumyStageMenu({
                 role="menuitem"
                 data-testid={`lumy-stage-live-${source}`}
                 onClick={() => runOpen(() => lumy.openLiveStage({ source }))}
-                className="flex h-8 items-center gap-2 rounded-lg px-2 text-left text-xs text-fg-2 transition hover:bg-panel-3 hover:text-fg [&_svg]:size-3.5 [&_svg]:shrink-0"
+                className="flex h-8 items-center gap-2 rounded-lg px-2 text-left text-xs text-fg-2 transition hover:bg-panel-3 hover:text-fg max-md:min-h-11 [&_svg]:size-3.5 [&_svg]:shrink-0"
               >
                 {icon}
                 <span className="truncate">{label}</span>
@@ -212,7 +212,7 @@ export function LumyStageMenu({
                       aria-label={`Supprimer « ${item.title} »`}
                       title="Retirer de l’historique"
                       onClick={() => forget(item)}
-                      className="grid size-7 shrink-0 place-items-center rounded-lg text-fg-muted transition hover:bg-danger/12 hover:text-danger [&_svg]:size-3.5"
+                      className="grid size-7 shrink-0 place-items-center rounded-lg text-fg-muted transition hover:bg-danger/12 hover:text-danger max-md:size-10 [&_svg]:size-3.5"
                     >
                       <IconClose />
                     </button>

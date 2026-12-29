@@ -28,6 +28,7 @@ import {
   LumySnapshotDelta,
   LumySpace,
   LumyStagePresentation,
+  LumyStageSummary,
   LumyTask,
   LumyUiAction,
 } from './lumy';
@@ -142,7 +143,10 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('memory.remove', z.object({ items: z.array(MemoryItemInfo) })),
   reply('memory.restore', z.object({ items: z.array(MemoryItemInfo) })),
   reply('memory.purge', z.object({ items: z.array(MemoryItemInfo) })),
-  reply('memory.bulkRemove', z.object({ removed: z.number().int(), items: z.array(MemoryItemInfo) })),
+  reply(
+    'memory.bulkRemove',
+    z.object({ removed: z.number().int(), items: z.array(MemoryItemInfo) }),
+  ),
   reply('memory.clear', z.object({ items: z.array(MemoryItemInfo) })),
   reply('memory.import', z.object({ imported: z.number().int(), items: z.array(MemoryItemInfo) })),
   reply('memory.preview', z.object({ preview: MemoryPreviewResult })),
@@ -152,10 +156,16 @@ export const ReplySchema = z.discriminatedUnion('command', [
     'memory.consolidate',
     z.object({ result: MemoryConsolidationResult, items: z.array(MemoryItemInfo) }),
   ),
-  reply('memory.extractSession', z.object({ extracted: z.number().int(), items: z.array(MemoryItemInfo) })),
+  reply(
+    'memory.extractSession',
+    z.object({ extracted: z.number().int(), items: z.array(MemoryItemInfo) }),
+  ),
   reply('memory.embeddingStatus', z.object({ status: MemoryEmbeddingStatus })),
   reply('memory.embeddingDownload', z.object({ status: MemoryEmbeddingStatus })),
-  reply('memory.syncProject', z.object({ synced: z.number().int(), path: z.string(), items: z.array(MemoryItemInfo) })),
+  reply(
+    'memory.syncProject',
+    z.object({ synced: z.number().int(), path: z.string(), items: z.array(MemoryItemInfo) }),
+  ),
   reply('memory.graph', z.object({ graph: MemoryEntityGraph })),
   reply('workflow.list', z.object({ workflows: z.array(WorkflowInfo) })),
   reply(
@@ -389,6 +399,11 @@ export const ReplySchema = z.discriminatedUnion('command', [
   reply('lumy.stage.clear', z.object({ ok: z.literal(true) })),
   reply('lumy.stage.setStep', z.object({ stage: LumyStagePresentation.nullable() })),
   reply('lumy.stage.saveArtifact', z.object({ artifact: ArtifactDetail })),
+  reply('lumy.stage.live', z.object({ stage: LumyStagePresentation })),
+  reply('lumy.stage.history', z.object({ stages: z.array(LumyStageSummary) })),
+  reply('lumy.stage.restore', z.object({ stage: LumyStagePresentation })),
+  reply('lumy.stage.forget', z.object({ ok: z.literal(true) })),
+  reply('lumy.capture.submit', z.object({ ok: z.literal(true) })),
 ]);
 
 export const ServerMessageSchema = z.union([

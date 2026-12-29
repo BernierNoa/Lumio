@@ -134,6 +134,8 @@ describe('LumyStage (scène holographique en direct)', () => {
     id: 'st-1',
     title: 'Projection Test',
     scene,
+    live: null,
+    actions: [],
     pinned: false,
     createdAt: 1,
     updatedAt: 1,

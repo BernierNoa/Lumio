@@ -22,10 +22,12 @@ import { AgentDraft, AgentPatch } from './agents';
 import { KanbanColumn, KanbanPriority, KanbanTaskPatch, KanbanTaskSource } from './kanban';
 import { CronExpr } from './agents';
 import {
+  LumyCaptureImage,
   LumyProfilePatch,
   LumyRoutineDraft,
   LumyRoutinePatch,
   LumySpaceDraft,
+  LumyStageLive,
   LumyTaskDraft,
 } from './lumy';
 import { WorkflowDraft, WorkflowPatch } from './workflows';
@@ -513,6 +515,8 @@ export const clientCommands = [
     audioBase64: z.string().min(1).max(VOICE_AUDIO_BASE64_MAX_CHARS),
     language: VoiceLanguage.optional(),
     model: WhisperModelId.optional(),
+    /** Écoute du mot d'éveil : ne compte pas comme une action de l'utilisateur. */
+    background: z.boolean().optional(),
   }),
   cmd('voice.download', {
     target: VoiceDownloadTarget,
@@ -606,7 +610,10 @@ export const clientCommands = [
     note: z.string().max(4_000).optional(),
   }),
   /** Réponse à une question posée à voix haute par Lumy (permission d'une session ou approbation). */
-  cmd('lumy.ask.answer', { askId: z.string().min(1).max(200), decision: z.enum(['approved', 'rejected']) }),
+  cmd('lumy.ask.answer', {
+    askId: z.string().min(1).max(200),
+    decision: z.enum(['approved', 'rejected']),
+  }),
   cmd('lumy.inbox.markRead', { itemId: Id.optional(), all: z.boolean().optional() }),
   cmd('lumy.inbox.update', {
     itemId: Id,
@@ -620,6 +627,16 @@ export const clientCommands = [
   cmd('lumy.stage.clear', {}),
   cmd('lumy.stage.setStep', { step: z.number().int().min(0) }),
   cmd('lumy.stage.saveArtifact', {}),
+  cmd('lumy.stage.live', { live: LumyStageLive }),
+  cmd('lumy.stage.history', {}),
+  cmd('lumy.stage.restore', { stageId: Id }),
+  cmd('lumy.stage.forget', { stageId: Id }),
+  /** Réponse à `capture.request` ; sans image : refus ou capture impossible (`error`). */
+  cmd('lumy.capture.submit', {
+    requestId: Id,
+    image: LumyCaptureImage.optional(),
+    error: z.string().max(300).optional(),
+  }),
 ] as const;
 
 export const ClientMessageSchema = z

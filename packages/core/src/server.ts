@@ -69,6 +69,7 @@ import { SkillsService } from './skills';
 import { ChatProjectService } from './chat-projects';
 import { AgentService } from './agents';
 import { LumyService } from './lumy';
+import { LumyLive } from './lumy-live';
 import { LUMY_MCP_NAME, LUMY_MCP_PATH, createLumyMcpHandler } from './lumy-mcp';
 import { MemoryService, agentScopeId, projectScopeId, type MemoryItem } from './memory';
 import { LocalEmbeddingService } from './memory-embeddings';
@@ -165,7 +166,7 @@ export interface CoreHandle {
 
 /** Commandes qui trahissent une présence humaine sur ce client (et non une resynchronisation). */
 const USER_ACTIONS =
-  /^(session\.(create|send|interrupt|setModel|setMode|get)|permission\.respond|terminal\.write|voice\.transcribe|settings\.update|git\.(commit|push|stage)|kanban\.(create|move|startTask)|lumy\.(task|routine|approval|ask|inbox|stage)\..+)$/;
+  /^(session\.(create|send|interrupt|setModel|setMode|get)|permission\.respond|terminal\.write|voice\.transcribe|settings\.update|git\.(commit|push|stage)|kanban\.(create|move|startTask)|lumy\.(task|routine|approval|ask|inbox|stage|capture)\..+)$/;
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 
 function digest(s: string): Buffer {
@@ -849,20 +850,31 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   });
   ref.agents = agents;
   const artifactPreviews = new ArtifactStore();
+  const lumyLive = new LumyLive({
+    sessions: () => manager.list(),
+    projects: () => repo.listProjects(),
+    kanbanTasks: (projectId) => repo.listKanbanTasks(projectId),
+    usage: (days) =>
+      usage.summary({ days, utcOffsetMinutes: new Date().getTimezoneOffset() }),
+    limits: () => usage.limits(),
+  });
   const lumy = new LumyService(storage.db, manager, {
     engineFor: (provider) => (adapters[provider] ? provider : 'fake'),
     logger,
     onNotify: (ev) => push.notify(ev),
     onAction: (action) => {
-      if (action.type === 'speak') {
-        // Un seul appareil parle : le dernier utilisé, sinon PC et téléphone diraient la même phrase.
-        const open = [...wss.clients].filter((ws) => ws.readyState === ws.OPEN);
+      const open = [...wss.clients].filter((ws) => ws.readyState === ws.OPEN);
+      if (action.type === 'speak' || action.type === 'capture.request') {
+        // Un seul appareil parle ou montre son écran : le dernier utilisé, jamais PC et téléphone à la fois.
         const last = open.sort((a, b) => (lastUsed.get(b) ?? 0) - (lastUsed.get(a) ?? 0))[0];
         if (last) send(last, { type: 'lumy.action', action });
-        return;
+        return last !== undefined;
       }
-      for (const ws of wss.clients) send(ws, { type: 'lumy.action', action });
+      for (const ws of open) send(ws, { type: 'lumy.action', action });
+      return open.length > 0;
     },
+    live: () => lumyLive,
+    watched: () => wss.clients.size > 0,
     presence: () => settings.get().lumyPresence,
     ci: {
       tasks: () => repo.listProjects().flatMap((p) => repo.listKanbanTasks(p.id)),
@@ -1007,6 +1019,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     mcp,
     settings,
     usage,
+    cpuPercent: () => lumyLive.cpuPercent(),
     providerStatuses,
     ...(options.remote ? { remote: options.remote } : {}),
     startCodeSession: async (input) => {
@@ -1297,7 +1310,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         }
         return;
       }
-      if (USER_ACTIONS.test(message.type)) lastUsed.set(ws, Date.now());
+      const passive = message.type === 'voice.transcribe' && message.background;
+      if (USER_ACTIONS.test(message.type) && !passive) lastUsed.set(ws, Date.now());
       if (message.type === 'lumy.get' && message.delta) lumyDeltaClients.add(ws);
       send(ws, await dispatch(message));
     } catch (e) {
@@ -1355,6 +1369,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         return { type: 'reply', id: m.id, command: m.type, data: { session } };
       }
       case 'lumy.get':
+        lumy.refreshLive();
         return { type: 'reply', id: m.id, command: m.type, data: { snapshot: lumy.snapshot() } };
       case 'lumy.updateProfile':
         return {
@@ -1475,6 +1490,18 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           command: m.type,
           data: { stage: lumy.setStageStep(m.step) },
         };
+      case 'lumy.stage.live':
+        return { type: 'reply', id: m.id, command: m.type, data: { stage: lumy.presentLiveStage(m.live) } };
+      case 'lumy.stage.history':
+        return { type: 'reply', id: m.id, command: m.type, data: { stages: lumy.stageHistory() } };
+      case 'lumy.stage.restore':
+        return { type: 'reply', id: m.id, command: m.type, data: { stage: lumy.restoreStage(m.stageId) } };
+      case 'lumy.stage.forget':
+        lumy.forgetStage(m.stageId);
+        return { type: 'reply', id: m.id, command: m.type, data: { ok: true } };
+      case 'lumy.capture.submit':
+        lumy.submitCapture(m.requestId, m.image, m.error);
+        return { type: 'reply', id: m.id, command: m.type, data: { ok: true } };
       case 'lumy.stage.saveArtifact':
         return {
           type: 'reply',

@@ -51,6 +51,7 @@ describe('SQLite + migrations', () => {
       'lumy_profiles',
       'lumy_routines',
       'lumy_spaces',
+      'lumy_stages',
       'lumy_tasks',
       'mcp_bindings',
       'mcp_servers',
@@ -93,7 +94,7 @@ describe('SQLite + migrations', () => {
       const n = again.raw.prepare('select count(*) c from __drizzle_migrations').get() as {
         c: number;
       };
-      expect(n.c).toBe(22);
+      expect(n.c).toBe(23);
       again.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });

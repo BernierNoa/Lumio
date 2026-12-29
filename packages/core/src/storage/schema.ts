@@ -519,6 +519,20 @@ export const lumySpaces = sqliteTable(
   (t) => [uniqueIndex('lumy_spaces_slug_idx').on(t.slug)],
 );
 
+/** Dernières projections de Lumy ; `current` : celle affichée, remise en place au redémarrage. */
+export const lumyStages = sqliteTable('lumy_stages', {
+  id: text('id').primaryKey(),
+  title: text('title').notNull(),
+  kind: text('kind').notNull(),
+  sceneJson: text('scene_json').notNull(),
+  liveJson: text('live_json'),
+  actionsJson: text('actions_json').notNull().default('[]'),
+  pinned: integer('pinned', { mode: 'boolean' }).notNull().default(false),
+  current: integer('current', { mode: 'boolean' }).notNull().default(false),
+  createdAt: integer('created_at').notNull(),
+  updatedAt: integer('updated_at').notNull(),
+});
+
 /** Artéfacts persistants (pages HTML, documents Markdown, images SVG) créés depuis une conversation. */
 export const artifacts = sqliteTable(
   'artifacts',

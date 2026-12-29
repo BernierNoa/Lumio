@@ -424,10 +424,74 @@ export const LumyStageScene = z.discriminatedUnion('kind', [
 export type LumyStageScene = z.infer<typeof LumyStageScene>;
 export type LumyStageSceneInput = z.input<typeof LumyStageScene>;
 
+export const LumyRoute = z.enum([
+  'chat',
+  'projects',
+  'lumy',
+  'agents',
+  'code',
+  'browser',
+  'tools',
+  'usage',
+  'servers',
+  'workflows',
+  'artifacts',
+  'memory',
+  'settings',
+]);
+export type LumyRoute = z.infer<typeof LumyRoute>;
+
+/** Source de données réelles d'une scène en direct : le cœur la rafraîchit tant qu'elle est affichée. */
+export const LumyLiveSource = z.enum(['system', 'sessions', 'usage', 'quotas', 'kanban']);
+export type LumyLiveSource = z.infer<typeof LumyLiveSource>;
+export const LumyStageLive = z.object({
+  source: LumyLiveSource,
+  /** Kanban : projet affiché (absent : tous). */
+  projectId: z.string().min(1).max(200).optional(),
+});
+export type LumyStageLive = z.infer<typeof LumyStageLive>;
+
+/** Bouton d'une scène. `message` : envoyé à Lumy comme si l'utilisateur l'avait écrit (visible dans le fil). */
+export const LumyStageAction = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('message'),
+    label: z.string().trim().min(1).max(40),
+    text: z.string().trim().min(1).max(1_000),
+  }),
+  z.object({
+    type: z.literal('navigate'),
+    label: z.string().trim().min(1).max(40),
+    route: LumyRoute,
+    sessionId: z.string().max(200).optional(),
+  }),
+]);
+export type LumyStageAction = z.infer<typeof LumyStageAction>;
+export const LumyStageActions = z.array(LumyStageAction).max(4);
+
+/** Entrée de l'historique des projections (sans le contenu, qui peut être lourd). */
+export const LumyStageSummary = z.object({
+  id: z.string(),
+  title: z.string(),
+  kind: z.enum(['html', 'diagram', 'telemetry', 'metrics', 'timeline', 'spotlight', 'code']),
+  live: LumyStageLive.nullable(),
+  pinned: z.boolean(),
+  updatedAt: z.number().int(),
+});
+export type LumyStageSummary = z.infer<typeof LumyStageSummary>;
+
+/** Image prise par l'interface à la demande de l'utilisateur (une seule image, jamais un flux). */
+export const LumyCaptureImage = z.object({
+  mediaType: z.enum(['image/jpeg', 'image/png', 'image/webp']),
+  dataBase64: z.string().min(1).max(7_000_000),
+});
+export type LumyCaptureImage = z.infer<typeof LumyCaptureImage>;
+
 export const LumyStagePresentation = z.object({
   id: z.string(),
   title: z.string().trim().min(1).max(160),
   scene: LumyStageScene,
+  live: LumyStageLive.nullable().default(null),
+  actions: LumyStageActions.default([]),
   pinned: z.boolean().default(false),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
@@ -445,21 +509,7 @@ export type LumyAsk = z.infer<typeof LumyAsk>;
 export const LumyUiAction = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('navigate'),
-    route: z.enum([
-      'chat',
-      'projects',
-      'lumy',
-      'agents',
-      'code',
-      'browser',
-      'tools',
-      'usage',
-      'servers',
-      'workflows',
-      'artifacts',
-      'memory',
-      'settings',
-    ]),
+    route: LumyRoute,
     sessionId: z.string().optional(),
     projectId: z.string().optional(),
   }),
@@ -473,6 +523,13 @@ export const LumyUiAction = z.discriminatedUnion('type', [
   }),
   /** Question réglée ailleurs (écran, autre appareil, délai) : ne plus la poser ni attendre de réponse. */
   z.object({ type: z.literal('ask.closed'), askId: z.string() }),
+  /** Lumy demande à voir l'écran : l'utilisateur choisit quoi montrer, ou refuse. */
+  z.object({
+    type: z.literal('capture.request'),
+    requestId: z.string(),
+    reason: z.string().max(300),
+  }),
+  z.object({ type: z.literal('capture.closed'), requestId: z.string() }),
 ]);
 export type LumyUiAction = z.infer<typeof LumyUiAction>;
 
@@ -518,7 +575,7 @@ export const LumySnapshotDelta = LumySnapshot.omit({
 });
 export type LumySnapshotDelta = z.infer<typeof LumySnapshotDelta>;
 
-const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const same = (a: unknown, b: unknown) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
 function diffList<T extends { id: string }>(prev: readonly T[] | undefined, next: readonly T[]) {
   const before = new Map(prev?.map((x) => [x.id, x]));

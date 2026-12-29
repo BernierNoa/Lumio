@@ -64,6 +64,7 @@ Chat en streaming, sessions de code avec permissions validées dans l'interface,
 - Accès intégral aux outils MCP internes (`lumio_lumy`, `lumio_memory`, `lumio_agents`, `lumio_workflows`, `lumio_artifacts`, `lumio_orchestrator`, `lumio_browser`) et pilotage direct des sessions de code (`lumio_code_start`, `lumio_session_send`, `lumio_session_wait`, `lumio_session_interrupt`).
 - Scènes en direct : panneaux `system`, `sessions`, `usage`, `quotas` et `kanban` alimentés par les vraies données de Lumio, boutons d’action, et historique des 20 dernières projections remis en place au redémarrage.
 - Vision à la demande : Lumy peut demander à voir une fenêtre ; tu la choisis ou tu refuses, et une seule image est envoyée au modèle.
+- Contrôle du PC (application Windows) : Lumy lance tes applications, ouvre sites et dossiers, règle le son et la luminosité, pilote la musique et les fenêtres ; les actions sensibles demandent ton accord selon son autonomie. Voir [docs/pc-control.md](docs/pc-control.md).
 - Mot d’éveil « Hey Lumy » facultatif, transcrit localement par Whisper, désactivé par défaut et réglé appareil par appareil.
 - Orbe flottante sur tous les écrans et annonces vocales (seuil d’importance, heures de silence). Lumy surveille sessions de code, quotas et CI des PR du Kanban, propose de relancer ou corriger, et accepte un oui ou un non à la voix ; les commandes risquées se valident à l’écran.
 

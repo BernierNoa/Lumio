@@ -64,6 +64,7 @@ Streaming chat, coding sessions with permissions approved in the UI, isolated Gi
 - Full access to Lumio's internal MCP tools (`lumio_lumy`, `lumio_memory`, `lumio_agents`, `lumio_workflows`, `lumio_artifacts`, `lumio_orchestrator`, `lumio_browser`) and direct control of coding sessions (`lumio_code_start`, `lumio_session_send`, `lumio_session_wait`, `lumio_session_interrupt`).
 - Live stages: `system`, `sessions`, `usage`, `quotas` and `kanban` panels fed by real Lumio data, action buttons, and a history of the last 20 projections restored after a restart.
 - Vision on request: Lumy can ask to see a window; you pick it or refuse, and a single image is sent to the model.
+- PC control (Windows app): Lumy launches your apps, opens sites and folders, sets volume and brightness, and drives music and windows; sensitive actions need your approval depending on its autonomy. See [docs/pc-control.md](docs/pc-control.md).
 - Optional "Hey Lumy" wake word, transcribed locally by Whisper, off by default and set per device.
 - Floating orb on every screen and spoken announcements (importance threshold, quiet hours). Lumy watches coding sessions, quotas and Kanban PR checks, offers to relaunch or fix, and takes a spoken yes/no for permissions; risky commands still need the screen.
 

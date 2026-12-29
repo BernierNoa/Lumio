@@ -62,3 +62,32 @@ commandes `providers.install` et `providers.setKey` s'exécutent donc là-bas).
   MCP de Lumio sont injectés via `OPENCODE_CONFIG_CONTENT`.
 - Limites : binaires `-baseline` (processeurs sans AVX2) non gérés ; OpenCode n'a pas de prompt système ajoutable,
   le contexte (agent, mémoire…) est donc préfixé au premier message.
+
+## OpenCode et OpenCode Go : sessions rapides
+
+- **Serveur gardé chaud.** `opencode run` recharge tout OpenCode à chaque message. Lumio garde donc un `opencode serve`
+  (127.0.0.1, mot de passe aléatoire) et lui envoie les tours en HTTP. Mesuré sur un VPS chargé, pour une réponse d'un
+  mot : environ 21 s avant ; environ 13 à 19 s au premier tour, puis 1 à 1,5 s. Le texte s'affiche au fil de l'eau et
+  les outils apparaissent dès leur lancement.
+- **Mémoire.** Un serveur occupe environ 400 Mo. Il s'arrête après 5 minutes d'inactivité ; deux serveurs inactifs au
+  maximum. Il n'est réutilisé que pour les mêmes clés, serveurs MCP et droits, et par un seul tour à la fois.
+- **Repli.** Si `opencode serve` ne démarre pas, le tour passe par `opencode run`. `LUMIO_OPENCODE_SERVER=0` impose ce
+  mode.
+- **Skills.** OpenCode décrit tous les skills de `~/.claude/skills` dans chaque requête (environ 23 000 jetons pour 140
+  skills). Ils sont coupés hors des sessions Code (Chat, Lumy, agents sans projet). Dans l'onglet Code, le filtre de
+  skills de Lumio s'applique aussi à OpenCode.
+- **Quota épuisé.** Si OpenCode annonce une attente de plus d'une minute, Lumio arrête le tour et affiche la limite.
+- Un seul flux d'événements par serveur, jamais rouvert : le fermer entre deux tours fige OpenCode 1.19.6 à 100 % CPU.
+
+## Quotas
+
+- Claude annonce ses limites pendant un tour, Codex dans ses sessions locales. Antigravity (`agy /usage`) et OpenCode Go
+  (API officielle, avec ta clé) sont interrogés à l'ouverture de l'onglet Quotas, au plus une fois par minute.
+- Après un tour sur un modèle `opencode-go/…`, le quota Go est relu automatiquement (au plus une fois par minute).
+- Antigravity a deux groupes séparés : Gemini, et Claude et GPT. Les deux sont affichés.
+- Une vérification qui échoue est signalée sur la carte ; les dernières valeurs connues restent affichées avec leur âge.
+
+## Logos
+
+`apps/desktop/src/renderer/src/app/brands/` : un logo par marque, choisi d'après le nom du modèle (`brands.ts`). Un modèle
+inconnu prend le logo de son fournisseur.

@@ -9,7 +9,7 @@ import { defineConfig } from 'vite';
  * (packages/core/src/web.ts) ; la balise ne sert que de filet.
  */
 const CSP_WEB =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: data:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'";
 
 export default defineConfig({
   root: fileURLToPath(new URL('./src/renderer', import.meta.url)),

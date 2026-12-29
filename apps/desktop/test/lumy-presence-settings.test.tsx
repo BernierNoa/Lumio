@@ -11,7 +11,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LumyPresenceSettings as LumyPresenceSettingsCard } from '../src/renderer/src/lumy/LumyPresenceSettings';
 import { createChatStore, type ChatStore } from '../src/renderer/src/store';
 
-let runtimeMock: { app: { updateSettings: ReturnType<typeof vi.fn> }; store: ChatStore };
+const wake = { wakeEnabled: false, wakeError: null as string | null, status: null as object | null };
+const setWakeEnabled = vi.fn();
+let runtimeMock: {
+  app: { updateSettings: ReturnType<typeof vi.fn> };
+  store: ChatStore;
+  voice: { canWake: boolean; setWakeEnabled: typeof setWakeEnabled };
+};
 
 vi.mock('../src/renderer/src/chat/runtime', async () => {
   const { useStore } = await import('zustand');
@@ -19,10 +25,15 @@ vi.mock('../src/renderer/src/chat/runtime', async () => {
     useRuntime: () => runtimeMock,
     useChat: <T,>(selector: (s: ReturnType<ChatStore['getState']>) => T): T =>
       useStore(runtimeMock.store, selector),
+    useVoice: <T,>(selector: (s: typeof wake) => T): T => selector(wake),
   };
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setWakeEnabled.mockClear();
+  Object.assign(wake, { wakeEnabled: false, wakeError: null, status: null });
+});
 
 function mount(over: Partial<LumyPresenceSettings> = {}) {
   const store = createChatStore();
@@ -38,7 +49,7 @@ function mount(over: Partial<LumyPresenceSettings> = {}) {
       store.setState((s) => ({ settings: { ...s.settings, lumyPresence: next } }));
     }
   });
-  runtimeMock = { store, app: { updateSettings } };
+  runtimeMock = { store, app: { updateSettings }, voice: { canWake: false, setWakeEnabled } };
   render(
     <form onSubmit={(e) => e.preventDefault()}>
       <LumyPresenceSettingsCard />
@@ -181,5 +192,22 @@ describe('LumyPresenceSettings', () => {
     expect(screen.getByTestId('lumy-presence-watch-ci')).toBeInTheDocument();
     expect(screen.getByTestId('lumy-presence-watch-quota')).toBeInTheDocument();
     expect(screen.queryByTestId('lumy-presence-auto-listen')).toBeNull();
+  });
+
+  it('le mot d’éveil est propre à l’appareil et ne passe pas par les réglages partagés', () => {
+    const { updateSettings } = mount({ speech: false });
+    fireEvent.click(screen.getByTestId('lumy-presence-wake-word'));
+    expect(setWakeEnabled).toHaveBeenCalledWith(true);
+    expect(updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('mot d’éveil activé mais inopérant : la cause est affichée', () => {
+    Object.assign(wake, { wakeEnabled: true, status: {} });
+    mount();
+    expect(screen.getByRole('alert')).toHaveTextContent('modèle de transcription');
+    cleanup();
+    wake.wakeError = 'Accès au microphone refusé.';
+    mount();
+    expect(screen.getByRole('alert')).toHaveTextContent('Accès au microphone refusé.');
   });
 });

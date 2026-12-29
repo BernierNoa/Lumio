@@ -2,7 +2,7 @@ import { DEFAULT_LUMY_PRESENCE, type LumyPresenceSettings, type LumyUiAction } f
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import WebSocket from 'ws';
 import { FakeAdapter } from '../src/adapters/fake';
 import { LumyService } from '../src/lumy';
@@ -125,21 +125,23 @@ describe('Annonces de Lumy', () => {
     const turn = (ms: number) => [
       { type: 'result', subtype: 'success', is_error: false, duration_ms: ms, usage: { input_tokens: 1, output_tokens: 1 } },
     ];
-    const run = async (lines: Record<string, unknown>[]) => {
+    const run = async (lines: Record<string, unknown>[], expected = 0) => {
+      const before = spoken.length;
       build(lines);
       const s = manager.create({ kind: 'code', provider: 'claude', engine: 'fake', cwd: dir, title: 'Refonte', permissionMode: 'default' });
       manager.send(s.id, 'go');
-      await settle();
+      if (expected) await vi.waitFor(() => expect(spoken.length).toBe(before + expected), 5_000);
+      else await settle();
       lumy.stopScheduler();
       return s.id;
     };
     await run(turn(5_000));
     expect(spoken).toHaveLength(0);
-    const id = await run(turn(90_000));
+    const id = await run(turn(90_000), 1);
     expect(spoken).toEqual([
       { type: 'speak', text: 'La session « Refonte » a terminé.', sessionId: id },
     ]);
-    await run([{ $fake: 'permission', tool: 'Bash', input: {} }]);
+    await run([{ $fake: 'permission', tool: 'Bash', input: {} }], 1);
     expect(spoken.at(-1)!.text).toContain('Réponds à l’écran.');
   });
 });

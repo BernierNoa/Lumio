@@ -5,7 +5,7 @@ import { TitleBar } from './shell/TitleBar';
 import { MobileTabBar } from './shell/MobileTabBar';
 import { useTopBarCollapsed } from './shell/topbar-state';
 import { isWeb } from './host/web-host';
-import { ChatRuntimeProvider, useChat, useRuntime } from './chat/runtime';
+import { ChatRuntimeProvider, useChat, useRuntime, LUMY_NOTIFICATION } from './chat/runtime';
 import { applyTheme } from './app/theme';
 import { ChatView } from './chat/ChatView';
 import { CodeView } from './code/CodeView';
@@ -20,6 +20,7 @@ import { RemoteFolderPicker } from './remote/RemoteFolderPicker';
 import { ProjectsView } from './projects/ProjectsView';
 import { AgentsView } from './agents/AgentsView';
 import { LumyView } from './lumy/LumyView';
+import { LumyCaptureCard } from './lumy/LumyCaptureCard';
 import { LumyFloatingOrb } from './lumy/LumyFloatingOrb';
 import { MemoryView } from './memory/MemoryView';
 import { WorkflowsView } from './workflows/WorkflowsView';
@@ -67,6 +68,7 @@ function TabSync({ route }: { route: Route }) {
   useEffect(
     () =>
       window.lumio.onNotificationClick((sessionId) => {
+        if (sessionId === LUMY_NOTIFICATION) return navigate('lumy');
         const agent = Object.values(agents.store.getState().agents).find(
           (a) => a.sessionId === sessionId,
         );
@@ -168,6 +170,7 @@ export function App() {
         </div>
         <NotificationToasts />
         <LumyFloatingOrb route={route} />
+        <LumyCaptureCard />
         <WorktreeMergeModal />
         <RemoteFolderPicker />
         <MobileTabBar route={route} />

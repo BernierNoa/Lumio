@@ -75,6 +75,9 @@ export interface Runtime {
   engine: () => CoreConnection['engine'];
 }
 
+/** Notification sans session : son clic ouvre l'onglet Lumy. */
+export const LUMY_NOTIFICATION = 'lumy';
+
 const Ctx = createContext<Runtime | null>(null);
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -171,6 +174,14 @@ export function createRuntime(): Runtime {
           ...(action.sessionId ? { sessionId: action.sessionId } : {}),
         });
       } else if (action.type === 'ask.closed') voice.askClosed(action.askId);
+      else if (action.type === 'capture.request') {
+        if (!document.hasFocus())
+          window.lumio.notify(
+            'Lumy demande à voir ton écran',
+            action.reason,
+            LUMY_NOTIFICATION,
+          );
+      }
       else if (action.type === 'navigate' && action.route === 'code' && action.sessionId) {
         void controller.selectCode(action.sessionId);
       }
@@ -205,6 +216,14 @@ export function ChatRuntimeProvider({ children }: { children: ReactNode }) {
     const stopProjects = runtime.projects.start();
     const stopAgents = runtime.agents.start();
     const stopLumy = runtime.lumy.start();
+    runtime.voice.enableWake(async (rest) => {
+      const id = await runtime.lumy.mainSessionId();
+      const profile = runtime.lumy.store.getState().snapshot?.profile;
+      await runtime.voice.wakeUp(id, rest, {
+        model: profile?.model ?? '',
+        ...(profile ? { provider: profile.provider, effort: profile.effort } : {}),
+      });
+    });
     const stopWorkflows = runtime.workflows.start();
     const stopArtifacts = runtime.artifacts.start();
 

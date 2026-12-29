@@ -2,6 +2,7 @@ import { BrowserRequestSchema, CoreStatus } from '@lumio/protocol';
 import {
   app,
   BrowserWindow,
+  desktopCapturer,
   dialog,
   ipcMain,
   Menu,
@@ -38,6 +39,7 @@ import { runSelfTest } from './self-test';
 import { checkForUpdateNow, installUpdateNow, startAutoUpdate, updateState } from './updater';
 import { RotatingLog } from './log-file';
 import { installApplicationMenu } from './menu';
+import { pickSource } from './screen-picker';
 import { createAppTray, destroyAppTray } from './tray';
 import { COMPACT_TITLE_BAR_HEIGHT, TITLE_BAR_HEIGHT, windowOptions } from './window-options';
 import { loadWindowState, saveWindowState } from './window-state';
@@ -194,6 +196,30 @@ function trusted(url: string | undefined): boolean {
   return !!url && (dev ? url.startsWith(dev) : url.startsWith('file://'));
 }
 
+/**
+ * `getDisplayMedia` de l'interface : menu natif des écrans et fenêtres, à chaque demande. Rien n'est partagé sans
+ * un choix de l'utilisateur, et seule l'interface de Lumio peut le demander (jamais le navigateur intégré).
+ */
+function handleScreenShare(win: BrowserWindow): void {
+  win.webContents.session.setDisplayMediaRequestHandler((request, callback) => {
+    // `null` : refus, reçu comme une annulation par l'interface.
+    const refuse = () => callback(null as unknown as Electron.Streams);
+    if (win.isDestroyed() || !trusted(request.frame?.url)) return refuse();
+    void desktopCapturer
+      .getSources({ types: ['screen', 'window'], thumbnailSize: { width: 64, height: 36 } })
+      .then((sources) =>
+        pickSource(sources, (items, onClose) =>
+          Menu.buildFromTemplate(items).popup({ window: win, callback: onClose }),
+        ),
+      )
+      .then((source) => (source ? callback({ video: source }) : refuse()))
+      .catch((e: unknown) => {
+        log(`partage d'écran impossible : ${e instanceof Error ? e.message : String(e)}`);
+        refuse();
+      });
+  });
+}
+
 function createWindow(): void {
   const icon = join(app.getAppPath(), 'build/icon.png');
   const userDataDir = app.getPath('userData');
@@ -213,8 +239,11 @@ function createWindow(): void {
   );
   if (savedState?.isMaximized) win.maximize();
   if (savedState?.isFullScreen) win.setFullScreen(true);
+  handleScreenShare(win);
   // Permission micro (audio uniquement) pour le Chat vocal sur l'origine fiable de l'interface.
   win.webContents.session.setPermissionRequestHandler((wc, permission, callback, details) => {
+    // Montrer son écran à Lumy : le choix de la fenêtre (handleScreenShare) fait office d'accord.
+    if (permission === 'display-capture') return callback(trusted(wc.getURL()));
     if (permission === 'media' && trusted(wc.getURL())) {
       const types = (details as { mediaTypes?: string[] } | undefined)?.mediaTypes;
       const audioOnly = !types || (types.includes('audio') && !types.includes('video'));

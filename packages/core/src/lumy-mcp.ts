@@ -46,7 +46,7 @@ export async function createLumyMcpServer(
   const { McpServer } = await import('@modelcontextprotocol/sdk/server/mcp.js');
   const server = new McpServer({ name: LUMY_MCP_NAME, version: '1.0.0' });
 
-  registerLumyStageTools(server, lumy);
+  registerLumyStageTools(server, lumy, sessionId);
   if (platform) registerLumyPlatformTools(server, lumy, sessionId, platform);
 
   server.registerTool(

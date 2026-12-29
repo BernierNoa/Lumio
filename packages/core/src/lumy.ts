@@ -1,7 +1,10 @@
 import {
   DEFAULT_LUMY_RULES,
   LumyRoutineDraft,
+  LumyStageActions,
+  LumyStageLive,
   LumyStageScene,
+  LumyStageSummary,
   ProtocolError,
   cronMatches,
   nextCronRun,
@@ -12,6 +15,7 @@ import {
   type LumyApproval,
   type LumyApprovalRisk,
   type LumyAutonomy,
+  type LumyCaptureImage,
   type LumyInboxItem,
   type LumyInboxKind,
   type LumyProfile,
@@ -24,6 +28,7 @@ import {
   type LumySpace,
   type LumySpaceDraftInput,
   type LumySpaceItem,
+  type LumyStageAction,
   type LumyStagePresentation,
   type LumyStageSceneInput,
   type LumyStatusSummary,
@@ -36,10 +41,11 @@ import {
   type Provider,
   type SessionInfo,
 } from '@lumio/protocol';
-import { and, desc, eq, gte, inArray } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, ne } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { silentLogger, type Logger } from './logger';
 import { LumyEvents, type LumyCiSource, type LumyProposal } from './lumy-events';
+import { LIVE_REFRESH_MS, type LumyLive, type LumyLiveScene } from './lumy-live';
 import {
   needsApproval,
   permissionModeOf,
@@ -64,6 +70,7 @@ import {
   lumyProfiles,
   lumyRoutines,
   lumySpaces,
+  lumyStages,
   lumyTasks,
   projects,
 } from './storage/schema';
@@ -91,7 +98,13 @@ export interface LumyServiceOptions {
   /** Notification (push) : fin de mission, approbation en attente, échec de planification. */
   onNotify?: (event: LumyNotifyEvent) => void;
   /** Action temps réel vers l'interface Lumio (navigation, synthèse vocale). */
-  onAction?: (action: LumyUiAction) => void;
+  onAction?: (action: LumyUiAction) => unknown;
+  /** Données réelles des scènes en direct (lues à l'usage : leurs services démarrent après Lumy). */
+  live?: () => LumyLive;
+  /** Une interface est ouverte ; sinon les scènes en direct ne sont pas rafraîchies. */
+  watched?: () => boolean;
+  /** Temps laissé à l'utilisateur pour montrer son écran (défaut : 2 min). */
+  captureTimeoutMs?: number;
   /** Enregistre une scène HTML animée dans le store d'aperçu sécurisé du cœur (`/artifact/<id>`). */
   putStagePreview?: (html: string) => string;
   /** Sauvegarde la scène courante comme artéfact persistant Lumio. */
@@ -161,6 +174,8 @@ const INTERRUPTED = 'Interrompue par l’arrêt de Lumio. Relance-la si elle est
 const LIST_TASKS = 100;
 const LIST_APPROVALS = 100;
 const LIST_INBOX = 150;
+const LIST_STAGES = 20;
+const DEFAULT_CAPTURE_TIMEOUT_MS = 2 * 60_000;
 const ACTIVE_TASK: readonly TaskRow['status'][] = ['queued', 'running', 'waiting_approval'];
 
 const escapeTag = (s: string) =>
@@ -231,6 +246,17 @@ export class LumyService {
   private readonly steering = new Map<string, string[]>();
   /** Scène holographique animée en cours de projection dans l'interface JARVIS de Lumy. */
   private currentStage: LumyStagePresentation | null = null;
+  private liveTimer: ReturnType<typeof setInterval> | null = null;
+  /** Dernier état diffusé : une scène en direct n'en change qu'un champ, sans relire toute la base. */
+  private lastSnapshot: LumySnapshot | null = null;
+  /** Demande de capture d'écran affichée à l'utilisateur. */
+  private capture: {
+    requestId: string;
+    sessionId: string;
+    timer: ReturnType<typeof setTimeout>;
+    resolve: (image: LumyCaptureImage) => void;
+    reject: (error: Error) => void;
+  } | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   /** Annonces en cours de regroupement. */
   private announcing: LumyAnnouncement[] = [];
@@ -297,6 +323,7 @@ export class LumyService {
       ci: options.ci,
     });
     this.unsubscribePermissions = manager.subscribe((e) => this.onAgentEvent(e));
+    this.recoverStage();
   }
 
   // ---------- abonnement / instantané ----------
@@ -315,6 +342,17 @@ export class LumyService {
       this.logger.warn('Lumy : instantané impossible', { error: errMsg(e) });
       return;
     }
+    this.broadcast(snapshot);
+  }
+
+  /** Diffuse la seule scène affichée ; le reste de l'instantané est celui déjà connu des interfaces. */
+  private emitStage(): void {
+    if (this.lastSnapshot) this.broadcast({ ...this.lastSnapshot, stage: this.currentStage });
+    else this.emit();
+  }
+
+  private broadcast(snapshot: LumySnapshot): void {
+    this.lastSnapshot = snapshot;
     for (const l of this.listeners) {
       try {
         l(snapshot);
@@ -411,24 +449,159 @@ export class LumyService {
     return parsed;
   }
 
+  /** Affiche une scène et la garde dans l'historique (`null` : plus rien à l'écran). */
+  private setStage(stage: LumyStagePresentation | null): void {
+    this.currentStage = stage;
+    this.db.transaction((tx) => {
+      tx.update(lumyStages).set({ current: false }).where(eq(lumyStages.current, true)).run();
+      if (!stage) return;
+      const row = {
+        title: stage.title,
+        kind: stage.scene.kind,
+        sceneJson: JSON.stringify(stage.scene),
+        liveJson: stage.live && JSON.stringify(stage.live),
+        actionsJson: JSON.stringify(stage.actions),
+        pinned: stage.pinned,
+        current: true,
+        updatedAt: stage.updatedAt,
+      };
+      // Une seule entrée par source en direct : rouvrir « Système » dix fois ne remplit pas l'historique.
+      if (row.liveJson)
+        tx.delete(lumyStages)
+          .where(and(eq(lumyStages.liveJson, row.liveJson), ne(lumyStages.id, stage.id)))
+          .run();
+      tx.insert(lumyStages)
+        .values({ id: stage.id, createdAt: stage.createdAt, ...row })
+        .onConflictDoUpdate({ target: lumyStages.id, set: row })
+        .run();
+      const extra = tx
+        .select({ id: lumyStages.id })
+        .from(lumyStages)
+        .orderBy(desc(lumyStages.current), desc(lumyStages.pinned), desc(lumyStages.updatedAt))
+        .all()
+        .slice(LIST_STAGES)
+        .map((r) => r.id);
+      if (extra.length) tx.delete(lumyStages).where(inArray(lumyStages.id, extra)).run();
+    });
+    this.scheduleLive();
+    this.emit();
+  }
+
+  private stageOf(row: typeof lumyStages.$inferSelect): LumyStagePresentation {
+    return {
+      id: row.id,
+      title: row.title,
+      // L'aperçu HTML ne vit qu'en mémoire du cœur : il est déposé à nouveau.
+      scene: this.normalizeStageScene(JSON.parse(row.sceneJson) as LumyStageSceneInput),
+      live: row.liveJson ? LumyStageLive.parse(JSON.parse(row.liveJson)) : null,
+      actions: LumyStageActions.parse(JSON.parse(row.actionsJson)),
+      pinned: row.pinned,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
+  }
+
+  /** Remet en place la projection affichée à l'arrêt de Lumio. */
+  private recoverStage(): void {
+    try {
+      const row = this.db.select().from(lumyStages).where(eq(lumyStages.current, true)).get();
+      if (!row) return;
+      this.currentStage = this.stageOf(row);
+      this.scheduleLive();
+    } catch (e) {
+      this.logger.warn('Lumy : projection précédente illisible', { error: errMsg(e) });
+    }
+  }
+
   presentStage(input: {
     title: string;
     scene: LumyStageSceneInput;
+    actions?: LumyStageAction[];
     pinned?: boolean;
   }): LumyStagePresentation {
     const now = this.now();
-    const scene = this.normalizeStageScene(input.scene);
     const presentation: LumyStagePresentation = {
       id: randomUUID(),
       title: input.title.trim(),
-      scene,
+      scene: this.normalizeStageScene(input.scene),
+      live: null,
+      actions: input.actions ?? [],
       pinned: input.pinned ?? false,
       createdAt: now,
       updatedAt: now,
     };
-    this.currentStage = presentation;
-    this.emit();
+    this.setStage(presentation);
     return presentation;
+  }
+
+  /** Projette une scène alimentée par les vraies données de Lumio, rafraîchie tant qu'elle est affichée. */
+  presentLiveStage(live: LumyStageLive, title?: string): LumyStagePresentation {
+    const built = this.buildLive(live);
+    const now = this.now();
+    const presentation: LumyStagePresentation = {
+      id: randomUUID(),
+      title: title?.trim() || built.title,
+      scene: LumyStageScene.parse(built.scene),
+      live,
+      actions: built.actions,
+      pinned: false,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.setStage(presentation);
+    return presentation;
+  }
+
+  private buildLive(live: LumyStageLive): LumyLiveScene {
+    if (!this.options.live)
+      throw new ProtocolError('not_implemented', 'Données en direct indisponibles');
+    const count = (rows: unknown[]) => rows.length;
+    return this.options.live().build(live, {
+      activeTasks: count(
+        this.db
+          .select({ id: lumyTasks.id })
+          .from(lumyTasks)
+          .where(inArray(lumyTasks.status, [...ACTIVE_TASK]))
+          .all(),
+      ),
+      pendingApprovals: count(
+        this.db
+          .select({ id: lumyApprovals.id })
+          .from(lumyApprovals)
+          .where(eq(lumyApprovals.status, 'pending'))
+          .all(),
+      ),
+    });
+  }
+
+  private scheduleLive(): void {
+    if (this.liveTimer) clearInterval(this.liveTimer);
+    this.liveTimer = null;
+    const live = this.currentStage?.live;
+    if (!live || this.stopped || !this.options.live) return;
+    this.liveTimer = setInterval(() => this.refreshLive(), LIVE_REFRESH_MS[live.source]);
+    this.liveTimer.unref?.();
+  }
+
+  /** Relit les données de la scène en direct ; ne diffuse rien si elles n'ont pas changé. */
+  refreshLive(): void {
+    const stage = this.currentStage;
+    if (!stage?.live || this.options.watched?.() === false) return;
+    try {
+      const built = this.buildLive(stage.live);
+      let scene = LumyStageScene.parse(built.scene);
+      if (scene.kind === 'timeline' && stage.scene.kind === 'timeline') {
+        const active = stage.scene.activeIndex;
+        if (active !== undefined && active < scene.items.length)
+          scene = { ...scene, activeIndex: active };
+      }
+      if (JSON.stringify([scene, built.actions]) === JSON.stringify([stage.scene, stage.actions]))
+        return;
+      this.currentStage = { ...stage, scene, actions: built.actions, updatedAt: this.now() };
+      this.emitStage();
+    } catch (e) {
+      this.logger.warn('Lumy : scène en direct non rafraîchie', { error: errMsg(e) });
+    }
   }
 
   updateStage(patch: {
@@ -438,10 +611,18 @@ export class LumyService {
     activeNodeId?: string;
     activeIndex?: number;
     caption?: string;
+    actions?: LumyStageAction[];
     pinned?: boolean;
   }): LumyStagePresentation {
     if (!this.currentStage) {
       throw new ProtocolError('invalid_message', 'Aucune projection active à mettre à jour');
+    }
+    // Une scène en direct garde ses données réelles : seule une nouvelle scène la remplace.
+    if (this.currentStage.live && !patch.scene && (patch.caption !== undefined || patch.actions)) {
+      throw new ProtocolError(
+        'invalid_message',
+        'La légende et les boutons d’une scène en direct viennent de Lumio : projette une autre scène pour les changer',
+      );
     }
     let nextScene = patch.scene
       ? this.normalizeStageScene(patch.scene)
@@ -458,15 +639,18 @@ export class LumyService {
     if (patch.activeIndex !== undefined && nextScene.kind === 'timeline') {
       nextScene = { ...nextScene, activeIndex: Math.max(0, Math.round(patch.activeIndex)) };
     }
-    this.currentStage = {
+    const wasLive = this.currentStage.live !== null;
+    const next: LumyStagePresentation = {
       ...this.currentStage,
       title: patch.title !== undefined ? patch.title.trim() : this.currentStage.title,
       pinned: patch.pinned !== undefined ? patch.pinned : this.currentStage.pinned,
       scene: nextScene,
+      live: patch.scene ? null : this.currentStage.live,
+      actions: patch.actions ?? (patch.scene && wasLive ? [] : this.currentStage.actions),
       updatedAt: this.now(),
     };
-    this.emit();
-    return this.currentStage;
+    this.setStage(next);
+    return next;
   }
 
   setStageStep(step: number): LumyStagePresentation | null {
@@ -475,28 +659,115 @@ export class LumyService {
     const clamped = Math.max(0, Math.round(step));
     if (s.kind === 'html' || s.kind === 'spotlight') {
       const max = Math.max(0, (s.steps?.length ?? 1) - 1);
-      this.currentStage = {
+      this.setStage({
         ...this.currentStage,
         scene: { ...s, activeStep: Math.min(clamped, max) },
         updatedAt: this.now(),
-      };
-      this.emit();
+      });
     } else if (s.kind === 'timeline') {
       const max = Math.max(0, s.items.length - 1);
-      this.currentStage = {
+      this.setStage({
         ...this.currentStage,
         scene: { ...s, activeIndex: Math.min(clamped, max) },
         updatedAt: this.now(),
-      };
-      this.emit();
+      });
     }
     return this.currentStage;
   }
 
   clearStage(): void {
-    if (!this.currentStage) return;
-    this.currentStage = null;
-    this.emit();
+    if (this.currentStage) this.setStage(null);
+  }
+
+  /** Dernières projections, de la plus récente à la plus ancienne. */
+  stageHistory(): LumyStageSummary[] {
+    return this.db
+      .select({
+        id: lumyStages.id,
+        title: lumyStages.title,
+        kind: lumyStages.kind,
+        liveJson: lumyStages.liveJson,
+        pinned: lumyStages.pinned,
+        updatedAt: lumyStages.updatedAt,
+      })
+      .from(lumyStages)
+      .orderBy(desc(lumyStages.updatedAt))
+      .all()
+      .flatMap(({ liveJson, ...r }) => {
+        const parsed = LumyStageSummary.safeParse({
+          ...r,
+          live: liveJson ? (JSON.parse(liveJson) as unknown) : null,
+        });
+        return parsed.success ? [parsed.data] : [];
+      });
+  }
+
+  restoreStage(id: string): LumyStagePresentation {
+    const row = this.db.select().from(lumyStages).where(eq(lumyStages.id, id)).get();
+    if (!row) throw new ProtocolError('invalid_message', 'Cette projection n’est plus dans l’historique');
+    const stage = this.stageOf(row);
+    const built = stage.live && this.options.live ? this.buildLive(stage.live) : null;
+    const next: LumyStagePresentation = {
+      ...stage,
+      ...(built ? { scene: LumyStageScene.parse(built.scene), actions: built.actions } : {}),
+      updatedAt: this.now(),
+    };
+    this.setStage(next);
+    return next;
+  }
+
+  forgetStage(id: string): void {
+    if (this.currentStage?.id === id) this.clearStage();
+    this.db.delete(lumyStages).where(eq(lumyStages.id, id)).run();
+  }
+
+  // ---------- vision : une image de l'écran, choisie par l'utilisateur ----------
+
+  /** Demande à voir l'écran. Rien n'est pris sans un choix explicite de l'utilisateur dans l'interface. */
+  requestCapture(sessionId: string, reason: string): Promise<LumyCaptureImage> {
+    if (this.isBackgroundSession(sessionId))
+      throw new ProtocolError(
+        'invalid_message',
+        'Une mission de fond ne peut pas demander à voir l’écran : continue sans, ou pose la question dans ton compte rendu',
+      );
+    if (this.capture)
+      throw new ProtocolError('invalid_message', 'Une demande est déjà affichée : attends sa réponse');
+    const requestId = randomUUID();
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(
+        () => this.closeCapture(new Error('L’utilisateur n’a pas répondu : continue sans voir l’écran.')),
+        this.options.captureTimeoutMs ?? DEFAULT_CAPTURE_TIMEOUT_MS,
+      );
+      timer.unref?.();
+      this.capture = { requestId, sessionId, timer, resolve, reject };
+      if (this.emitAction({ type: 'capture.request', requestId, reason: clip(reason.trim(), 300) }) === false)
+        this.closeCapture(
+          new Error('Aucune fenêtre de Lumio n’est ouverte : l’écran ne peut pas être montré.'),
+        );
+    });
+  }
+
+  private closeCapture(outcome: LumyCaptureImage | Error): void {
+    const c = this.capture;
+    if (!c) return;
+    this.capture = null;
+    clearTimeout(c.timer);
+    if (outcome instanceof Error) c.reject(outcome);
+    else c.resolve(outcome);
+    this.emitAction({ type: 'capture.closed', requestId: c.requestId });
+  }
+
+  /** Réponse de l'interface : l'image choisie, ou un refus. */
+  submitCapture(requestId: string, image?: LumyCaptureImage, error?: string): void {
+    if (this.capture?.requestId !== requestId)
+      throw new ProtocolError('invalid_message', 'Cette demande n’est plus d’actualité');
+    this.closeCapture(
+      image ??
+        new Error(
+          error?.trim() ||
+            'L’utilisateur a refusé de montrer son écran. N’insiste pas et continue sans.',
+        ),
+    );
   }
 
   saveStageAsArtifact(): ArtifactDetail {
@@ -521,11 +792,13 @@ export class LumyService {
     return this.options.saveArtifact({ sessionId, title, kind: 'markdown', content: md });
   }
 
-  emitAction(action: LumyUiAction): void {
+  /** Renvoie false si aucune interface n'a pu recevoir l'action. */
+  emitAction(action: LumyUiAction): boolean {
     try {
-      this.options.onAction?.(action);
+      return this.options.onAction?.(action) !== false;
     } catch (e) {
       this.logger.warn('Lumy : action UI en erreur', { error: errMsg(e) });
+      return false;
     }
   }
 
@@ -872,11 +1145,14 @@ export class LumyService {
       'Tu as un ACCÈS COMPLET à TOUS les outils de Lumio :',
       '1) **Scène holographique en direct (`lumio_lumy`)** — TON SUPER-POUVOIR VISUEL :',
       '   - `lumy_stage_present` : projette instantanément devant l’utilisateur une animation en direct (`kind: "html"` avec HTML5 Canvas/SVG/CSS/JS autonome 60 fps, `diagram` animé nœuds/flux, `telemetry` HUD système temps réel, `metrics` graphiques animés, `timeline` chronologie lumineuse, `spotlight` explication visuelle illustrée, ou `code` pas-à-pas).',
+      '   - `lumy_stage_live` : projette les VRAIES données de Lumio, rafraîchies toutes seules (`system`, `sessions`, `usage`, `quotas`, `kanban`). Utilise-la pour toute demande de surveillance, d’état de la machine, de coûts, de quotas ou de tâches ; n’invente jamais de chiffres dans `telemetry` ou `metrics`.',
+      '   - `actions` (dans `lumy_stage_present`) : jusqu’à 4 boutons sous la scène, pour ouvrir un écran ou t’envoyer un message prérédigé.',
       '   - `lumy_stage_update` : met à jour la projection en direct (étape active, nouvelles données, nouvelle animation) pendant la conversation.',
       '   - `lumy_stage_clear` : referme la projection pour revenir à ton icône pure au centre.',
       '   - RÈGLE J.A.R.V.I.S. : dès que l’utilisateur demande de *montrer*, *expliquer*, *visualiser*, *animer*, *simuler*, *comparer* ou *surveiller* quelque chose (ou quand un schéma/animation rend l’explication 10× plus claire), PROJETTE immédiatement une animation fluide via `lumy_stage_present` et commente brièvement à voix haute ce qu’il voit !',
       '   - Les scènes natives (`diagram`, `telemetry`, `metrics`, `timeline`, `spotlight`, `code`) sont rendues avec des animations holographiques soignées : privilégie-les pour les données, les schémas et les explications structurées ; réserve `html` aux animations sur mesure.',
       '   - Pour `kind: "html"` : crée une page HTML autonome ultra-soignée (fond sombre `#080a0f`, palette néon/ambre `#ffa94d` et cyan `#52b6ff`, `width:100vw;height:100vh;margin:0;overflow:hidden`, `requestAnimationFrame` fluide à 60 fps, dégradés et lueurs, grille de fond, micro-animations d’entrée en cascade, contrôles interactifs au survol/clic, aucun élément statique, sans dépendance cassée).',
+      '   - VISION : `lumy_look_at_screen` demande à l’utilisateur de te montrer une fenêtre (une seule image, il choisit ou refuse). Utilise-la seulement s’il parle de ce qu’il a sous les yeux (« c’est quoi cette erreur ? », « regarde ») ; jamais de ta propre initiative.',
       '2) **Pilotage complet de Lumio (`lumio_lumy`)** :',
       '   - Projets & fichiers : `lumio_list_projects`, `lumio_project_add`, `lumio_project_files`, `lumio_list_chat_projects`, `lumio_get_chat_project`.',
       '   - Git (tout projet) : `lumio_git_status`, `lumio_git_diff`, `lumio_git_log`, `lumio_git_branches`, `lumio_git_action`.',
@@ -1764,6 +2040,8 @@ export class LumyService {
 
   stopScheduler(): void {
     this.stopped = true;
+    this.scheduleLive();
+    this.closeCapture(new Error('Lumio s’arrête.'));
     this.reactions.stop();
     if (this.announceTimer) clearTimeout(this.announceTimer);
     this.announceTimer = null;
@@ -1812,6 +2090,9 @@ export class LumyService {
         'Décidé dans la conversation',
       );
     } else if (e.type === 'turn.completed' || e.type === 'error') {
+      // Plus personne n'attend l'image : la demande quitte l'écran.
+      if (this.capture?.sessionId === e.sessionId)
+        this.closeCapture(new Error('Demande interrompue.'));
       if (e.type === 'turn.completed' && e.costUsd && this.isLumySession(e.sessionId)) {
         const before = this.spent;
         // Événement déjà en base : s'il déclenche la première lecture du jour, il y est compris.

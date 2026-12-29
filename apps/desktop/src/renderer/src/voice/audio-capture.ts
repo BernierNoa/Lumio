@@ -5,6 +5,8 @@ export interface CaptureOptions {
   vad?: boolean;
   vadThreshold?: number;
   silenceMs?: number;
+  /** VAD : au-delà, l'énoncé en cours est jeté (conversation ou télévision en fond, pas un appel). */
+  maxMs?: number;
   onLevel?: (level: number) => void;
   onSpeechStart?: () => void;
   onUtterance?: (wavBase64: string) => void;
@@ -27,10 +29,15 @@ export class VoiceRecorder {
   private speaking = false;
   private silenceSince = 0;
   private paused = false;
+  /** Change à chaque arrêt : un micro accordé après coup est aussitôt refermé. */
+  private generation = 0;
   private opts: CaptureOptions = {};
   /** Écoute pendant que Lumio parle : seuil plus haut et voix soutenue exigée (écho résiduel). */
   private bargeIn = false;
   private onset: Float32Array[] = [];
+  /** Énoncé trop long : ignoré jusqu'au prochain silence. */
+  private overflow = false;
+  private stopResume: (() => void) | null = null;
 
   get active(): boolean {
     return this.stream !== null;
@@ -53,12 +60,19 @@ export class VoiceRecorder {
       autoGainControl: true,
       ...(opts.deviceId ? { deviceId: { exact: opts.deviceId } } : {}),
     };
-    this.stream = await navigator.mediaDevices.getUserMedia({
+    const generation = this.generation;
+    const stream = await navigator.mediaDevices.getUserMedia({
       audio: audioConstraint,
       video: false,
     });
+    if (generation !== this.generation) {
+      for (const track of stream.getTracks()) track.stop();
+      return;
+    }
+    this.stream = stream;
     this.ctx = new AudioContext();
     this.sampleRate = this.ctx.sampleRate;
+    this.resumeOnGesture(this.ctx);
     this.source = this.ctx.createMediaStreamSource(this.stream);
     // ScriptProcessorNode reste universellement supporté dans Electron + Chromium sans fichier worklet séparé.
     this.processor = this.ctx.createScriptProcessor(4096, 1, 1);
@@ -103,13 +117,14 @@ export class VoiceRecorder {
             this.opts.onSpeechStart?.();
           }
           this.silenceSince = 0;
-          this.chunks.push(copy);
+          this.keep(copy);
         } else if (this.speaking) {
-          this.chunks.push(copy);
+          this.keep(copy);
           if (this.silenceSince === 0) this.silenceSince = now;
           if (now - this.silenceSince >= silenceMs) {
             const wav = this.flushWav();
             this.speaking = false;
+            this.overflow = false;
             this.silenceSince = 0;
             if (wav) this.opts.onUtterance?.(wav);
           }
@@ -125,6 +140,32 @@ export class VoiceRecorder {
     this.processor.connect(this.ctx.destination);
   }
 
+  private keep(chunk: Float32Array): void {
+    if (this.overflow) return;
+    this.chunks.push(chunk);
+    const max = this.opts.maxMs;
+    if (!max || this.chunks.length * chunk.length <= (this.sampleRate * max) / 1000) return;
+    this.overflow = true;
+    this.chunks = [];
+  }
+
+  /** Dans un navigateur, l'audio reste suspendu tant que la page n'a reçu aucun clic. */
+  private resumeOnGesture(ctx: AudioContext): void {
+    if (ctx.state !== 'suspended') return;
+    const resume = () => {
+      void ctx.resume().catch(() => undefined);
+      this.stopResume?.();
+    };
+    window.addEventListener('pointerdown', resume, true);
+    window.addEventListener('keydown', resume, true);
+    this.stopResume = () => {
+      window.removeEventListener('pointerdown', resume, true);
+      window.removeEventListener('keydown', resume, true);
+      this.stopResume = null;
+    };
+    void ctx.resume().catch(() => undefined);
+  }
+
   setBargeIn(on: boolean): void {
     this.bargeIn = on;
     if (!on) this.onset = [];
@@ -136,6 +177,7 @@ export class VoiceRecorder {
       this.onset = [];
       this.chunks = [];
       this.speaking = false;
+      this.overflow = false;
       this.silenceSince = 0;
     }
   }
@@ -148,6 +190,9 @@ export class VoiceRecorder {
   }
 
   stop(): void {
+    this.generation++;
+    this.stopResume?.();
+    this.overflow = false;
     try {
       this.processor?.disconnect();
     } catch {

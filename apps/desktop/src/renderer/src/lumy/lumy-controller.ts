@@ -5,6 +5,7 @@ import {
   LumyTaskDraft,
   type ArtifactDetail,
   type LumyApproval,
+  type LumyCaptureImage,
   type LumyInboxItem,
   type LumyProfile,
   type LumyProfilePatch,
@@ -14,7 +15,9 @@ import {
   type LumySnapshot,
   type LumySpace,
   type LumySpaceDraftInput,
+  type LumyStageLive,
   type LumyStagePresentation,
+  type LumyStageSummary,
   type LumyTask,
   type LumyTaskDraftInput,
   type LumyUiAction,
@@ -30,6 +33,8 @@ export interface LumyState {
   /** Une commande Lumy est en cours. */
   busy: boolean;
   error: string | null;
+  /** Lumy demande à voir l'écran : en attente du choix de l'utilisateur. */
+  capture: { requestId: string; reason: string } | null;
 }
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -41,6 +46,7 @@ export class LumyController {
     loaded: false,
     busy: false,
     error: null,
+    capture: null,
   }));
 
   private stop: (() => void) | null = null;
@@ -85,6 +91,13 @@ export class LumyController {
       navigate(action.route as Route);
       if (action.sessionId) void this.select(action.sessionId);
     }
+    if (action.type === 'capture.request')
+      this.store.setState({ capture: { requestId: action.requestId, reason: action.reason } });
+    if (
+      action.type === 'capture.closed' &&
+      this.store.getState().capture?.requestId === action.requestId
+    )
+      this.store.setState({ capture: null });
     this.onUiAction?.(action);
   }
 
@@ -360,6 +373,55 @@ export class LumyController {
       if (r.command !== 'lumy.stage.saveArtifact') throw new Error('Réponse inattendue');
       return r.data.artifact;
     });
+  }
+
+  /** Ouvre un panneau alimenté par les données réelles de Lumio (sans passer par le modèle). */
+  async openLiveStage(live: LumyStageLive): Promise<LumyStagePresentation> {
+    return this.run(async () => {
+      const r = await this.client.request({ type: 'lumy.stage.live', live });
+      if (r.command !== 'lumy.stage.live') throw new Error('Réponse inattendue');
+      return r.data.stage;
+    });
+  }
+
+  async stageHistory(): Promise<LumyStageSummary[]> {
+    return this.run(async () => {
+      const r = await this.client.request({ type: 'lumy.stage.history' });
+      if (r.command !== 'lumy.stage.history') throw new Error('Réponse inattendue');
+      return r.data.stages;
+    });
+  }
+
+  async restoreStage(stageId: string): Promise<LumyStagePresentation> {
+    return this.run(async () => {
+      const r = await this.client.request({ type: 'lumy.stage.restore', stageId });
+      if (r.command !== 'lumy.stage.restore') throw new Error('Réponse inattendue');
+      return r.data.stage;
+    });
+  }
+
+  async forgetStage(stageId: string): Promise<void> {
+    await this.run(() => this.client.request({ type: 'lumy.stage.forget', stageId }));
+  }
+
+  // --- Vision ---
+
+  /** Répond à la demande de capture en cours ; sans image : refus. */
+  async submitCapture(image: LumyCaptureImage | null, error?: string): Promise<void> {
+    const capture = this.store.getState().capture;
+    if (!capture) return;
+    this.store.setState({ capture: null });
+    await this.run(() =>
+      this.client.request(
+        {
+          type: 'lumy.capture.submit',
+          requestId: capture.requestId,
+          ...(image ? { image } : {}),
+          ...(error ? { error: error.slice(0, 300) } : {}),
+        },
+        { timeoutMs: 60_000 },
+      ),
+    );
   }
 
   clearError(): void {

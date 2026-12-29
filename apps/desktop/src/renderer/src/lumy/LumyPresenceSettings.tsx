@@ -2,7 +2,7 @@ import type { LumyPresenceSettings as LumyPresencePrefs, LumySpeechImportance } 
 import { Input, Select } from '@lumio/ui';
 import { useState } from 'react';
 import { Field, Toggle } from '../agents/AgentsView';
-import { useChat, useRuntime } from '../chat/runtime';
+import { useChat, useRuntime, useVoice } from '../chat/runtime';
 
 const IMPORTANCE_OPTIONS: Array<{ value: LumySpeechImportance; label: string }> = [
   { value: 'high', label: 'Validations et échecs seulement' },
@@ -14,7 +14,10 @@ const CLOCK_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 /** Réglages Présence & voix : orbe flottante, parole spontanée, importance et heures de silence. */
 export function LumyPresenceSettings() {
-  const { app } = useRuntime();
+  const { app, voice } = useRuntime();
+  const wakeEnabled = useVoice((s) => s.wakeEnabled);
+  const wakeError = useVoice((s) => s.wakeError);
+  const wakeReady = useVoice((s) => s.status === null || voice.canWake);
   const settings = useChat((s) => s.settings);
   const presence = settings.lumyPresence;
   const [start, setStart] = useState(presence.quietStart);
@@ -39,6 +42,19 @@ export function LumyPresenceSettings() {
         hint="Parle à Lumy depuis n’importe quel écran. Elle reste visible tant que le micro est ouvert."
         onChange={(v) => save({ floatingOrb: v })}
       />
+      <Toggle
+        checked={wakeEnabled}
+        testId="lumy-presence-wake-word"
+        label="Mot d’éveil « Hey Lumy »"
+        hint="Sur cet appareil seulement. Le micro reste ouvert tant que Lumio tourne : ce qu’il entend est transcrit par la machine où tourne Lumio, puis oublié si tu ne t’adresses pas à Lumy."
+        onChange={(v) => voice.setWakeEnabled(v)}
+      />
+      {wakeEnabled && (wakeError !== null || !wakeReady) && (
+        <p role="alert" className="text-xs text-warn">
+          {wakeError ??
+            'Télécharge d’abord un modèle de transcription dans Réglages → Voix : Lumy ne peut pas encore t’entendre.'}
+        </p>
+      )}
       <Toggle
         checked={presence.speech}
         testId="lumy-presence-speech"

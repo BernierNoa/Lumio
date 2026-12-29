@@ -39,6 +39,10 @@ const VOICE_DEFAULTS: VoiceUiState = {
   speakingMessageId: null,
   announcement: null,
   ask: null,
+  wakeEnabled: false,
+  wakeListening: false,
+  wakeError: null,
+  woken: false,
   downloads: {},
   error: null,
 };
@@ -152,6 +156,7 @@ function mount(options: {
     loaded: true,
     busy: false,
     error: null,
+    capture: null,
   }));
   const mainSessionId = vi.fn(async () => 'main-created');
   const toggleLumyVoice = vi.fn();
@@ -422,5 +427,12 @@ describe('LumyFloatingOrb', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Voir la session' }));
     expect(window.location.hash).toBe('#/code');
     expect(view.selectCode).toHaveBeenCalledWith('code-42');
+  });
+
+  it('micro de veille ouvert : l’orbe s’affiche avec un témoin, même masquée dans les réglages', () => {
+    mount({ floatingOrb: false, voice: { wakeListening: true } });
+    expect(screen.getByTestId('lumy-wake-indicator')).toBeInTheDocument();
+    act(() => patchVoice({ wakeListening: false }));
+    expect(screen.queryByTestId('lumy-floating-orb')).toBeNull();
   });
 });

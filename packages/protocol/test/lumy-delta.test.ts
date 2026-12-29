@@ -44,6 +44,8 @@ const stage: LumySnapshot['stage'] = {
   id: 's',
   title: 'Scène',
   scene: { kind: 'html', html: '<p>x</p>' },
+  live: null,
+  actions: [],
   pinned: false,
   createdAt: 1,
   updatedAt: 1,

@@ -1,4 +1,5 @@
 import type {
+  LumyStageAction,
   LumyStageDiagramNode,
   LumyStagePresentation,
   LumyStageScene,
@@ -156,7 +157,7 @@ function StepNavigator({
       <div className="mb-2 flex items-center gap-1.5">
         {steps.map((s, i) => (
           <span
-            key={`${s.title}-${i}`}
+            key={`step-${i}`}
             aria-hidden
             className={`h-1 rounded-full transition-all duration-500 ${
               i === activeStep
@@ -719,21 +720,106 @@ function LiveOscilloscope() {
   return <canvas ref={ref} aria-hidden className="h-14 w-full" />;
 }
 
-function TelemetrySceneView({ scene }: { scene: Extract<LumyStageScene, { kind: 'telemetry' }> }) {
+function CpuSparkline({ points }: { points: readonly number[] }) {
+  const width = 100;
+  const height = 32;
+  const count = Math.max(1, points.length);
+  const coords = points.map((value, i) => {
+    const x = points.length <= 1 ? width / 2 : (i / (points.length - 1)) * width;
+    const clamped = Math.max(0, Math.min(100, value));
+    const y = height - 2 - (clamped / 100) * (height - 4);
+    return `${x.toFixed(2)},${y.toFixed(2)}`;
+  });
+  const last = coords.at(-1)?.split(',');
+  return (
+    <div className="overflow-hidden rounded-xl border border-line/60 bg-bg/50">
+      <svg
+        role="img"
+        aria-label="Historique du CPU"
+        data-testid="lumy-stage-cpu-sparkline"
+        viewBox={`0 0 ${width} ${height}`}
+        preserveAspectRatio="none"
+        className="h-14 w-full"
+      >
+        <polyline
+          fill="none"
+          stroke="var(--accent)"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+          points={coords.join(' ')}
+        />
+        {last && (
+          <circle
+            cx={last[0]}
+            cy={last[1]}
+            r="1.6"
+            fill="var(--accent)"
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
+        <title>{`${count} point${count > 1 ? 's' : ''} d’historique CPU`}</title>
+      </svg>
+    </div>
+  );
+}
+
+function TelemetrySceneView({
+  scene,
+  stageId,
+  live,
+}: {
+  scene: Extract<LumyStageScene, { kind: 'telemetry' }>;
+  stageId: string;
+  live: boolean;
+}) {
+  const [cpuHistory, setCpuHistory] = useState<number[]>(
+    scene.cpuPercent !== undefined ? [scene.cpuPercent] : [],
+  );
+  const [historyStage, setHistoryStage] = useState(stageId);
+  const [lastScene, setLastScene] = useState(scene);
+
+  if (stageId !== historyStage) {
+    setHistoryStage(stageId);
+    setLastScene(scene);
+    setCpuHistory(scene.cpuPercent !== undefined ? [scene.cpuPercent] : []);
+  } else if (scene !== lastScene) {
+    setLastScene(scene);
+    const cpu = scene.cpuPercent;
+    if (cpu !== undefined) setCpuHistory((h) => [...h, cpu].slice(-60));
+  }
+
   const ramPct =
     scene.memUsedMb !== undefined && scene.memTotalMb
       ? Math.round((scene.memUsedMb / scene.memTotalMb) * 100)
       : undefined;
   const rows = [
-    ...(scene.platform ? [{ label: 'Système', value: scene.platform, tone: 'text-fg' }] : []),
+    ...(scene.platform
+      ? [{ id: 'platform', label: 'Système', value: scene.platform, tone: 'text-fg' }]
+      : []),
     ...(scene.uptimeSec !== undefined
-      ? [{ label: 'Uptime', value: fmtUptime(scene.uptimeSec), tone: 'text-fg' }]
+      ? [{ id: 'uptime', label: 'Uptime', value: fmtUptime(scene.uptimeSec), tone: 'text-fg' }]
       : []),
     ...(scene.activeSessions !== undefined
-      ? [{ label: 'Sessions actives', value: String(scene.activeSessions), tone: 'text-accent' }]
+      ? [
+          {
+            id: 'sessions',
+            label: 'Sessions actives',
+            value: String(scene.activeSessions),
+            tone: 'text-accent',
+          },
+        ]
       : []),
     ...(scene.activeTasks !== undefined
-      ? [{ label: 'Missions Lumy', value: String(scene.activeTasks), tone: 'text-ok' }]
+      ? [
+          {
+            id: 'tasks',
+            label: 'Missions Lumy',
+            value: String(scene.activeTasks),
+            tone: 'text-ok',
+          },
+        ]
       : []),
   ];
 
@@ -768,7 +854,7 @@ function TelemetrySceneView({ scene }: { scene: Extract<LumyStageScene, { kind: 
             <div className="space-y-2 text-xs">
               {rows.map((r, i) => (
                 <div
-                  key={r.label}
+                  key={r.id}
                   className="lumy-fade-soft flex items-center justify-between gap-2"
                   style={stagger(i)}
                 >
@@ -777,9 +863,13 @@ function TelemetrySceneView({ scene }: { scene: Extract<LumyStageScene, { kind: 
                 </div>
               ))}
             </div>
-            <div className="overflow-hidden rounded-xl border border-line/60 bg-bg/50">
-              <LiveOscilloscope />
-            </div>
+            {live ? (
+              <CpuSparkline points={cpuHistory} />
+            ) : (
+              <div className="overflow-hidden rounded-xl border border-line/60 bg-bg/50">
+                <LiveOscilloscope />
+              </div>
+            )}
           </div>
         </div>
 
@@ -1072,7 +1162,7 @@ function SpotlightSceneView({
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               {scene.callouts.map((c, i) => (
                 <div
-                  key={`${c.label}-${i}`}
+                  key={`callout-${i}`}
                   className={`lumy-rise rounded-xl border px-3.5 py-2.5 transition-transform duration-300 hover:-translate-y-0.5 ${TONE_BG[c.tone]}`}
                   style={stagger(4 + i)}
                 >
@@ -1173,11 +1263,13 @@ export const LumyStage = memo(function LumyStage({
   onClose,
   onStep,
   onSaveArtifact,
+  onAction,
 }: {
   stage: LumyStagePresentation;
   onClose: () => void;
   onStep: (step: number) => void;
   onSaveArtifact: () => Promise<void>;
+  onAction?: (action: LumyStageAction) => void;
 }) {
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -1205,6 +1297,15 @@ export const LumyStage = memo(function LumyStage({
           <span className="relative inline-flex size-2.5 rounded-full bg-accent" />
         </span>
         <h2 className="min-w-0 flex-1 truncate text-sm font-semibold text-fg">{stage.title}</h2>
+        {stage.live && (
+          <span
+            data-testid="lumy-stage-live"
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-ok/40 bg-ok/12 px-2 py-0.5 text-[11px] font-medium text-ok"
+          >
+            <span aria-hidden className="size-1.5 rounded-full bg-ok motion-safe:animate-pulse" />
+            En direct
+          </span>
+        )}
         <span className="hidden rounded-full border border-line/80 bg-panel-2/70 px-2.5 py-0.5 text-[11px] text-fg-2 sm:inline">
           {SCENE_LABEL[stage.scene.kind]}
         </span>
@@ -1231,15 +1332,50 @@ export const LumyStage = memo(function LumyStage({
         </button>
       </header>
 
-      {stage.scene.kind === 'html' && <HtmlSceneView scene={stage.scene} onStep={onStep} />}
-      {stage.scene.kind === 'diagram' && <DiagramSceneView scene={stage.scene} />}
-      {stage.scene.kind === 'telemetry' && <TelemetrySceneView scene={stage.scene} />}
-      {stage.scene.kind === 'metrics' && <MetricsSceneView scene={stage.scene} />}
-      {stage.scene.kind === 'timeline' && <TimelineSceneView scene={stage.scene} onStep={onStep} />}
-      {stage.scene.kind === 'spotlight' && (
-        <SpotlightSceneView scene={stage.scene} onStep={onStep} />
+      {stage.scene.kind === 'html' && (
+        <HtmlSceneView key={stage.id} scene={stage.scene} onStep={onStep} />
       )}
-      {stage.scene.kind === 'code' && <CodeSceneView scene={stage.scene} />}
+      {stage.scene.kind === 'diagram' && (
+        <DiagramSceneView key={stage.id} scene={stage.scene} />
+      )}
+      {stage.scene.kind === 'telemetry' && (
+        <TelemetrySceneView
+          key={stage.id}
+          stageId={stage.id}
+          live={stage.live !== null}
+          scene={stage.scene}
+        />
+      )}
+      {stage.scene.kind === 'metrics' && (
+        <MetricsSceneView key={stage.id} scene={stage.scene} />
+      )}
+      {stage.scene.kind === 'timeline' && (
+        <TimelineSceneView key={stage.id} scene={stage.scene} onStep={onStep} />
+      )}
+      {stage.scene.kind === 'spotlight' && (
+        <SpotlightSceneView key={stage.id} scene={stage.scene} onStep={onStep} />
+      )}
+      {stage.scene.kind === 'code' && <CodeSceneView key={stage.id} scene={stage.scene} />}
+
+      {stage.actions.length > 0 && onAction && (
+        <div
+          data-testid="lumy-stage-actions"
+          className="relative z-20 flex shrink-0 flex-wrap items-center gap-2 border-t border-line/70 bg-panel/85 px-4 py-2 backdrop-blur-md"
+        >
+          {stage.actions.map((action, i) => (
+            <button
+              key={`${action.type}-${i}`}
+              type="button"
+              title={action.type === 'message' ? action.text : undefined}
+              onClick={() => onAction(action)}
+              className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-line-strong bg-panel-3/70 px-3 py-1 text-xs font-medium text-fg-2 transition hover:border-accent/50 hover:bg-accent/12 hover:text-fg [&_svg]:size-3.5 [&_svg]:shrink-0"
+            >
+              {action.type === 'message' ? <IconSparkles /> : <IconChevron />}
+              <span className="truncate">{action.label}</span>
+            </button>
+          ))}
+        </div>
+      )}
 
       {stage.scene.caption && (
         <footer className="relative z-20 shrink-0 border-t border-line/70 bg-panel/85 px-4 py-2 text-xs text-fg-2 backdrop-blur-md">

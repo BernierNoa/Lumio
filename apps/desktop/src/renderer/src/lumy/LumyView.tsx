@@ -1,5 +1,5 @@
 import { Button, Tabs, type TabItem } from '@lumio/ui';
-import type { AgentEvent, LumyApproval, LumyStatusSummary, LumyTask } from '@lumio/protocol';
+import type { AgentEvent, LumyApproval, LumyStageAction, LumyStatusSummary, LumyTask } from '@lumio/protocol';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Modal } from '../agents/AgentsView';
 import { StatusBanners } from '../chat/ChatView';
@@ -13,12 +13,14 @@ import {
   IconKanban,
   IconMic,
   IconMicOff,
+  IconEye,
   IconPlay,
   IconSend,
   IconSettings,
   IconSparkles,
   IconStop,
 } from '../shell/icons';
+import { navigate } from '../router';
 import { LumyActivityTab, MissionForm } from './LumyActivityTab';
 import { LumyOrb } from './LumyOrb';
 import { LumyPresenceCore, resolvePresenceMode } from './LumyPresenceCore';
@@ -26,6 +28,8 @@ import { LumyRoutinesTab } from './LumyRoutinesTab';
 import { LumySettingsTab } from './LumySettingsTab';
 import { LumySpacesTab } from './LumySpacesTab';
 import { LumyStage } from './LumyStage';
+import { LumyStageMenu } from './LumyStageMenu';
+import { CaptureCancelled, canCaptureScreen, captureScreen } from './screen-capture';
 import { useLumy } from './hooks';
 import { errText } from './lumy-shared';
 
@@ -35,6 +39,8 @@ type HubTab = 'activity' | 'routines' | 'spaces';
 const TOOL_LABELS: Record<string, string> = {
   lumy_stage_present: 'Création de la projection en direct…',
   lumy_stage_update: 'Mise à jour de la projection…',
+  lumy_stage_live: 'Lecture des données en direct…',
+  lumy_look_at_screen: 'Attend de voir ton écran…',
   lumy_stage_clear: 'Fermeture de la projection…',
   lumio_get_telemetry: 'Lecture de la télémétrie…',
   lumio_list_projects: 'Inspection des projets…',
@@ -241,6 +247,8 @@ export function LumyView() {
   const voiceTranscript = useVoice((s) => s.liveTranscript);
   const voiceReply = useVoice((s) => s.liveReply);
   const voiceError = useVoice((s) => s.error);
+  const wakeListening = useVoice((s) => s.wakeListening);
+  const pttMode = useVoice((s) => !s.woken) && settings.voiceInputMode === 'ptt';
 
   const [mainId, setMainId] = useState<string | null>(null);
   const [drawer, setDrawer] = useState<DrawerKind>(null);
@@ -249,6 +257,7 @@ export function LumyView() {
   const [mission, setMission] = useState(false);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [showing, setShowing] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -291,6 +300,36 @@ export function LumyView() {
     [rt.controller, sessionId, voiceActive],
   );
 
+  /** Montre une fenêtre à Lumy : une seule image, jointe au message écrit (ou à une question par défaut). */
+  const showScreen = useCallback(async () => {
+    if (!sessionId || showing) return;
+    setError(null);
+    setShowing(true);
+    try {
+      const { blob, mediaType } = await captureScreen();
+      const file = new File([blob], 'ecran.jpg', { type: mediaType });
+      const media = await rt.controller.uploadMedia(file, file.name, mediaType);
+      const text = draft.trim() || 'Regarde mon écran et dis-moi ce que tu en penses.';
+      if (await rt.controller.sendCode(sessionId, text, [], [media.id], voiceActive)) setDraft('');
+    } catch (e) {
+      if (!(e instanceof CaptureCancelled)) setError(errText(e));
+    } finally {
+      setShowing(false);
+    }
+  }, [draft, rt.controller, sessionId, showing, voiceActive]);
+
+  const onStageAction = useCallback(
+    (action: LumyStageAction) => {
+      if (action.type === 'message') return sendMessage(action.text);
+      navigate(action.route);
+      if (action.sessionId)
+        void (action.route === 'code'
+          ? rt.controller.selectCode(action.sessionId)
+          : rt.controller.select(action.sessionId));
+    },
+    [rt.controller, sendMessage],
+  );
+
   const toggleVoice = useCallback(() => {
     if (!sessionId || !snapshot) return;
     if (voice.getState().ask) return voice.toggleLumyVoice(sessionId);
@@ -330,7 +369,7 @@ export function LumyView() {
         const tag = (e.target as HTMLElement | null)?.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
         e.preventDefault();
-        if (settings.voiceInputMode === 'ptt' && !(voice.getState().ask && !voiceActive)) {
+        if (pttMode && !(voice.getState().ask && !voiceActive)) {
           if (!voiceActive && sessionId && snapshot) {
             void voice
               .startLumyVoice(sessionId, {
@@ -348,7 +387,7 @@ export function LumyView() {
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space' && settings.voiceInputMode === 'ptt' && voicePtt) {
+      if (e.code === 'Space' && pttMode && voicePtt) {
         e.preventDefault();
         void voice.stopPtt();
       }
@@ -365,7 +404,7 @@ export function LumyView() {
     mission,
     stage,
     lumy,
-    settings.voiceInputMode,
+    pttMode,
     voiceActive,
     voicePtt,
     sessionId,
@@ -434,10 +473,12 @@ export function LumyView() {
     if (mode === 'speaking') return `${profile.name} parle…`;
     if (mode === 'working') return `${profile.name} réfléchit…`;
     return voiceActive
-      ? settings.voiceInputMode === 'ptt'
+      ? pttMode
         ? 'Maintiens Espace pour parler'
         : 'À l’écoute'
-      : `Clique sur ${profile.name} pour parler`;
+      : wakeListening
+        ? `Micro ouvert : dis « Hey Lumy »`
+        : `Clique sur ${profile.name} pour parler`;
   })();
 
   const spokenUser = voiceActive && voiceTranscript ? voiceTranscript : feed.lastUser;
@@ -497,6 +538,8 @@ export function LumyView() {
           <IconChat />
         </button>
 
+        <LumyStageMenu currentId={stage?.id ?? null} onError={setError} />
+
         <button
           type="button"
           aria-label="Ouvrir missions, routines et espaces"
@@ -554,6 +597,7 @@ export function LumyView() {
               onSaveArtifact={async () => {
                 await lumy.saveStageAsArtifact();
               }}
+              onAction={onStageAction}
             />
           </div>
         )}
@@ -664,12 +708,14 @@ export function LumyView() {
               voiceActive={voiceActive}
               voiceMuted={voiceMuted}
               voicePtt={voicePtt}
-              pttMode={settings.voiceInputMode === 'ptt'}
+              pttMode={pttMode}
               busy={isBusy || isSpeaking}
               onToggleVoice={toggleVoice}
               onPttDown={() => void voice.startPtt()}
               onPttUp={() => void voice.stopPtt()}
               onInterrupt={() => voice.interrupt()}
+              onShowScreen={() => void showScreen()}
+              showing={showing}
               inputRef={inputRef}
               compact
             />
@@ -687,12 +733,14 @@ export function LumyView() {
               voiceActive={voiceActive}
               voiceMuted={voiceMuted}
               voicePtt={voicePtt}
-              pttMode={settings.voiceInputMode === 'ptt'}
+              pttMode={pttMode}
               busy={isBusy || isSpeaking}
               onToggleVoice={toggleVoice}
               onPttDown={() => void voice.startPtt()}
               onPttUp={() => void voice.stopPtt()}
               onInterrupt={() => voice.interrupt()}
+              onShowScreen={() => void showScreen()}
+              showing={showing}
               inputRef={inputRef}
             />
           </div>
@@ -781,6 +829,8 @@ function WhisperBar({
   onPttDown,
   onPttUp,
   onInterrupt,
+  onShowScreen,
+  showing,
   inputRef,
   compact = false,
 }: {
@@ -797,6 +847,8 @@ function WhisperBar({
   onPttDown: () => void;
   onPttUp: () => void;
   onInterrupt: () => void;
+  onShowScreen: () => void;
+  showing: boolean;
   inputRef: React.RefObject<HTMLInputElement | null>;
   compact?: boolean;
 }) {
@@ -854,6 +906,20 @@ function WhisperBar({
         data-testid="lumy-whisper-input"
         className="min-w-0 flex-1 bg-transparent px-2 text-sm text-fg placeholder:text-fg-muted focus:outline-none"
       />
+
+      {canCaptureScreen() && !busy && (
+        <button
+          type="button"
+          aria-label="Montrer mon écran à Lumy"
+          title="Montrer mon écran (une seule image, tu choisis la fenêtre)"
+          data-testid="lumy-show-screen"
+          disabled={showing}
+          onClick={onShowScreen}
+          className="grid size-9 shrink-0 place-items-center rounded-full text-fg-2 transition hover:bg-panel-3 hover:text-fg disabled:opacity-50 [&_svg]:size-4"
+        >
+          <IconEye />
+        </button>
+      )}
 
       {busy ? (
         <button

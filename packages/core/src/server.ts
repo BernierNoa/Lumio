@@ -29,6 +29,7 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import type { AdapterSendOptions, AgentAdapter } from './adapter';
 import { AgyAdapter } from './adapters/agy';
 import { OpenCodeAdapter } from './adapters/opencode';
+import { OpenCodeServerPool } from './adapters/opencode-server';
 import { ProviderSetup, type SetupFetch } from './provider-setup';
 import { ClaudeAdapter } from './adapters/claude';
 import { CodexAdapter } from './adapters/codex';
@@ -321,10 +322,10 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       : {
           codexSessionsDir: join(codexHome, 'sessions'),
           cacheFile: join(options.dataDir, 'quotas-cache.json'),
-          probeAgy: () => probeAgyQuotas(),
+          probeAgy: () => probeAgyQuotas({ strict: true }),
           probeOpencode: async () => {
             await providerSetup.ready();
-            return probeOpencodeQuotas({ apiKey: providerSetup.opencodeApiKey() });
+            return probeOpencodeQuotas({ apiKey: providerSetup.opencodeApiKey(), strict: true });
           },
         },
   );
@@ -446,6 +447,9 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     kanban?: KanbanService;
     orchestrator?: OrchestratorService;
   } = {};
+  // OpenCode et DeepSeek (même binaire) : serveurs gardés chauds entre les tours. LUMIO_OPENCODE_SERVER=0 pour désactiver.
+  const opencodePool =
+    process.env['LUMIO_OPENCODE_SERVER'] === '0' ? undefined : new OpenCodeServerPool();
   const rawAdapters: Partial<Record<Engine, AgentAdapter>> = options.adapters ?? {
     claude: new ClaudeAdapter(),
     codex: new CodexAdapter(),
@@ -454,11 +458,13 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       engine: 'opencode',
       binary: () => providerSetup.binary(),
       extraEnv: () => providerSetup.envFor('opencode'),
+      ...(opencodePool ? { pool: opencodePool } : {}),
     }),
     deepseek: new OpenCodeAdapter({
       engine: 'deepseek',
       binary: () => providerSetup.binary(),
       extraEnv: () => providerSetup.envFor('deepseek'),
+      ...(opencodePool ? { pool: opencodePool } : {}),
     }),
     ...(options.serverMode
       ? {}
@@ -1300,8 +1306,22 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       throw new ProtocolError('not_implemented', 'Serveurs distants : gérés par le cœur local');
     return remote;
   };
+  const refreshQuotas = (only?: readonly Provider[]) =>
+    usage.probeLimitsBackground({
+      ttlMs: 60_000,
+      ...(only ? { providers: only } : {}),
+      onUpdated: (limits) => {
+        if (closed) return;
+        for (const ws of wss.clients) {
+          if (pushRefreshClients.has(ws)) send(ws, { type: 'usage.limitsUpdated', limits });
+        }
+      },
+    });
   const unsubscribeEvents = manager.subscribe((event: AgentEvent) => {
     for (const ws of wss.clients) send(ws, { type: 'event', event });
+    // OpenCode n'annonce pas ses limites : après un tour Go, on relit le quota (une requête HTTP, au plus une par minute).
+    if (event.type === 'turn.completed' && event.model?.startsWith('opencode-go/'))
+      refreshQuotas(['opencode']);
   });
 
   const terminals = new TerminalManager(
@@ -2662,21 +2682,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           data: { servers: mcp.active(m.projectId) },
         };
       case 'usage.summary': {
-        if (m.probe) {
-          setImmediate(() => {
-            if (closed) return;
-            usage.probeLimitsBackground({
-              force: !usage.hasFreshProbe(60_000),
-              onUpdated: (limits) => {
-                if (closed) return;
-                for (const ws of wss.clients) {
-                  if (pushRefreshClients.has(ws))
-                    send(ws, { type: 'usage.limitsUpdated', limits });
-                }
-              },
-            });
-          });
-        }
+        if (m.probe) refreshQuotas();
         return {
           type: 'reply',
           id: m.id,
@@ -2941,6 +2947,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       await new Promise<void>((resolve) => http.close(() => resolve()));
       await terminals.dispose();
       await manager.shutdown();
+      opencodePool?.dispose();
       storage.close();
     },
   };

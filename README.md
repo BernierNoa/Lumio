@@ -1,7 +1,7 @@
 # Lumio
 
 [![CI](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml/badge.svg)](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.15.0-8B7CF6)
+![Version](https://img.shields.io/badge/version-0.16.0-8B7CF6)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](LICENSE)
 ![Electron](https://img.shields.io/badge/Electron-45-47848F)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB)
@@ -173,4 +173,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). For a vulnerability: [SECURITY.md](SECUR
 
 Most documents are written in French.
 
-[Providers](docs/providers.md) · [Workflows](docs/workflows.md) · [Security](docs/security.md) · [Remote servers](docs/remote.md) · [Web interface](docs/web.md) · [Voice](docs/voice.md) · [Browser](docs/browser.md) · [MCP secrets](docs/mcp-secrets.md) · [Skills and tokens](docs/skills-et-tokens.md) · [Updates](docs/updates.md) · [Known limitations](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Provider spikes](docs/spikes-providers.md) · [MVP checklist](docs/mvp-checklist.md) · Release notes: [v0.15.0](docs/release-notes-v0.15.0.md) · License: [MIT](LICENSE)
+[Providers](docs/providers.md) · [Workflows](docs/workflows.md) · [Security](docs/security.md) · [Remote servers](docs/remote.md) · [Web interface](docs/web.md) · [Voice](docs/voice.md) · [Browser](docs/browser.md) · [MCP secrets](docs/mcp-secrets.md) · [Skills and tokens](docs/skills-et-tokens.md) · [Updates](docs/updates.md) · [Known limitations](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Provider spikes](docs/spikes-providers.md) · [MVP checklist](docs/mvp-checklist.md) · Release notes: [v0.16.0](docs/release-notes-v0.16.0.md) · License: [MIT](LICENSE)

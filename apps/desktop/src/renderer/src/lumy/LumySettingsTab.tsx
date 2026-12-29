@@ -14,7 +14,7 @@ import {
   availableProviders,
   modelSelectOptions,
   modelsForProvider,
-  PROVIDER_INFO,
+  providerSelectOptions,
 } from '../app/providers-ui';
 import { Field, Toggle, textareaCls } from '../agents/AgentsView';
 import { useChat, useRuntime } from '../chat/runtime';
@@ -163,14 +163,11 @@ function SettingsForm({ profile }: { profile: LumyProfile }) {
   const handleOk = LumyHandle.safeParse(form.handle).success;
   const valid = form.name.trim() !== '' && handleOk;
 
-  const providerOptions = availableProviders(providers).map((p) => ({
-    value: p,
-    label: PROVIDER_INFO[p].name,
-  }));
+  const providerOptions = providerSelectOptions(availableProviders(providers));
   const models = modelsForProvider(form.provider, providers, settings);
   const modelOptions = [
     { value: '', label: 'Modèle par défaut' },
-    ...modelSelectOptions(models),
+    ...modelSelectOptions(models, form.provider),
     ...(form.model && !models.some((m) => m.id === form.model)
       ? [{ value: form.model, label: form.model }]
       : []),

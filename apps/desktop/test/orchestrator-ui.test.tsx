@@ -77,9 +77,8 @@ describe('Orchestrateur UI', () => {
 
     // Ouvrir le formulaire d'ajout et ajouter un modèle personnalisé
     fireEvent.click(screen.getByTestId('orchestrator-add-worker-btn'));
-    fireEvent.change(screen.getByTestId('orchestrator-new-model'), {
-      target: { value: '__custom__' },
-    });
+    fireEvent.click(screen.getByTestId('orchestrator-new-model'));
+    fireEvent.click(screen.getByText('Autre identifiant…'));
     fireEvent.change(screen.getByTestId('orchestrator-new-custom-model'), {
       target: { value: 'qwen3-coder:14b' },
     });

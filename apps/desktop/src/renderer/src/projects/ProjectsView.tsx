@@ -11,6 +11,7 @@ import {
 } from '@lumio/protocol';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useStore } from 'zustand';
+import { ModelLogo } from '../app/BrandLogo';
 import { navigate } from '../router';
 import { useChat, useRuntime } from '../chat/runtime';
 import { formatWhen } from '../chat/groups';
@@ -20,6 +21,7 @@ import {
   enabledProviderList,
   modelSelectOptions,
   modelsForProvider,
+  providerSelectOptions,
 } from '../app/providers-ui';
 import { ConfirmDialog } from '../shell/ConfirmDialog';
 import {
@@ -933,17 +935,7 @@ function ProjectPage({ project }: { project: ChatProjectInfo }) {
                 ariaLabel="Fournisseur"
                 testId="project-provider-select"
                 title="Choisir le fournisseur pour la nouvelle conversation"
-                leading={
-                  <span
-                    aria-hidden
-                    className={`size-2 rounded-full ${PROVIDER_INFO[provider].dotClass}`}
-                  />
-                }
-                options={enabledProviders.map((p) => ({
-                  value: p,
-                  label: PROVIDER_INFO[p].name,
-                  hint: PROVIDER_INFO[p].vendor,
-                }))}
+                options={providerSelectOptions(enabledProviders, { vendor: true })}
                 onChange={(v) => {
                   const nextP = v as Provider;
                   store.actions.setDraftChatProvider(nextP);
@@ -958,10 +950,10 @@ function ProjectPage({ project }: { project: ChatProjectInfo }) {
                 ariaLabel="Modèle"
                 testId="project-model-select"
                 title="Choisir le modèle de la nouvelle conversation"
-                options={modelSelectOptions(choices)}
+                options={modelSelectOptions(choices, provider)}
                 searchPlaceholder="Rechercher un modèle…"
                 onChange={(v) => store.actions.setDraftChatModel(v)}
-                className="max-w-[11rem]"
+                className="max-w-[12.5rem]"
               />
               {effortCtl && (
                 <EffortBar
@@ -1034,7 +1026,10 @@ function ProjectPage({ project }: { project: ChatProjectInfo }) {
                   <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-fg-2">
                     <span>Dernier message {formatWhen(s.updatedAt, now)}</span>
                     <span aria-hidden>·</span>
-                    <span>{describeSessionModel(s, providers, settings)}</span>
+                    <span className="inline-flex items-center gap-1">
+                      <ModelLogo model={s.model} provider={s.provider} className="size-3" />
+                      {describeSessionModel(s, providers, settings)}
+                    </span>
                   </span>
                 </button>
               </li>

@@ -1,6 +1,7 @@
 import { Button, Input } from '@lumio/ui';
 import type { SessionInfo } from '@lumio/protocol';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ModelLogo } from '../app/BrandLogo';
 import { IconPanelLeft, IconPencil, IconPlus, IconSearch, IconTrash } from '../shell/icons';
 import { formatWhen, groupConversations } from './groups';
 import { VirtualList } from '../shell/VirtualList';
@@ -120,6 +121,7 @@ function Row({ session, selected }: { session: SessionInfo; selected: boolean })
             )}
           </span>
           <span className="flex items-center gap-1.5">
+            <ModelLogo model={session.model} provider={session.provider} className="size-3" />
             <ProjectChip session={session} />
             <span className="truncate text-[11.5px] text-fg-2">
               {session.preview ?? 'Conversation vide'}

@@ -479,7 +479,9 @@ export class SessionManager {
             ? { mcpServers: mcp.servers, secretValues: mcp.secretValues }
             : {}),
           // Chat classique : sans outil, donc sans skill. Code : accès aux skills.
-          ...(session.kind === 'code' ? (this.options.skills?.launch(session) ?? {}) : {}),
+          ...(session.kind === 'code'
+            ? (this.options.skills?.launch(session) ?? {})
+            : { noSkills: true }),
           ...(this.options.media?.dir ? { mediaDir: this.options.media.dir } : {}),
         },
         {

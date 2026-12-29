@@ -1,11 +1,14 @@
-import type { Effort, Provider, ProviderModelInfo } from '@lumio/protocol';
-import { Button, Kbd } from '@lumio/ui';
+import type { Effort, Provider } from '@lumio/protocol';
+import { Button, Kbd, Select } from '@lumio/ui';
+import { ProviderLogo } from './BrandLogo';
 import { updateLabel, useUpdateState } from './update';
 import {
   PROVIDER_INFO,
   availableProviders,
   capabilitiesOf,
+  modelSelectOptions,
   modelsForProvider,
+  providerSelectOptions,
 } from './providers-ui';
 import { ProviderSetupPanel } from './ProviderSetupPanel';
 import { useEffect, useState } from 'react';
@@ -63,40 +66,6 @@ const selectCls =
   'h-8.5 max-md:h-11 max-md:w-full max-md:text-base rounded-lg border border-line/80 bg-panel-2/90 px-2.5 text-sm text-fg transition hover:border-line-strong focus-visible:border-accent focus-visible:outline-none';
 
 /** Options d'un `<select>` natif, regroupées en `<optgroup>` quand les modèles déclarent un `group`. */
-function ModelOptions({ models }: { models: readonly ProviderModelInfo[] }) {
-  const hasGroups = models.some((m) => Boolean(m.group));
-  if (!hasGroups) {
-    return (
-      <>
-        {models.map((m) => (
-          <option key={m.id} value={m.id}>
-            {m.label}
-          </option>
-        ))}
-      </>
-    );
-  }
-  const groups = new Map<string, ProviderModelInfo[]>();
-  for (const m of models) {
-    const g = m.group ?? 'Autres';
-    const list = groups.get(g) ?? [];
-    list.push(m);
-    groups.set(g, list);
-  }
-  return (
-    <>
-      {[...groups.entries()].map(([group, items]) => (
-        <optgroup key={group} label={group}>
-          {items.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.label}
-            </option>
-          ))}
-        </optgroup>
-      ))}
-    </>
-  );
-}
 
 /** Réglages : général, modèle et permissions par défaut, Claude Code (hérité, connecteurs), raccourcis. */
 export function SettingsView() {
@@ -367,39 +336,33 @@ export function SettingsView() {
                   hint="Utilisés pour toute nouvelle conversation dans l’onglet Chat."
                 >
                   <div className="flex items-center gap-2 max-md:flex-col max-md:w-full max-md:items-stretch">
-                    <select
-                      aria-label="Fournisseur par défaut Chat"
-                      data-testid="default-chat-provider"
+                    <Select
+                      ariaLabel="Fournisseur par défaut Chat"
+                      testId="default-chat-provider"
                       value={effectiveChatProvider}
-                      onChange={(e) => {
-                        const prov = e.target.value as Provider;
+                      options={providerSelectOptions(visibleProviders)}
+                      onChange={(v) => {
+                        const prov = v as Provider;
                         const ms = modelsForProvider(prov, providers, settings);
                         void app.updateSettings({
                           defaultChatProvider: prov,
                           defaultChatModel: ms[0]?.id ?? settings.defaultChatModel,
                         });
                       }}
-                      className={selectCls}
-                    >
-                      {visibleProviders.map((pr) => (
-                        <option key={pr} value={pr}>
-                          {PROVIDER_INFO[pr].name}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label="Modèle par défaut Chat"
-                      data-testid="default-chat-model"
+                    />
+                    <Select
+                      ariaLabel="Modèle par défaut Chat"
+                      testId="default-chat-model"
                       value={settings.defaultChatModel}
-                      onChange={(e) =>
-                        void app.updateSettings({ defaultChatModel: e.target.value })
-                      }
-                      className={selectCls}
-                    >
-                      <ModelOptions
-                        models={modelsForProvider(effectiveChatProvider, providers, settings)}
-                      />
-                    </select>
+                      align="right"
+                      options={modelSelectOptions(
+                        modelsForProvider(effectiveChatProvider, providers, settings),
+                        effectiveChatProvider,
+                        settings.defaultChatModel,
+                      )}
+                      searchPlaceholder="Rechercher un modèle…"
+                      onChange={(v) => void app.updateSettings({ defaultChatModel: v })}
+                    />
                   </div>
                 </Row>
 
@@ -408,39 +371,33 @@ export function SettingsView() {
                   hint="Utilisés pour toute nouvelle session dans l’onglet Code."
                 >
                   <div className="flex items-center gap-2 max-md:flex-col max-md:w-full max-md:items-stretch">
-                    <select
-                      aria-label="Fournisseur par défaut Code"
-                      data-testid="default-code-provider"
+                    <Select
+                      ariaLabel="Fournisseur par défaut Code"
+                      testId="default-code-provider"
                       value={effectiveCodeProvider}
-                      onChange={(e) => {
-                        const prov = e.target.value as Provider;
+                      options={providerSelectOptions(visibleProviders)}
+                      onChange={(v) => {
+                        const prov = v as Provider;
                         const ms = modelsForProvider(prov, providers, settings);
                         void app.updateSettings({
                           defaultCodeProvider: prov,
                           defaultCodeModel: ms[0]?.id ?? settings.defaultCodeModel,
                         });
                       }}
-                      className={selectCls}
-                    >
-                      {visibleProviders.map((pr) => (
-                        <option key={pr} value={pr}>
-                          {PROVIDER_INFO[pr].name}
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      aria-label="Modèle par défaut Code"
-                      data-testid="default-code-model"
+                    />
+                    <Select
+                      ariaLabel="Modèle par défaut Code"
+                      testId="default-code-model"
                       value={settings.defaultCodeModel}
-                      onChange={(e) =>
-                        void app.updateSettings({ defaultCodeModel: e.target.value })
-                      }
-                      className={selectCls}
-                    >
-                      <ModelOptions
-                        models={modelsForProvider(effectiveCodeProvider, providers, settings)}
-                      />
-                    </select>
+                      align="right"
+                      options={modelSelectOptions(
+                        modelsForProvider(effectiveCodeProvider, providers, settings),
+                        effectiveCodeProvider,
+                        settings.defaultCodeModel,
+                      )}
+                      searchPlaceholder="Rechercher un modèle…"
+                      onChange={(v) => void app.updateSettings({ defaultCodeModel: v })}
+                    />
                   </div>
                 </Row>
               </div>
@@ -484,10 +441,7 @@ export function SettingsView() {
                       <div className="flex items-start justify-between gap-4 max-md:flex-wrap">
                         <div>
                           <div className="flex items-center gap-2 text-sm font-medium">
-                            <span
-                              aria-hidden
-                              className={`size-2.5 rounded-full ${info.dotClass}`}
-                            />
+                            <ProviderLogo provider={pr} className="size-4.5" />
                             {info.name} ({info.vendor})
                             <span className={`ml-2 text-xs font-normal ${tone}`}>{stateText}</span>
                           </div>

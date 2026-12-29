@@ -68,6 +68,17 @@ export function paneClasses(pane: MobilePane): { list: string; detail: string } 
 export const touchKeyboard = (): boolean =>
   typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)').matches ?? false);
 
+/**
+ * Focus automatique d'une zone de saisie. Ne fait rien sur écran tactile, ni quand le focus est dans un dialogue
+ * ouvert : le chat se remonte à la fin de la vérification de Claude et le volerait à la palette (Ctrl+K).
+ */
+export function autoFocusField(el: HTMLElement | null): void {
+  if (!el || touchKeyboard()) return;
+  const dialog = document.activeElement?.closest('[aria-modal="true"]');
+  if (dialog && !dialog.contains(el)) return;
+  el.focus();
+}
+
 const MOBILE_QUERY = '(max-width: 767px)';
 
 /** Vrai en mise en page mobile (pour les rares cas que les classes `max-md:` ne couvrent pas, ex. styles en ligne). */

@@ -56,8 +56,10 @@ export interface AdapterStartOptions {
   secretValues?: readonly string[];
   /** Plugins locaux à charger (dossiers) : skills de Lumio. Claude seulement. */
   plugins?: readonly string[];
-  /** Skills proposés au modèle (filtre) ; absent = tous ceux que Claude Code découvre. Claude seulement. */
+  /** Skills proposés au modèle (filtre) ; absent = tous ceux que le moteur découvre. Claude et OpenCode. */
   skills?: readonly string[];
+  /** Session sans skill (Chat, Lumy, agents sans projet) : OpenCode n'en charge aucun de `~/.claude/skills`. */
+  noSkills?: boolean;
   /** Dossier des médias persistés (`<dataDir>/media`) : ajouté aux dossiers lisibles (ex. Antigravity `--add-dir`). */
   mediaDir?: string;
   /** Historique des messages rejoués depuis SQLite (pour les moteurs sans état serveur comme Ollama). */

@@ -1,4 +1,4 @@
-import { Button, Input } from '@lumio/ui';
+import { Button, Input, Select } from '@lumio/ui';
 import {
   EFFORT_ORDER,
   type Effort,
@@ -7,10 +7,13 @@ import {
   type Provider,
 } from '@lumio/protocol';
 import { useMemo, useState, type FormEvent } from 'react';
+import { ProviderLogo } from '../../app/BrandLogo';
 import {
   PROVIDER_INFO,
   enabledProviderList,
+  modelSelectOptions,
   modelsForProvider,
+  providerSelectOptions,
 } from '../../app/providers-ui';
 import { useChat } from '../../chat/runtime';
 import { IconClose } from '../../shell/icons';
@@ -175,45 +178,41 @@ export function KanbanTaskModal({
 
           <div className="grid grid-cols-3 gap-2.5 max-md:grid-cols-1">
             <div>
-              <label htmlFor="kanban-provider" className="block text-xs font-medium text-fg-2">
-                Fournisseur
-              </label>
-              <select
-                id="kanban-provider"
+              <span className="block text-xs font-medium text-fg-2">Fournisseur</span>
+              <Select
+                ariaLabel="Fournisseur"
+                testId="kanban-provider"
                 value={provider}
-                onChange={(e) => {
-                  const next = e.target.value as Provider | '';
-                  setProvider(next);
+                options={[
+                  {
+                    value: '',
+                    label: `Défaut (${PROVIDER_INFO[settings.defaultCodeProvider].short})`,
+                    icon: <ProviderLogo provider={settings.defaultCodeProvider} />,
+                  },
+                  ...providerSelectOptions(enabledProviders),
+                ]}
+                onChange={(v) => {
+                  setProvider(v as Provider | '');
                   setModel('');
                 }}
-                className="mt-1 h-9 w-full rounded-lg border border-line bg-panel-2 px-2 text-xs text-fg max-md:text-base"
-              >
-                <option value="">Défaut ({PROVIDER_INFO[settings.defaultCodeProvider].short})</option>
-                {enabledProviders.map((p) => (
-                  <option key={p} value={p}>
-                    {PROVIDER_INFO[p].name}
-                  </option>
-                ))}
-              </select>
+                className="mt-1 h-9 w-full justify-between"
+              />
             </div>
             <div>
-              <label htmlFor="kanban-model" className="block text-xs font-medium text-fg-2">
-                Modèle
-              </label>
-              <select
-                id="kanban-model"
+              <span className="block text-xs font-medium text-fg-2">Modèle</span>
+              <Select
+                ariaLabel="Modèle"
+                testId="kanban-model"
                 value={model}
                 disabled={!provider}
-                onChange={(e) => setModel(e.target.value)}
-                className="mt-1 h-9 w-full rounded-lg border border-line bg-panel-2 px-2 text-xs text-fg disabled:opacity-50 max-md:text-base"
-              >
-                <option value="">Défaut</option>
-                {models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              </select>
+                options={[
+                  { value: '', label: 'Défaut' },
+                  ...modelSelectOptions(models, provider || undefined, model),
+                ]}
+                searchPlaceholder="Rechercher un modèle…"
+                onChange={setModel}
+                className="mt-1 h-9 w-full justify-between"
+              />
             </div>
             <div>
               <label htmlFor="kanban-effort" className="block text-xs font-medium text-fg-2">

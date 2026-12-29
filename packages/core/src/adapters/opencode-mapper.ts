@@ -61,6 +61,11 @@ export class OpenCodeEventMapper {
   private hasText = false;
   private hasTool = false;
   private stepReasoning = '';
+  /** Outils déjà annoncés (`tool.call`) alors qu'ils étaient encore en cours. */
+  private readonly announced = new Set<string>();
+  /** Fin de texte retenue par bloc : un secret peut être coupé entre deux fragments. */
+  private readonly pending = new Map<string, string>();
+  private readonly holdBack: number;
   private model: string | undefined;
 
   constructor(
@@ -68,6 +73,7 @@ export class OpenCodeEventMapper {
     model?: string,
   ) {
     this.model = model;
+    this.holdBack = Math.max(0, ...secrets.map((s) => s.length - 1));
   }
 
   setModel(model?: string): void {
@@ -82,6 +88,8 @@ export class OpenCodeEventMapper {
     this.hasText = false;
     this.hasTool = false;
     this.stepReasoning = '';
+    this.announced.clear();
+    this.pending.clear();
   }
 
   markInterrupted(): void {
@@ -167,13 +175,26 @@ export class OpenCodeEventMapper {
       return [];
     }
 
+    // Mode serveur : fragments de texte au fil de l'eau, puis `text` avec le bloc complet.
+    if (type === 'text_delta' && part) {
+      const id = str(part['id']);
+      const buf = this.clean((this.pending.get(id) ?? '') + str(part['text']));
+      const cut = Math.max(0, buf.length - this.holdBack);
+      this.pending.set(id, buf.slice(cut));
+      if (cut === 0) return [];
+      this.hasText = true;
+      return [{ type: 'message.delta', messageId: `opencode-${id}`, text: buf.slice(0, cut) }];
+    }
+
     if (type === 'text' && part) {
       const text = this.clean(str(part['text']));
       if (!text.trim()) return [];
       this.hasText = true;
       const messageId = `opencode-${str(part['id']) || ++this.seq}`;
+      const rest = this.pending.get(str(part['id'])) ?? text;
+      this.pending.delete(str(part['id']));
       return [
-        { type: 'message.delta', messageId, text },
+        ...(rest ? [{ type: 'message.delta' as const, messageId, text: rest }] : []),
         { type: 'message.completed', messageId, text },
       ];
     }
@@ -186,7 +207,10 @@ export class OpenCodeEventMapper {
       const name = TOOL_NAMES[rawName] ?? rawName;
       const input = mapInput(obj(state?.['input']) ?? {});
       const status = str(state?.['status']);
-      const out: AgentEventDraft[] = [{ type: 'tool.call', id, name, input }];
+      const out: AgentEventDraft[] = this.announced.has(id)
+        ? []
+        : [{ type: 'tool.call', id, name, input }];
+      this.announced.add(id);
       if (status === 'completed' || status === 'error') {
         const failed = status === 'error';
         const output = failed

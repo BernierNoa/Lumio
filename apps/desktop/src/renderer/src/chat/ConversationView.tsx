@@ -8,6 +8,7 @@ import {
   enabledProviderList,
   modelSelectOptions,
   modelsForProvider,
+  providerSelectOptions,
 } from '../app/providers-ui';
 import { ToolCard } from '../code/ToolCard';
 import {
@@ -524,14 +525,7 @@ export function ConversationView({
             ? 'Le fournisseur est fixé à la création de la conversation.'
             : 'Choisir le fournisseur pour la nouvelle conversation'
         }
-        leading={
-          <span aria-hidden className={`size-2 rounded-full ${PROVIDER_INFO[provider].dotClass}`} />
-        }
-        options={enabledProviders.map((p) => ({
-          value: p,
-          label: PROVIDER_INFO[p].name,
-          hint: PROVIDER_INFO[p].vendor,
-        }))}
+        options={providerSelectOptions(enabledProviders, { vendor: true })}
         onChange={(v) => {
           const nextP = v as Provider;
           setDraftProvider(nextP);
@@ -551,13 +545,13 @@ export function ConversationView({
             ? `${PROVIDER_INFO[provider].name} ne permet pas de changer de modèle en cours de session.`
             : undefined
         }
-        options={modelSelectOptions(choices)}
+        options={modelSelectOptions(choices, provider)}
         searchPlaceholder="Rechercher un modèle…"
         onChange={(v) => {
           setDraftModel(v);
           void controller.setModel(selectedId, v);
         }}
-        className="max-w-[11rem]"
+        className="max-w-[12.5rem]"
       />
       {effortCtl && (
         <EffortBar

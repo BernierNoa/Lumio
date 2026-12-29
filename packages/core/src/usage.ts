@@ -1,8 +1,10 @@
 import {
   AgentEventSchema,
+  QuotaProbe as QuotaProbeSchema,
   UsageLimit as UsageLimitSchema,
   type Provider,
   type ProviderRollingUsage,
+  type QuotaProbe,
   type SessionKind,
   type UsageByModel,
   type UsageLimit,
@@ -100,8 +102,9 @@ function localMidnight(ts: number, utcOffsetMinutes: number): number {
  */
 export class UsageService {
   private readonly probedLimits = new Map<string, UsageLimit>();
-  private lastProbedAt = 0;
-  private probing: Promise<UsageLimit[]> | null = null;
+  /** Résultat de la dernière sonde de chaque CLI (un échec est gardé pour être affiché, puis réessayé). */
+  private readonly probes = new Map<Provider, QuotaProbe>();
+  private readonly inflight = new Map<Provider, Promise<void>>();
   private stmtSummary: Database.Statement | undefined;
   private stmtRolling: Database.Statement | undefined;
   private stmtLimits: Database.Statement | undefined;
@@ -118,11 +121,14 @@ export class UsageService {
     if (!file || !existsSync(file)) return;
     try {
       const parsed = JSON.parse(readFileSync(file, 'utf8')) as {
-        at?: unknown;
+        probes?: unknown;
         limits?: unknown;
       };
-      if (typeof parsed.at === 'number' && Number.isFinite(parsed.at)) {
-        this.lastProbedAt = parsed.at;
+      if (Array.isArray(parsed.probes)) {
+        for (const item of parsed.probes) {
+          const valid = QuotaProbeSchema.safeParse(item);
+          if (valid.success) this.probes.set(valid.data.provider, valid.data);
+        }
       }
       if (Array.isArray(parsed.limits)) {
         for (const item of parsed.limits) {
@@ -144,7 +150,10 @@ export class UsageService {
       const tmp = `${file}.tmp`;
       writeFileSync(
         tmp,
-        JSON.stringify({ at: this.lastProbedAt, limits: [...this.probedLimits.values()] }),
+        JSON.stringify({
+          probes: [...this.probes.values()],
+          limits: [...this.probedLimits.values()],
+        }),
         { mode: 0o600 },
       );
       renameSync(tmp, file);
@@ -153,31 +162,64 @@ export class UsageService {
     }
   }
 
-  hasFreshProbe(ttlMs = 300_000, now = Date.now()): boolean {
-    return this.lastProbedAt > 0 && now - this.lastProbedAt < ttlMs;
+  private sources(): Map<Provider, () => Promise<UsageLimit[]>> {
+    const m = new Map<Provider, () => Promise<UsageLimit[]>>();
+    if (this.options.probeOpencode) m.set('opencode', this.options.probeOpencode);
+    if (this.options.probeAgy) m.set('agy', this.options.probeAgy);
+    return m;
+  }
+
+  /** Sonde un CLI (dédupliquée). Ne lève jamais : l'échec est mémorisé, les dernières valeurs connues sont gardées. */
+  private probeOne(provider: Provider, run: () => Promise<UsageLimit[]>): Promise<void> {
+    const running = this.inflight.get(provider);
+    if (running) return running;
+    const p = (async () => {
+      try {
+        const list = await run();
+        if (list.length > 0) {
+          for (const key of [...this.probedLimits.keys()])
+            if (key.startsWith(`${provider}:`)) this.probedLimits.delete(key);
+          for (const lim of list) this.probedLimits.set(`${lim.provider}:${lim.window}`, lim);
+        }
+        this.probes.set(provider, { provider, at: Date.now(), ok: true });
+      } catch (e) {
+        this.probes.set(provider, {
+          provider,
+          at: Date.now(),
+          ok: false,
+          error: (e instanceof Error ? e.message : String(e)).slice(0, 200),
+        });
+      }
+      this.inflight.delete(provider);
+      this.saveCache();
+    })();
+    this.inflight.set(provider, p);
+    return p;
   }
 
   /**
-   * Lance une sonde en arrière-plan (dédupliquée) et notifie `onUpdated` une fois terminée.
-   * Retourne `true` si une sonde a été démarrée ou était déjà en cours.
+   * Sonde en arrière-plan les CLI dont la mesure est périmée et notifie `onUpdated` après CHACUN (le plus rapide
+   * s'affiche sans attendre l'autre). Retourne `true` si une sonde est en cours.
    */
   probeLimitsBackground(
-    opts: { force?: boolean; ttlMs?: number; onUpdated?: (limits: UsageLimit[]) => void } = {},
+    opts: {
+      ttlMs?: number;
+      providers?: readonly Provider[];
+      onUpdated?: (limits: UsageLimit[]) => void;
+    } = {},
   ): boolean {
-    if (!this.options.probeAgy && !this.options.probeOpencode) return false;
-    if (!opts.force && this.hasFreshProbe(opts.ttlMs ?? 300_000)) return false;
-    if (this.probing) return true;
-    const p = this.probeLimits()
-      .then((limits) => {
-        opts.onUpdated?.(limits);
-        return limits;
-      })
-      .finally(() => {
-        if (this.probing === p) this.probing = null;
-      });
-    this.probing = p;
-    void p.catch(() => undefined);
-    return true;
+    const now = Date.now();
+    for (const [provider, run] of this.sources()) {
+      if (opts.providers && !opts.providers.includes(provider)) continue;
+      if (this.inflight.has(provider)) continue;
+      const last = this.probes.get(provider);
+      const ttl = last?.ok === false ? 5_000 : (opts.ttlMs ?? 300_000);
+      if (last && now - last.at < ttl) continue;
+      void this.probeOne(provider, run)
+        .then(() => opts.onUpdated?.(this.limits()))
+        .catch(() => undefined);
+    }
+    return this.inflight.size > 0;
   }
 
   summary(
@@ -272,6 +314,8 @@ export class UsageService {
       topSessions: ranked(bySession.values()).slice(0, 10),
       rollingByProvider: this.rollingByProvider(now),
       limits: this.limits(now),
+      probes: [...this.probes.values()],
+      probing: this.inflight.size > 0,
     };
   }
 
@@ -306,26 +350,9 @@ export class UsageService {
     return ALL_PROVIDERS.map((p) => map.get(p)!);
   }
 
-  /**
-   * Interroge manuellement les sources externes (`agy -p "/usage"`, OpenCode Go). Jamais appelé en
-   * arrière-plan : uniquement sur action explicite dans l'onglet Quotas.
-   */
+  /** Interroge toutes les sources externes (`agy -p "/usage"`, OpenCode Go) et attend leurs réponses. */
   async probeLimits(now = Date.now()): Promise<UsageLimit[]> {
-    const tasks: Array<Promise<UsageLimit[]>> = [];
-    if (this.options.probeAgy) {
-      tasks.push(this.options.probeAgy().catch(() => [] as UsageLimit[]));
-    }
-    if (this.options.probeOpencode) {
-      tasks.push(this.options.probeOpencode().catch(() => [] as UsageLimit[]));
-    }
-    const results = await Promise.all(tasks);
-    for (const list of results) {
-      for (const lim of list) {
-        this.probedLimits.set(`${lim.provider}:${lim.window}`, lim);
-      }
-    }
-    this.lastProbedAt = now;
-    this.saveCache();
+    await Promise.all([...this.sources()].map(([provider, run]) => this.probeOne(provider, run)));
     return this.limits(now);
   }
 

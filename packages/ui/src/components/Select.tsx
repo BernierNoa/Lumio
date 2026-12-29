@@ -23,6 +23,8 @@ export interface SelectOption {
   hintTone?: SelectHintTone;
   /** Groupe visuel (en-tête de section dans la liste déroulante). */
   group?: string;
+  /** Logo ou icône devant le libellé (aussi repris sur le bouton, sauf si `leading` est fourni). */
+  icon?: ReactNode;
   disabled?: boolean;
 }
 
@@ -316,7 +318,7 @@ export function Select({
           className,
         )}
       >
-        {leading}
+        {leading ?? selected?.icon}
         <span className="truncate">{selected?.label ?? '—'}</span>
         <svg
           aria-hidden
@@ -453,6 +455,9 @@ export function Select({
                             strokeLinejoin="round"
                           />
                         </svg>
+                        {o.icon && (
+                          <span className="flex w-4 shrink-0 items-center justify-center">{o.icon}</span>
+                        )}
                         <span className="min-w-0 flex-1 truncate whitespace-nowrap">{name}</span>
                         {hint && (
                           <span

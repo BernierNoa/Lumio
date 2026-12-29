@@ -6,6 +6,7 @@ import type {
   SessionInfo,
 } from '@lumio/protocol';
 import { useState, type DragEvent } from 'react';
+import { ModelLogo } from '../../app/BrandLogo';
 import { PROVIDER_INFO } from '../../app/providers-ui';
 import { ConfirmDialog } from '../../shell/ConfirmDialog';
 import {
@@ -163,7 +164,12 @@ export function KanbanCard({
       {/* Métadonnées : fournisseur/modèle & branche worktree */}
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[10px] text-fg-2">
         {(task.provider || task.model) && (
-          <span className="rounded bg-panel-3 px-1.5 py-0.5">
+          <span className="inline-flex items-center gap-1 rounded bg-panel-3 px-1.5 py-0.5">
+            <ModelLogo
+              model={task.model}
+              {...(task.provider ? { provider: task.provider } : {})}
+              className="size-3"
+            />
             {task.provider ? PROVIDER_INFO[task.provider].short : 'Défaut'}
             {task.model ? ` · ${task.model}` : ''}
           </span>

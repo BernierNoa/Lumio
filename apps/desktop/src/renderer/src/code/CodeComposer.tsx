@@ -5,7 +5,7 @@ import { MEDIA_ACCEPT } from '../chat/media';
 import { MediaTray, useMediaAttachments } from '../chat/MediaTray';
 import { IconPaperclip, IconSend, IconStop } from '../shell/icons';
 import { MODES, applyMention, extractMentions, mentionAt, nextMode } from './permissions';
-import { touchKeyboard, useIsMobile } from '../shell/mobile';
+import { autoFocusField, touchKeyboard, useIsMobile } from '../shell/mobile';
 
 export interface CodeComposerProps {
   projectId: string | null;
@@ -62,7 +62,7 @@ export function CodeComposer(p: CodeComposerProps) {
   useEffect(() => {
     if (lastFocusKey.current === p.focusKey) return;
     lastFocusKey.current = p.focusKey;
-    if (p.autoFocus !== false && !touchKeyboard()) ref.current?.focus();
+    if (p.autoFocus !== false) autoFocusField(ref.current);
   }, [p.focusKey, p.autoFocus]);
 
   useEffect(() => {

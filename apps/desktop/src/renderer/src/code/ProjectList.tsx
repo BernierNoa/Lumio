@@ -1,10 +1,11 @@
 import { Button, Input, Select } from '@lumio/ui';
 import type { ProjectInfo, Provider, SessionInfo } from '@lumio/protocol';
+import { ModelLogo } from '../app/BrandLogo';
 import {
-  PROVIDER_INFO,
   enabledProviderList,
   modelSelectOptions,
   modelsForProvider,
+  providerSelectOptions,
 } from '../app/providers-ui';
 import { useEffect, useMemo, useState } from 'react';
 import { useChat, useRuntime } from '../chat/runtime';
@@ -121,6 +122,7 @@ function SessionRow({
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm text-fg">{session.title}</span>
             <span className="flex items-center gap-1.5 truncate text-[11px] text-fg-2">
+              <ModelLogo model={session.model} provider={session.provider} className="size-3" />
               <span className={`truncate ${attention ? 'font-medium text-warn' : ''}`}>
                 {attention ? 'Attend ta réponse' : INDICATOR_LABEL[indicator]}
               </span>
@@ -737,7 +739,7 @@ export function ProjectList({
             testId="code-provider-select"
             placement="top"
             className="h-7.5 w-full min-w-0 text-xs"
-            options={enabledProviders.map((p) => ({ value: p, label: PROVIDER_INFO[p].name }))}
+            options={providerSelectOptions(enabledProviders)}
             onChange={(v) => {
               const p = v as Provider;
               setPickedProvider(p);
@@ -752,7 +754,7 @@ export function ProjectList({
             testId="code-model-select"
             placement="top"
             className="h-7.5 w-full min-w-0 text-xs"
-            options={modelSelectOptions(availableModels)}
+            options={modelSelectOptions(availableModels, newProvider)}
             searchPlaceholder="Rechercher un modèle…"
             onChange={setPickedModel}
           />

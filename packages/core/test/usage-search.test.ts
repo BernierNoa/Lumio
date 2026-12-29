@@ -459,6 +459,92 @@ describe('parseurs de quotas Codex & Antigravity (quotas.ts)', () => {
     expect(failed).toEqual([]);
   });
 
+  it('agy 1.6 : lit les deux groupes de quotas (Gemini, Claude et GPT)', () => {
+    const bucket = (id: string, window: string, remaining_fraction: number, reset?: string) => ({
+      id,
+      window,
+      remaining_fraction,
+      ...(reset ? { reset_time: reset } : {}),
+    });
+    const limits = parseAgyQuotaOutput(
+      JSON.stringify({
+        response: 'Gemini Models\tWeekly Limit Remaining\t69%',
+        command: {
+          name: 'usage',
+          data: {
+            groups: [
+              {
+                name: 'Gemini Models',
+                buckets: [
+                  bucket('gemini-weekly', 'weekly', 0.69, new Date(NOW + 4 * DAY).toISOString()),
+                  bucket('gemini-5h', '5h', 0.5, new Date(NOW + HOUR).toISOString()),
+                ],
+              },
+              {
+                name: 'Claude and GPT models',
+                buckets: [bucket('3p-weekly', 'weekly', 1), bucket('3p-5h', '5h', 0.25)],
+              },
+            ],
+          },
+        },
+      }),
+      NOW,
+    );
+    expect(limits.map((l) => [l.window, l.label, Math.round((l.utilization ?? 0) * 100)])).toEqual([
+      ['seven_day', undefined, 31],
+      ['five_hour', undefined, 50],
+      ['seven_day:3p', 'Claude et GPT · semaine', 0],
+      ['five_hour:3p', 'Claude et GPT · 5 heures', 75],
+    ]);
+    expect(limits[1]?.resetsAt).toBe(NOW + HOUR);
+  });
+
+  it('un échec de sonde est signalé, garde les anciennes valeurs et n’empêche pas l’autre CLI', async () => {
+    let agyFails = false;
+    const limit = (provider: 'agy' | 'opencode', utilization: number) => ({
+      provider,
+      window: 'five_hour',
+      utilization,
+      updatedAt: NOW,
+      expired: false,
+    });
+    const { usage } = setup({
+      probeAgy: async () => {
+        if (agyFails) throw new Error('Antigravity n’a pas répondu');
+        return [limit('agy', 0.4)];
+      },
+      probeOpencode: async () => [limit('opencode', agyFails ? 0.6 : 0.5)],
+    });
+    await usage.probeLimits(NOW);
+    agyFails = true;
+    const after = await usage.probeLimits(NOW);
+    expect(after.find((l) => l.provider === 'agy')?.utilization).toBe(0.4);
+    const summary = usage.summary({ days: 1, utcOffsetMinutes: 0 }, NOW);
+    expect(summary.probing).toBe(false);
+    expect(summary.probes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ provider: 'agy', ok: false, error: 'Antigravity n’a pas répondu' }),
+        expect.objectContaining({ provider: 'opencode', ok: true }),
+      ]),
+    );
+    // Mesure récente : pas de nouvelle sonde.
+    expect(usage.probeLimitsBackground({ providers: ['opencode'] })).toBe(false);
+  });
+
+  it('sondes en mode strict : raison lisible', async () => {
+    await expect(
+      probeAgyQuotas({ strict: true, runner: async () => ({ code: null, stdout: '', error: 'ENOENT' }) }),
+    ).rejects.toThrow(/pas installé/);
+    await expect(probeOpencodeQuotas({ strict: true })).rejects.toThrow(/Aucune clé/);
+    await expect(
+      probeOpencodeQuotas({
+        strict: true,
+        apiKey: 'sk',
+        fetchFn: async () => ({ ok: false, status: 401, json: async () => ({}) }),
+      }),
+    ).rejects.toThrow(/refusée/);
+  });
+
   it('parseOpencodeQuotaPayload et probeOpencodeQuotas gèrent les quotas OpenCode Go', async () => {
     const nested = parseOpencodeQuotaPayload(
       {

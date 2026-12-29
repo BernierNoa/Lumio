@@ -3,6 +3,7 @@ import {
   LumyApprovalRisk,
   LumyInboxKind,
   LumySpaceItem,
+  LumySpeechImportance,
   LumyTaskPriority,
   LumyTaskStatus,
 } from '@lumio/protocol';
@@ -254,6 +255,22 @@ export async function createLumyMcpServer(
       } catch (e) {
         return errText(e);
       }
+    },
+  );
+
+  server.registerTool(
+    'lumy_speak',
+    {
+      description:
+        'Prend la parole à voix haute dans Lumio, sans que l’utilisateur ait parlé. Réservé à une information utile MAINTENANT, en une ou deux phrases orales, depuis une mission de fond. Inutile dans la conversation principale (tes réponses y sont déjà lues), pour la fin ou l’échec d’une mission et pour les approbations (annoncés automatiquement). Respecte les heures de silence et le seuil choisis par l’utilisateur.',
+      inputSchema: {
+        text: z.string().trim().min(1).max(400).describe('Phrase à dire, sans Markdown'),
+        importance: LumySpeechImportance.optional().describe('low, medium (défaut) ou high (urgent)'),
+      },
+    },
+    ({ text: spoken, importance }) => {
+      const silent = lumy.announce({ text: spoken, importance: importance ?? 'medium' });
+      return text(silent ? `Non dit : ${silent}. Utilise \`lumy_post_inbox\` si besoin.` : 'Annonce transmise.');
     },
   );
 

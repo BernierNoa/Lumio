@@ -16,6 +16,7 @@ import {
   type LumyInboxKind,
   type LumyProfile,
   type LumyProfilePatch,
+  type LumyPresenceSettings,
   type LumyRoutine,
   type LumyRoutineDraftInput,
   type LumyRoutinePatch,
@@ -44,6 +45,13 @@ import {
   toolVerdict,
   type LumyGuardRequest,
 } from './lumy-policy';
+import {
+  isQuiet,
+  maySpeak,
+  mergeAnnouncements,
+  spokenSummary,
+  type LumyAnnouncement,
+} from './lumy-speech';
 import type { SessionManager } from './session-manager';
 import type { LumioDb } from './storage/db';
 import {
@@ -92,6 +100,10 @@ export interface LumyServiceOptions {
   }) => ArtifactDetail;
   /** Durée de validité d'une approbation en attente (défaut : 30 min). */
   approvalTimeoutMs?: number;
+  /** Réglages de parole spontanée ; absents : Lumy ne prend jamais la parole d'elle-même. */
+  presence?: () => LumyPresenceSettings;
+  /** Délai de regroupement des annonces rapprochées (défaut : 1,5 s). */
+  announceDelayMs?: number;
   /** Missions exécutées en même temps ; les suivantes attendent un créneau (défaut : 3). */
   maxConcurrentTasks?: number;
   /** Durée maximale de travail d'une mission, attentes d'approbation exclues (défaut : 60 min). */
@@ -135,6 +147,9 @@ const DEFAULT_APPROVAL_TIMEOUT_MS = 30 * 60_000;
 const DEFAULT_MAX_CONCURRENT_TASKS = 3;
 const DEFAULT_TASK_TIMEOUT_MS = 60 * 60_000;
 const DEFAULT_DAILY_BUDGET_USD = 10;
+const DEFAULT_ANNOUNCE_DELAY_MS = 1_500;
+/** En dessous, l'utilisateur attend devant l'écran : annoncer la fin du tour serait du bruit. */
+const ANNOUNCE_TURN_MIN_MS = 60_000;
 const INTERRUPTED = 'Interrompue par l’arrêt de Lumio. Relance-la si elle est toujours utile.';
 const LIST_TASKS = 100;
 const LIST_APPROVALS = 100;
@@ -210,6 +225,9 @@ export class LumyService {
   /** Scène holographique animée en cours de projection dans l'interface JARVIS de Lumy. */
   private currentStage: LumyStagePresentation | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
+  /** Annonces en cours de regroupement. */
+  private announcing: LumyAnnouncement[] = [];
+  private announceTimer: ReturnType<typeof setTimeout> | null = null;
   /** Chronomètres des missions en cours, arrêtés avec le cœur (la base se ferme ensuite). */
   private readonly clocks = new Set<ReturnType<typeof setInterval>>();
   /** Dépense du jour (minuit local → USD). */
@@ -456,6 +474,54 @@ export class LumyService {
     } catch (e) {
       this.logger.warn('Lumy : action UI en erreur', { error: errMsg(e) });
     }
+  }
+
+  // ---------- parole spontanée ----------
+
+  /**
+   * Fait dire une annonce à voix haute dans l'interface, si les réglages le permettent. Les annonces rapprochées
+   * sont regroupées. Renvoie la raison du silence, ou null si l'annonce sera dite.
+   */
+  announce(a: LumyAnnouncement): string | null {
+    const p = this.options.presence?.();
+    if (!p?.speech || this.stopped) return 'La parole spontanée est désactivée dans les réglages';
+    const at = new Date(this.now());
+    if (!maySpeak(p, a.importance, at))
+      return isQuiet(p, at)
+        ? 'Heures de silence en cours'
+        : 'Importance inférieure au seuil choisi par l’utilisateur';
+    this.announcing.push(a);
+    this.announceTimer ??= setTimeout(() => {
+      const merged = mergeAnnouncements(this.announcing.splice(0));
+      this.announceTimer = null;
+      if (merged)
+        this.emitAction({
+          type: 'speak',
+          text: clip(merged.text, 1_000),
+          ...(merged.sessionId ? { sessionId: merged.sessionId } : {}),
+        });
+    }, this.options.announceDelayMs ?? DEFAULT_ANNOUNCE_DELAY_MS);
+    this.announceTimer.unref?.();
+    return null;
+  }
+
+  /** Sessions de code de l'utilisateur : fin d'un long tour, erreur ou permission attendue. */
+  private announceCodeSession(e: AgentEvent): void {
+    if (e.type !== 'turn.completed' && e.type !== 'error' && e.type !== 'permission.request') return;
+    if (e.type === 'turn.completed' && (e.reason !== 'completed' || e.durationMs < ANNOUNCE_TURN_MIN_MS))
+      return;
+    const s = this.liveSession(e.sessionId);
+    if (!s || s.kind !== 'code' || this.isLumySession(s.id)) return;
+    const name = `La session « ${clip(s.title, 80)} »`;
+    this.announce(
+      e.type === 'turn.completed'
+        ? { text: `${name} a terminé.`, importance: 'medium', sessionId: s.id }
+        : {
+            text: e.type === 'error' ? `${name} s’est arrêtée sur une erreur.` : `${name} attend ton accord.`,
+            importance: 'high',
+            sessionId: s.id,
+          },
+    );
   }
 
   // ---------- profil ----------
@@ -732,7 +798,7 @@ export class LumyService {
       '   - Sessions de code : `lumio_code_start` (crée et lance une vraie session de code dans un projet, avec worktree Git isolé optionnel, puis envoie la consigne), `lumio_session_send` (consigner une session existante), `lumio_session_wait` (attendre la fin d’un tour et lire la réponse), `lumio_session_interrupt` (arrêter un tour). Après un lancement, montre la session avec `lumio_navigate` (`route: "code"`, `sessionId`) et suis sa progression.',
       '   - Skills, MCP, Télémétrie & Réglages : `lumio_list_skills`, `lumio_toggle_skill`, `lumio_list_mcp_servers`, `lumio_test_mcp_server`, `lumio_get_telemetry`, `lumio_get_settings`, `lumio_update_settings`, `lumio_navigate`.',
       '3) **Missions, routines, approbations, espaces (`lumio_lumy`)** :',
-      '   - `lumy_get_state`, `lumy_create_task`, `lumy_update_task`, `lumy_list_routines`, `lumy_create_routine`, `lumy_update_routine`, `lumy_post_inbox`, `lumy_request_approval`, `lumy_list_spaces`, `lumy_upsert_space`.',
+      '   - `lumy_get_state`, `lumy_create_task`, `lumy_update_task`, `lumy_list_routines`, `lumy_create_routine`, `lumy_update_routine`, `lumy_post_inbox`, `lumy_speak` (prendre la parole depuis une mission), `lumy_request_approval`, `lumy_list_spaces`, `lumy_upsert_space`.',
       '4) **Agents, workflows, orchestration & outils natifs** :',
       '   - Agents persistants (`lumio_agents`) : `list_agents`, `get_agent`, `create_agent`, `update_agent`, `run_agent`, `ask_agent` — crée de vrais agents Lumio, configure-les et déclenche-les. Lis toujours `get_agent` avant de modifier un agent.',
       '   - Workflows (`lumio_workflows`) : `list_workflows`, `get_workflow`, `create_workflow`, `update_workflow`, `delete_workflow`, `run_workflow` — crée des workflows ; ils sont créés désactivés, demande à l’utilisateur de les activer dans l’onglet Workflows.',
@@ -1271,6 +1337,14 @@ export class LumyService {
         routineId: task.routineId,
       });
     }
+    this.announce({
+      text:
+        task.source === 'heartbeat'
+          ? `Ton briefing est prêt. ${spokenSummary(result)}`
+          : `« ${clip(task.title, 80)} » est terminé. ${spokenSummary(result)}`,
+      importance: task.source === 'routine' ? 'low' : 'medium',
+      ...(task.sessionId ? { sessionId: task.sessionId } : {}),
+    });
     this.notifyPush({
       type: 'run_finished',
       dedupKey: `lumy-task:${taskId}`,
@@ -1308,6 +1382,11 @@ export class LumyService {
       body: message,
       taskId,
       routineId: cur.routineId,
+    });
+    this.announce({
+      text: `« ${clip(cur.title, 80)} » a échoué. ${spokenSummary(message)}`,
+      importance: 'high',
+      ...(cur.sessionId ? { sessionId: cur.sessionId } : {}),
     });
     this.notifyPush({
       type: cur.source === 'routine' || cur.source === 'heartbeat' ? 'cron_error' : 'run_finished',
@@ -1580,6 +1659,8 @@ export class LumyService {
 
   stopScheduler(): void {
     this.stopped = true;
+    if (this.announceTimer) clearTimeout(this.announceTimer);
+    this.announceTimer = null;
     for (const c of this.clocks) clearInterval(c);
     this.clocks.clear();
     this.unsubscribePermissions();
@@ -1612,6 +1693,7 @@ export class LumyService {
 
   /** Relaie les demandes de permission du moteur vers les approbations de Lumy, visibles partout (et en push). */
   private onAgentEvent(e: AgentEvent): void {
+    this.announceCodeSession(e);
     if (e.type === 'permission.request') {
       if (!this.isLumySession(e.sessionId)) return;
       // Le gestionnaire n'enregistre la demande qu'après la diffusion de l'événement : on répond juste après.
@@ -1735,6 +1817,10 @@ export class LumyService {
       taskId: row.taskId,
       routineId: row.routineId,
       approvalId: row.id,
+    });
+    this.announce({
+      text: `J’ai besoin de ton accord : ${clip(row.title, 120)}. Réponds à l’écran.`,
+      importance: 'high',
     });
     this.notifyPush({
       type: 'approval_pending',

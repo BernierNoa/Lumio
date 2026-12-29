@@ -459,6 +459,8 @@ export const LumyUiAction = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('speak'),
     text: z.string().trim().min(1).max(4_000),
+    /** Conversation concernée : inutile d'annoncer ce que l'utilisateur est en train de regarder. */
+    sessionId: z.string().optional(),
   }),
 ]);
 export type LumyUiAction = z.infer<typeof LumyUiAction>;

@@ -163,6 +163,9 @@ export interface CoreHandle {
   close(): Promise<void>;
 }
 
+/** Commandes qui trahissent une présence humaine sur ce client (et non une resynchronisation). */
+const USER_ACTIONS =
+  /^(session\.(create|send|interrupt|setModel|setMode|get)|permission\.respond|terminal\.write|voice\.transcribe|settings\.update|git\.(commit|push|stage)|kanban\.(create|move|startTask)|lumy\.(task|routine|approval|inbox|stage)\..+)$/;
 const LOOPBACK = new Set(['127.0.0.1', '::1', 'localhost']);
 
 function digest(s: string): Buffer {
@@ -851,8 +854,16 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     logger,
     onNotify: (ev) => push.notify(ev),
     onAction: (action) => {
+      if (action.type === 'speak') {
+        // Un seul appareil parle : le dernier utilisé, sinon PC et téléphone diraient la même phrase.
+        const open = [...wss.clients].filter((ws) => ws.readyState === ws.OPEN);
+        const last = open.sort((a, b) => (lastUsed.get(b) ?? 0) - (lastUsed.get(a) ?? 0))[0];
+        if (last) send(last, { type: 'lumy.action', action });
+        return;
+      }
       for (const ws of wss.clients) send(ws, { type: 'lumy.action', action });
     },
+    presence: () => settings.get().lumyPresence,
     putStagePreview: (html) => artifactPreviews.put(html),
     saveArtifact: (input) => artifactService.create(input),
   });
@@ -1049,6 +1060,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const pushRefreshClients = new WeakSet<WebSocket>();
   /** Clients qui savent appliquer `lumy.delta` (les autres reçoivent l'instantané complet). */
   const lumyDeltaClients = new WeakSet<WebSocket>();
+  /** Dernière action de l'utilisateur par client. */
+  const lastUsed = new WeakMap<WebSocket, number>();
 
   http.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     if (!tokenMatches(options.token, tokenOf(req)) && !web?.authorizeUpgrade(req)) {
@@ -1273,6 +1286,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         }
         return;
       }
+      if (USER_ACTIONS.test(message.type)) lastUsed.set(ws, Date.now());
       if (message.type === 'lumy.get' && message.delta) lumyDeltaClients.add(ws);
       send(ws, await dispatch(message));
     } catch (e) {

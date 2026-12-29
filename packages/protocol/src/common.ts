@@ -533,6 +533,33 @@ export const ThemeId = z.enum([
 ]);
 export type ThemeId = z.infer<typeof ThemeId>;
 
+/** Importance d'une annonce vocale de Lumy : `high` = validation ou échec, `low` = simple information. */
+export const LumySpeechImportance = z.enum(['low', 'medium', 'high']);
+export type LumySpeechImportance = z.infer<typeof LumySpeechImportance>;
+
+const ClockTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Heure attendue au format HH:MM');
+export const LumyPresenceSettings = z.object({
+  /** Orbe flottante sur tous les écrans (toujours visible tant que la voix est active). */
+  floatingOrb: z.boolean(),
+  /** Lumy prend la parole d'elle-même. */
+  speech: z.boolean(),
+  /** Importance minimale pour parler. */
+  minImportance: LumySpeechImportance,
+  /** Heures de silence (heure locale du cœur, peuvent passer minuit) : aucune annonce vocale. */
+  quietHours: z.boolean(),
+  quietStart: ClockTime,
+  quietEnd: ClockTime,
+});
+export type LumyPresenceSettings = z.infer<typeof LumyPresenceSettings>;
+export const DEFAULT_LUMY_PRESENCE: LumyPresenceSettings = {
+  floatingOrb: true,
+  speech: true,
+  minImportance: 'medium',
+  quietHours: true,
+  quietStart: '22:00',
+  quietEnd: '08:00',
+};
+
 export const AppSettings = z.object({
   defaultModel: z.string(),
   defaultPermissionMode: PermissionMode,
@@ -610,6 +637,8 @@ export const AppSettings = z.object({
   voiceConcisePrompt: z.boolean().default(true),
   /** Notifications (push et in-app) : interrupteur par type d'événement. */
   notifications: PushPreferences.default(DEFAULT_PUSH_PREFERENCES),
+  /** Présence de Lumy hors de son onglet : orbe flottante et prise de parole spontanée. */
+  lumyPresence: LumyPresenceSettings.default(DEFAULT_LUMY_PRESENCE),
   /** Mode Orchestrateur : pool de modèles ouvriers, parallélisme et permissions des sous-agents. */
   orchestrator: OrchestratorConfig.default(DEFAULT_ORCHESTRATOR_CONFIG),
 });
@@ -690,6 +719,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   voiceMicDeviceId: '',
   voiceConcisePrompt: true,
   notifications: DEFAULT_PUSH_PREFERENCES,
+  lumyPresence: DEFAULT_LUMY_PRESENCE,
   orchestrator: DEFAULT_ORCHESTRATOR_CONFIG,
 };
 

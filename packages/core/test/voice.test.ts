@@ -2,17 +2,27 @@ import { decodeServerMessage, encodeClientMessage, type ServerMessage } from '@l
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import {
+  ALL_CATALOG_VOICES,
+  ELEVENLABS_VOICES,
   FakeAdapter,
   FakeVoiceService,
   LocalVoiceService,
+  MemorySecretStore,
+  OPENAI_VOICES,
   PIPER_VOICES,
+  SUPERTONIC_VOICES,
   SentenceChunker,
   WHISPER_MODELS,
   cleanWhisperOutput,
   createSilentWav,
+  detectSpeechLanguage,
+  encodeFloat32ToWav,
   isWavBuffer,
   markdownToSpeech,
   startCore,
+  synthesizeElevenLabs,
+  synthesizeOpenAi,
+  synthesizeOpenAiCompat,
   type CoreHandle,
 } from '../src/index';
 
@@ -70,12 +80,87 @@ describe('LocalVoiceService & utilitaires WAV', () => {
     expect(cleanWhisperOutput('  [BLANK_AUDIO] Bonjour (silence) Lumio  ')).toBe('Bonjour Lumio');
   });
 
-  it('expose le catalogue complet de voix locales et modèles Whisper', () => {
+  it('expose le catalogue complet multi-moteurs et modèles Whisper', () => {
     const svc = new LocalVoiceService(':memory:');
     const st = svc.status();
-    expect(st.voices.length).toBe(PIPER_VOICES.length);
+    expect(st.voices.length).toBe(ALL_CATALOG_VOICES.length);
+    expect(st.voices.filter((v) => v.engine === 'supertonic').length).toBe(SUPERTONIC_VOICES.length);
+    expect(st.voices.filter((v) => v.engine === 'openai').length).toBe(OPENAI_VOICES.length);
+    expect(st.voices.filter((v) => v.engine === 'elevenlabs').length).toBe(ELEVENLABS_VOICES.length);
+    expect(st.voices.filter((v) => v.engine === 'piper').length).toBe(PIPER_VOICES.length);
     expect(st.sttModels.length).toBe(WHISPER_MODELS.length);
-    expect(st.voices.every((v) => v.engine === 'piper')).toBe(true);
+    expect(st.apiKeys).toEqual({ openai: false, elevenlabs: false, openaiCompat: false });
+  });
+
+  it('supprime les emojis et normalise les flèches pour la lecture orale', () => {
+    const out = markdownToSpeech('🚀 Déploiement terminé → tout fonctionne !');
+    expect(out).not.toContain('🚀');
+    expect(out).not.toContain('→');
+    expect(out).toContain('Déploiement terminé');
+    expect(out).toContain('tout fonctionne');
+  });
+
+  it('détecte correctement la langue parlée et encode un WAV 44.1 kHz valide', () => {
+    expect(detectSpeechLanguage('Bonjour, comment vas-tu aujourd’hui ?', 'auto')).toBe('fr');
+    expect(detectSpeechLanguage('Hello, how are you doing today with this project?', 'auto')).toBe(
+      'en',
+    );
+    expect(detectSpeechLanguage('Hello world', 'fr')).toBe('fr');
+    const wav = encodeFloat32ToWav(new Float32Array(4410).fill(0.25), 44_100);
+    expect(isWavBuffer(wav)).toBe(true);
+    expect(wav.readUInt32LE(24)).toBe(44_100);
+  });
+
+  it('stocke les clés API TTS dans le SecretStore sans les exposer dans status()', async () => {
+    const secrets = new MemorySecretStore();
+    const svc = new LocalVoiceService(':memory:', undefined, secrets);
+    const st1 = await svc.setApiKey('openai', 'sk-secret-1234');
+    expect(st1.apiKeys.openai).toBe(true);
+    expect(await secrets.get('voice:openai:apiKey')).toBe('sk-secret-1234');
+    const st2 = await svc.setApiKey('openai', '');
+    expect(st2.apiKeys.openai).toBe(false);
+    expect(await secrets.get('voice:openai:apiKey')).toBeUndefined();
+  });
+
+  it('synthétise via OpenAI, ElevenLabs et serveur compatible OpenAI (fetch mocké)', async () => {
+    const fakeMp3 = Buffer.from([0x49, 0x44, 0x33, 0x03, 0x00, 0x00, 0x00, 0x00]);
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const mockFetch: typeof fetch = async (input, init) => {
+      calls.push({ url: String(input), init });
+      return new Response(fakeMp3, { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+    };
+
+    const oai = await synthesizeOpenAi({
+      text: 'Bonjour',
+      voice: 'marin',
+      model: 'gpt-4o-mini-tts',
+      instructions: 'Ton chaleureux',
+      apiKey: 'sk-test',
+      fetchFn: mockFetch,
+    });
+    expect(oai.mimeType).toBe('audio/mpeg');
+    expect(calls[0]?.url).toBe('https://api.openai.com/v1/audio/speech');
+    expect(String(calls[0]?.init?.body)).toContain('"instructions":"Ton chaleureux"');
+
+    const el = await synthesizeElevenLabs({
+      text: 'Bonjour',
+      voiceId: 'EXAVITQu4vr4xnSDxMaL',
+      model: 'eleven_flash_v2_5',
+      apiKey: 'xi-test',
+      fetchFn: mockFetch,
+    });
+    expect(el.mimeType).toBe('audio/mpeg');
+    expect(calls[1]?.url).toContain('/v1/text-to-speech/EXAVITQu4vr4xnSDxMaL');
+
+    const compat = await synthesizeOpenAiCompat({
+      text: 'Bonjour',
+      baseUrl: 'http://127.0.0.1:8880/v1',
+      voice: 'ff_siwis',
+      model: 'kokoro',
+      fetchFn: mockFetch,
+    });
+    expect(compat.mimeType).toBe('audio/mpeg');
+    expect(calls[2]?.url).toBe('http://127.0.0.1:8880/v1/audio/speech');
   });
 });
 
@@ -122,7 +207,19 @@ describe('WebSocket voice.* (intégration core)', () => {
     expect(st.type).toBe('reply');
     if (st.type === 'reply' && st.command === 'voice.status') {
       expect(st.data.status.piperInstalled).toBe(true);
-      expect(st.data.status.voices.length).toBe(PIPER_VOICES.length);
+      expect(st.data.status.supertonicInstalled).toBe(true);
+      expect(st.data.status.voices.length).toBe(ALL_CATALOG_VOICES.length);
+    }
+
+    const keyReply = await rpc(ws, {
+      id: '1b',
+      type: 'voice.setApiKey',
+      provider: 'openai',
+      apiKey: 'sk-demo-key',
+    });
+    expect(keyReply.type).toBe('reply');
+    if (keyReply.type === 'reply' && keyReply.command === 'voice.setApiKey') {
+      expect(keyReply.data.status.apiKeys.openai).toBe(true);
     }
 
     const synth = await rpc(ws, {
@@ -130,6 +227,7 @@ describe('WebSocket voice.* (intégration core)', () => {
       type: 'voice.synthesize',
       text: 'Bonjour **Lumio** !',
       voiceId: 'fr_FR-tom-medium',
+      engine: 'piper',
       speed: 1.1,
     });
     expect(synth.type).toBe('reply');

@@ -50,9 +50,12 @@ import { MEDIA_BASE64_SCHEMA, MEDIA_MAX_PER_MESSAGE, MediaId, MediaName, MediaTy
 import {
   VOICE_AUDIO_BASE64_MAX_CHARS,
   VOICE_TTS_MAX_CHARS,
+  VoiceApiKeyProvider,
   VoiceDownloadTarget,
+  VoiceEngine,
   VoiceId,
   VoiceLanguage,
+  VoiceRemoveTarget,
   WhisperModelId,
 } from './voice';
 
@@ -510,6 +513,8 @@ export const clientCommands = [
     text: z.string().min(1).max(VOICE_TTS_MAX_CHARS),
     voiceId: VoiceId.optional(),
     speed: z.number().min(0.6).max(1.6).optional(),
+    engine: VoiceEngine.optional(),
+    language: VoiceLanguage.optional(),
   }),
   cmd('voice.transcribe', {
     audioBase64: z.string().min(1).max(VOICE_AUDIO_BASE64_MAX_CHARS),
@@ -523,8 +528,12 @@ export const clientCommands = [
     itemId: z.string().min(1).max(120),
   }),
   cmd('voice.removeModel', {
-    target: z.enum(['piper-voice', 'whisper-model']),
+    target: VoiceRemoveTarget,
     itemId: z.string().min(1).max(120),
+  }),
+  cmd('voice.setApiKey', {
+    provider: VoiceApiKeyProvider,
+    apiKey: z.string().max(400),
   }),
   /** Worktrees Git : état des branches d'agents et fusion groupée vers main. */
   cmd('worktree.status', projectRef),

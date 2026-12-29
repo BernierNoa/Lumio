@@ -91,13 +91,16 @@ describe('SQLite + migrations', () => {
     try {
       openStorage(dir).close();
       const again = openStorage(dir);
-      const n = again.raw.prepare('select count(*) c from __drizzle_migrations').get() as {
-        c: number;
-      };
-      expect(n.c).toBe(23);
-      again.close();
+      try {
+        const n = again.raw.prepare('select count(*) c from __drizzle_migrations').get() as {
+          c: number;
+        };
+        expect(n.c).toBe(24);
+      } finally {
+        again.close();
+      }
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     }
   });
 });
@@ -142,7 +145,7 @@ describe('journal d’événements', () => {
       storage = undefined;
       s.close();
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
     }
   });
 

@@ -1,7 +1,15 @@
 import { z } from 'zod';
 import { DEFAULT_ORCHESTRATOR_CONFIG, OrchestratorConfig } from './orchestrator';
 import { DEFAULT_PUSH_PREFERENCES, PushPreferences } from './push';
-import { VoiceEngine, VoiceId, VoiceInputMode, VoiceLanguage, WhisperModelId } from './voice';
+import {
+  VoiceElevenLabsModel,
+  VoiceEngine,
+  VoiceId,
+  VoiceInputMode,
+  VoiceLanguage,
+  VoiceOpenAiModel,
+  WhisperModelId,
+} from './voice';
 
 export const SessionKind = z.enum(['chat', 'code']);
 export type SessionKind = z.infer<typeof SessionKind>;
@@ -627,10 +635,29 @@ export const AppSettings = z.object({
   memoryContextBudgetChars: z.number().int().min(600).max(6000).default(2400),
   /** Thème visuel de l'interface (`system` suit la préférence clair/sombre du système). */
   theme: ThemeId,
-  /** Voix sélectionnée pour Lumio (ex. `fr_FR-siwis-medium` ou `system:...`). */
-  voiceId: VoiceId.default('fr_FR-siwis-medium'),
-  /** Moteur de synthèse vocale local (`piper` ou `system`). */
-  voiceEngine: VoiceEngine.default('piper'),
+  /** Voix sélectionnée pour Lumio (ex. `supertonic:F1`, `fr_FR-siwis-medium` ou `system:...`). */
+  voiceId: VoiceId.default('supertonic:F1'),
+  /** Moteur de synthèse vocale. */
+  voiceEngine: VoiceEngine.default('supertonic'),
+  /** Nombre d'étapes de débruitage Supertonic (2 à 16). */
+  voiceSupertonicSteps: z.number().int().min(2).max(16).default(5),
+  /** Modèle OpenAI TTS. */
+  voiceOpenAiModel: VoiceOpenAiModel.default('gpt-4o-mini-tts'),
+  /** Instructions de style pour OpenAI TTS. */
+  voiceOpenAiInstructions: z
+    .string()
+    .max(400)
+    .default('Parle en français naturel, chaleureux, fluide et conversationnel, avec un rythme posé.'),
+  /** Modèle ElevenLabs TTS. */
+  voiceElevenLabsModel: VoiceElevenLabsModel.default('eleven_flash_v2_5'),
+  /** Identifiant de voix ElevenLabs personnalisé. */
+  voiceElevenLabsCustomId: z.string().max(120).default(''),
+  /** URL de base du serveur TTS compatible OpenAI. */
+  voiceCompatUrl: z.string().max(300).default('http://127.0.0.1:8880/v1'),
+  /** Modèle du serveur TTS compatible OpenAI. */
+  voiceCompatModel: z.string().max(120).default('kokoro'),
+  /** Voix du serveur TTS compatible OpenAI. */
+  voiceCompatVoice: z.string().max(120).default('ff_siwis'),
   /** Vitesse de lecture de la voix (0.6 à 1.6 ; 1 = normale). */
   voiceSpeed: z.number().min(0.6).max(1.6).default(1),
   /** Lire automatiquement les réponses dans le Chat texte. */
@@ -721,8 +748,17 @@ export const DEFAULT_SETTINGS: AppSettings = {
   memoryLocalEmbeddings: true,
   memoryContextBudgetChars: 2400,
   theme: 'neon',
-  voiceId: 'fr_FR-siwis-medium',
-  voiceEngine: 'piper',
+  voiceId: 'supertonic:F1',
+  voiceEngine: 'supertonic',
+  voiceSupertonicSteps: 5,
+  voiceOpenAiModel: 'gpt-4o-mini-tts',
+  voiceOpenAiInstructions:
+    'Parle en français naturel, chaleureux, fluide et conversationnel, avec un rythme posé.',
+  voiceElevenLabsModel: 'eleven_flash_v2_5',
+  voiceElevenLabsCustomId: '',
+  voiceCompatUrl: 'http://127.0.0.1:8880/v1',
+  voiceCompatModel: 'kokoro',
+  voiceCompatVoice: 'ff_siwis',
   voiceSpeed: 1,
   voiceAutoSpeak: false,
   voiceInputMode: 'vad',

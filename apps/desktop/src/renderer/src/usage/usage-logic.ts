@@ -34,6 +34,9 @@ const WINDOW_LABEL: Record<string, string> = {
 
 export const windowLabel = (w: string): string => WINDOW_LABEL[w] ?? w.replace(/_/g, ' ');
 
+/** Fenêtre de base d'un groupe de modèles (`five_hour:3p` → `five_hour`). */
+export const baseWindow = (w: string): string => w.split(':')[0] ?? w;
+
 export const allTokens = (t: UsageTotals): number =>
   t.inputTokens + t.outputTokens + t.cacheReadTokens + t.cacheCreationTokens;
 
@@ -93,7 +96,8 @@ export function modelLabel(
   const dyn = providers.find((p) => p.provider === provider)?.models.find((m) => m.id === model);
   if (dyn) return dyn.label;
   const def = DEFAULT_MODELS_BY_PROVIDER[provider].find((m) => m.id === model);
-  return def?.label ?? model;
+  // Modèle retiré du catalogue : sans le préfixe de compte (`opencode-go/kimi-k3` → `kimi-k3`).
+  return def?.label ?? (model.split('/').at(-1) || model);
 }
 
 /** Extrait les fenêtres 5 h, hebdomadaire et complémentaires d'un CLI donné. */
@@ -165,7 +169,11 @@ export function splitMarks(snippet: string): Array<{ text: string; mark: boolean
 export const limitAlertKey = (window: string, resetsAt: number | undefined): string =>
   `${window}:${resetsAt ?? ''}`;
 
-const WINDOW_MS: Record<string, number> = { five_hour: 5 * 3_600_000, seven_day: 7 * 86_400_000 };
+const WINDOW_MS: Record<string, number> = { 
+  five_hour: 5 * 3_600_000,
+  seven_day: 7 * 86_400_000,
+  monthly: 30 * 86_400_000,
+};
 
 /** Avancement de la fenêtre (0..1) déduit de sa remise à zéro ; null si inconnu ou fenêtre non standard. */
 export function windowElapsed(
@@ -173,18 +181,20 @@ export function windowElapsed(
   resetsAt: number | undefined,
   now: number,
 ): number | null {
-  const len = WINDOW_MS[windowId];
+  const len = WINDOW_MS[baseWindow(windowId)];
   if (len === undefined || resetsAt === undefined) return null;
   return Math.min(1, Math.max(0, (len - (resetsAt - now)) / len));
 }
 
 /** « Maintenant : 1 h 23 min sur 5 h » (fenêtre 5 h) ou « Maintenant : jour 4 sur 7 » (semaine). */
 export function elapsedLabel(windowId: string, elapsed: number): string {
-  if (windowId === 'five_hour') {
+  const base = baseWindow(windowId);
+  if (base === 'five_hour') {
     const min = Math.round(elapsed * 300);
     return `Maintenant : ${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')} min sur 5 h`;
   }
-  return `Maintenant : jour ${Math.min(7, Math.floor(elapsed * 7) + 1)} sur 7`;
+  const days = base === 'monthly' ? 30 : 7;
+  return `Maintenant : jour ${Math.min(days, Math.floor(elapsed * days) + 1)} sur ${days}`;
 }
 
 /** « Réinitialisation à 20:00 » (aujourd'hui) ou « Réinitialisation le samedi 10:00 ». */
@@ -203,32 +213,56 @@ export interface PaceVerdict {
   text: string;
 }
 
-/**
- * Rythme de consommation : projette l'utilisation à la fin de chaque fenêtre (5 h / semaine) au rythme actuel.
- * Retourne null s'il n'y a aucune fenêtre exploitable.
- */
+const WINDOW_SHORT: Record<string, string> = {
+  five_hour: '5 heures',
+  seven_day: 'semaine',
+  monthly: 'mois',
+};
+
+/** Au rythme actuel, instant où la fenêtre sera pleine ; null si elle tient jusqu'à sa remise à zéro (ou inconnu). */
+export function exhaustedAt(
+  l: Pick<UsageLimit, 'window' | 'utilization' | 'resetsAt' | 'expired'>,
+  now: number,
+): number | null {
+  const len = WINDOW_MS[baseWindow(l.window)];
+  const elapsed = windowElapsed(l.window, l.resetsAt, now);
+  // Trop tôt dans la fenêtre : la projection n'est pas fiable.
+  if (l.expired || !l.utilization || len === undefined || elapsed === null || elapsed < 0.05)
+    return null;
+  if (l.utilization >= 1) return now;
+  const at = now + ((1 - l.utilization) / l.utilization) * elapsed * len;
+  return at < (l.resetsAt ?? 0) ? at : null;
+}
+
+/** Rythme de consommation : signale la fenêtre la plus menacée, en nommant le CLI concerné. */
 export function paceVerdict(limits: readonly UsageLimit[], now: number): PaceVerdict | null {
-  let worst: { ratio: number; id: string } | null = null;
+  let worst: { ratio: number; limit: UsageLimit } | null = null;
   for (const l of limits) {
-    if ((l.window !== 'five_hour' && l.window !== 'seven_day') || l.expired) continue;
-    if (l.utilization === undefined) continue;
+    if (l.expired || l.utilization === undefined) continue;
     const el = windowElapsed(l.window, l.resetsAt, now);
     if (el === null) continue;
-    // Trop tôt dans la fenêtre : la projection n'est pas fiable, on ne regarde que le niveau actuel.
     const projected = el < 0.05 ? l.utilization : l.utilization / el;
-    if (!worst || projected > worst.ratio) worst = { ratio: projected, id: l.window };
+    if (!worst || projected > worst.ratio) worst = { ratio: projected, limit: l };
   }
   if (!worst) return null;
-  const reset =
-    worst.id === 'five_hour'
-      ? 'la réinitialisation de la session'
-      : 'la réinitialisation de la semaine';
-  if (worst.ratio >= 1)
+  const { ratio, limit } = worst;
+  const span = WINDOW_SHORT[baseWindow(limit.window)] ?? windowLabel(limit.window);
+  const name = `${PROVIDER_LABEL[limit.provider]} (${limit.label && limit.window.includes(':') ? limit.label : span})`;
+  if ((limit.utilization ?? 0) >= 1)
     return {
       level: 'danger',
-      text: `Attention. Au rythme actuel, vous risquez d’atteindre la limite avant ${reset}.`,
+      text: `${name} : limite atteinte, réinitialisation ${resetIn(limit.resetsAt, now)}.`,
     };
-  if (worst.ratio >= 0.85)
-    return { level: 'warn', text: `Rythme soutenu. Vous devriez atteindre ${reset} de justesse.` };
-  return { level: 'ok', text: `En bonne voie. Vous devriez atteindre ${reset} avec de la marge.` };
+  const at = exhaustedAt(limit, now);
+  if (at !== null)
+    return {
+      level: 'danger',
+      text: `${name} : au rythme actuel, limite atteinte ${resetIn(at, now)}, avant la réinitialisation (${resetIn(limit.resetsAt, now)}).`,
+    };
+  if (ratio >= 0.85)
+    return { level: 'warn', text: `${name} : rythme soutenu, ça devrait passer de justesse.` };
+  return {
+    level: 'ok',
+    text: 'En bonne voie : tous tes quotas tiennent jusqu’à leur réinitialisation.',
+  };
 }

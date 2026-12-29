@@ -46,7 +46,7 @@ describe('recherche globale', () => {
   });
 });
 
-import { elapsedLabel, paceVerdict, windowElapsed } from '../src/renderer/src/usage/usage-logic';
+import { elapsedLabel, exhaustedAt, paceVerdict, windowElapsed } from '../src/renderer/src/usage/usage-logic';
 
 describe('quotas : rythme et marqueur « maintenant »', () => {
   const now = 1_000_000_000_000;
@@ -70,5 +70,18 @@ describe('quotas : rythme et marqueur « maintenant »', () => {
     expect(paceVerdict([lim('five_hour', 0.15, half)], now)?.level).toBe('ok');
     expect(paceVerdict([lim('five_hour', 0.6, half)], now)?.level).toBe('danger');
     expect(paceVerdict([], now)).toBeNull();
+  });
+  it('nomme le CLI menacé et estime quand la fenêtre sera pleine', () => {
+    const day = 86_400_000;
+    // Mois Go : 10 jours écoulés sur 30, 50 % consommés → plein dans 10 jours.
+    const month = { ...lim('monthly', 0.5, now + 20 * day), provider: 'opencode' as const };
+    expect(exhaustedAt(month, now)).toBeCloseTo(now + 10 * day, -3);
+    expect(paceVerdict([lim('five_hour', 0.1, now + 3_600_000), month], now)).toMatchObject({
+      level: 'danger',
+      text: expect.stringMatching(/^OpenCode \(mois\) : .*dans 10 j/),
+    });
+    expect(exhaustedAt(lim('five_hour', 0.15, now + 2.5 * 3_600_000), now)).toBeNull();
+    expect(elapsedLabel('monthly', 0.5)).toBe('Maintenant : jour 16 sur 30');
+    expect(windowElapsed('five_hour:3p', now + 2.5 * 3_600_000, now)).toBeCloseTo(0.5);
   });
 });

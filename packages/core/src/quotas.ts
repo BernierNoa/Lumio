@@ -380,18 +380,53 @@ function parseAgyQuotaText(text: string, now: number): RateLimitWindow[] {
 }
 
 /**
+ * Format actuel d'`agy /usage` : `command.data.groups[].buckets[]`, un groupe par famille de modèles (Gemini d'un côté,
+ * Claude et GPT de l'autre). Le groupe Gemini garde les fenêtres standard ; les autres sont suffixées (`five_hour:3p`).
+ */
+function parseAgyQuotaGroups(root: Obj): Array<RateLimitWindow & { label?: string }> {
+  const command = isObj(root['command']) ? root['command'] : undefined;
+  const data = command && isObj(command['data']) ? command['data'] : root;
+  if (!Array.isArray(data['groups'])) return [];
+  const out = new Map<string, RateLimitWindow & { label?: string }>();
+  for (const [i, group] of data['groups'].entries()) {
+    if (!isObj(group) || !Array.isArray(group['buckets'])) continue;
+    const name = str(group['name']) ?? '';
+    const main = /gemini/i.test(name) || (i === 0 && !name);
+    const family =
+      name
+        .replace(/\s*models?\s*$/i, '')
+        .replace(/\s+and\s+/gi, ' et ')
+        .trim()
+        .slice(0, 50) || `Groupe ${i + 1}`;
+    for (const bucket of group['buckets']) {
+      if (!isObj(bucket)) continue;
+      const w = parseAgyWindowObj(str(bucket['window']) ?? str(bucket['id']) ?? '', bucket);
+      if (!w) continue;
+      const pool = (str(bucket['id']) ?? '').replace(/-[^-]*$/, '') || String(i + 1);
+      const id = main ? w.window : `${w.window}:${pool}`.slice(0, 64);
+      const span =
+        w.window === 'five_hour' ? '5 heures' : w.window === 'seven_day' ? 'semaine' : w.window;
+      if (!out.has(id))
+        out.set(id, { ...w, window: id, ...(main ? {} : { label: `${family} · ${span}` }) });
+    }
+  }
+  return [...out.values()];
+}
+
+/**
  * Parse la sortie complète (JSON ou texte) de `agy -p "/usage" --output-format json`.
  */
 export function parseAgyQuotaOutput(stdout: string, now = Date.now()): UsageLimit[] {
   const trimmed = stdout.trim();
   if (!trimmed) return [];
-  let windows: RateLimitWindow[] = [];
+  let windows: Array<RateLimitWindow & { label?: string }> = [];
 
   try {
     const parsed: unknown = JSON.parse(trimmed);
     if (isObj(parsed)) {
       const target = isObj(parsed['result']) ? parsed['result'] : parsed;
-      windows = parseAgyQuotaWindows(target);
+      windows = parseAgyQuotaGroups(parsed);
+      if (windows.length === 0) windows = parseAgyQuotaWindows(target);
       if (windows.length === 0) {
         const respText = str(target['response']) ?? str(parsed['response']);
         if (respText) windows = parseAgyQuotaText(respText, now);
@@ -439,18 +474,34 @@ const runAgyProbe: Runner = (file, args, timeoutMs) =>
  * de l'utilisateur (aucun polling autonome, aucun jeton OAuth lu). Ne lève jamais.
  */
 export async function probeAgyQuotas(
-  opts: { binary?: string; runner?: Runner; timeoutMs?: number; now?: number } = {},
+  opts: {
+    binary?: string;
+    runner?: Runner;
+    timeoutMs?: number;
+    now?: number;
+    /** Lève une erreur lisible au lieu de renvoyer une liste vide. */
+    strict?: boolean;
+  } = {},
 ): Promise<UsageLimit[]> {
   const runner = opts.runner ?? runAgyProbe;
   const binary = opts.binary ?? process.env['LUMIO_AGY_BIN'] ?? 'agy';
-  const timeoutMs = opts.timeoutMs ?? 12_000;
-  try {
-    const res = await runner(binary, ['-p', '/usage', '--output-format', 'json'], timeoutMs);
-    if (res.code !== 0 || !res.stdout.trim()) return [];
-    return parseAgyQuotaOutput(res.stdout, opts.now ?? Date.now());
-  } catch {
+  // Environ 5 s sur une machine calme, bien plus quand des agents travaillent.
+  const timeoutMs = opts.timeoutMs ?? 30_000;
+  const fail = (message: string): UsageLimit[] => {
+    if (opts.strict) throw new Error(message);
     return [];
+  };
+  let res: Awaited<ReturnType<Runner>>;
+  try {
+    res = await runner(binary, ['-p', '/usage', '--output-format', 'json'], timeoutMs);
+  } catch {
+    return fail('Antigravity n’a pas pu être lancé.');
   }
+  if (res.error === 'ENOENT') return fail('Antigravity (agy) n’est pas installé.');
+  if (res.code !== 0 || !res.stdout.trim())
+    return fail('Antigravity n’a pas répondu (occupé ou déconnecté).');
+  const limits = parseAgyQuotaOutput(res.stdout, opts.now ?? Date.now());
+  return limits.length > 0 ? limits : fail('Réponse d’Antigravity non reconnue.');
 }
 
 // ───────────────────────── OpenCode Go quotas ─────────────────────────
@@ -463,7 +514,7 @@ const OPENCODE_GO_USAGE_URLS = [
 export type QuotaFetch = (
   url: string,
   init?: { headers?: Record<string, string>; signal?: AbortSignal },
-) => Promise<{ ok: boolean; json: () => Promise<unknown> }>;
+) => Promise<{ ok: boolean; status?: number; json: () => Promise<unknown> }>;
 
 function normalizeOpencodeWindow(
   rawKey: string,
@@ -566,18 +617,29 @@ export function parseOpencodeQuotaPayload(raw: unknown, now = Date.now()): Usage
 }
 
 /**
- * Interroge les quotas OpenCode Go (fenêtres 5 h, hebdomadaire et mensuelle) UNIQUEMENT sur demande
- * explicite (onglet Quotas) et si une clé API OpenCode est configurée dans Lumio. Ne lève jamais.
+ * Interroge les quotas OpenCode Go (fenêtres 5 h, hebdomadaire et mensuelle) si une clé API OpenCode est configurée
+ * dans Lumio : à l'ouverture de l'onglet Quotas, et après un tour sur un modèle Go. Ne lève que si `strict`.
  */
 export async function probeOpencodeQuotas(
-  opts: { apiKey?: string; fetchFn?: QuotaFetch; timeoutMs?: number; now?: number } = {},
+  opts: {
+    apiKey?: string;
+    fetchFn?: QuotaFetch;
+    timeoutMs?: number;
+    now?: number;
+    strict?: boolean;
+  } = {},
 ): Promise<UsageLimit[]> {
   const apiKey = opts.apiKey?.trim();
-  if (!apiKey) return [];
+  const fail = (message: string): UsageLimit[] => {
+    if (opts.strict) throw new Error(message);
+    return [];
+  };
+  if (!apiKey) return fail('Aucune clé OpenCode Go enregistrée (Réglages → Fournisseurs).');
   const fetchFn: QuotaFetch = opts.fetchFn ?? ((url, init) => fetch(url, init));
   const timeoutMs = opts.timeoutMs ?? 8_000;
   const now = opts.now ?? Date.now();
 
+  let reason = 'OpenCode Go est injoignable.';
   for (const url of OPENCODE_GO_USAGE_URLS) {
     const abort = new AbortController();
     const timer = setTimeout(() => abort.abort(), timeoutMs);
@@ -589,15 +651,22 @@ export async function probeOpencodeQuotas(
         },
         signal: abort.signal,
       });
-      if (!res.ok) continue;
+      if (!res.ok) {
+        reason =
+          res.status === 401 || res.status === 403
+            ? 'Clé OpenCode Go refusée.'
+            : `OpenCode Go a répondu par une erreur${res.status ? ` (${res.status})` : ''}.`;
+        continue;
+      }
       const body = await res.json();
       const parsed = parseOpencodeQuotaPayload(body, now);
       if (parsed.length > 0) return parsed;
+      reason = 'Réponse d’OpenCode Go non reconnue.';
     } catch {
       /* on essaie l'URL de repli si disponible */
     } finally {
       clearTimeout(timer);
     }
   }
-  return [];
+  return fail(reason);
 }

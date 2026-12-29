@@ -49,6 +49,16 @@ export const UsageLimit = RateLimitWindow.extend({
 });
 export type UsageLimit = z.infer<typeof UsageLimit>;
 
+/** Dernière interrogation d'un CLI qui n'annonce pas ses limites lui-même (Antigravity, OpenCode Go). */
+export const QuotaProbe = z.object({
+  provider: Provider,
+  at: z.number().int().nonnegative(),
+  ok: z.boolean(),
+  /** Raison lisible de l'échec (jamais de secret). */
+  error: z.string().max(200).optional(),
+});
+export type QuotaProbe = z.infer<typeof QuotaProbe>;
+
 export const UsageByModel = UsageTotals.extend({
   provider: Provider,
   /** Identifiant du modèle, ou null si inconnu (anciennes sessions sans modèle enregistré). */
@@ -90,6 +100,9 @@ export const UsageSummary = z.object({
   /** Tokens mesurés localement sur les 5 dernières heures et les 7 derniers jours par CLI. */
   rollingByProvider: z.array(ProviderRollingUsage),
   limits: z.array(UsageLimit),
+  /** Absents si le cœur est plus ancien que l'interface. */
+  probes: z.array(QuotaProbe).optional(),
+  probing: z.boolean().optional(),
 });
 export type UsageSummary = z.infer<typeof UsageSummary>;
 

@@ -2,13 +2,15 @@ import type {
   Provider,
   ProviderRollingUsage,
   ProviderStatus,
+  QuotaProbe,
   UsageByModel,
   UsageLimit,
   UsageTotals,
 } from '@lumio/protocol';
 import { Button } from '@lumio/ui';
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { useStore } from 'zustand';
+import { ModelLogo, ProviderLogo } from '../app/BrandLogo';
 import { PROVIDER_INFO, availableProviders } from '../app/providers-ui';
 import { useChat, useRuntime } from '../chat/runtime';
 import { navigate } from '../router';
@@ -20,6 +22,7 @@ import {
   compact,
   connectedProviders,
   elapsedLabel,
+  exhaustedAt,
   limitLevel,
   paceVerdict,
   modelLabel,
@@ -69,16 +72,19 @@ function WindowGauge({
   now,
 }: {
   title: string;
-  windowId: 'five_hour' | 'seven_day';
+  windowId: string;
   limit: UsageLimit | null;
-  rolling: UsageTotals;
+  /** Jetons mesurés par Lumio sur la même durée (absent si on ne les compte pas pour cette fenêtre). */
+  rolling?: UsageTotals | undefined;
   provider: Provider;
   now: number;
 }) {
+  const live = limit && !limit.expired ? limit : null;
   const level = limit ? limitLevel(limit) : 'ok';
-  const pct = limit?.utilization === undefined ? null : Math.round(limit.utilization * 100);
-  const tokens = allTokens(rolling);
-  const elapsed = limit && !limit.expired ? windowElapsed(windowId, limit.resetsAt, now) : null;
+  const pct = live?.utilization === undefined ? null : Math.round(live.utilization * 100);
+  const tokens = rolling ? allTokens(rolling) : 0;
+  const elapsed = live ? windowElapsed(windowId, live.resetsAt, now) : null;
+  const fullAt = live ? exhaustedAt(live, now) : null;
 
   return (
     <div
@@ -89,63 +95,59 @@ function WindowGauge({
       data-level={limit ? level : undefined}
     >
       <div className="flex items-baseline justify-between gap-2">
-        <span className="text-xs font-medium text-fg">{title}</span>
-        {limit ? (
-          <span className={`font-mono text-xs font-semibold ${LEVEL_TEXT[level]}`}>
-            {limit.expired ? 'remise à zéro' : pct === null ? '—' : `${pct} %`}
+        <span className="min-w-0 truncate text-xs font-medium text-fg">{title}</span>
+        {pct !== null ? (
+          <span className="shrink-0 font-mono text-[11px] text-fg-2 tabular-nums">
+            <span className={`text-base font-semibold ${LEVEL_TEXT[level]}`}>{pct} %</span> utilisés
           </span>
         ) : (
-          <span className="font-mono text-[11px] text-fg-2">non annoncé</span>
+          <span className="shrink-0 font-mono text-[11px] text-fg-2">
+            {limit?.expired ? 'remise à zéro' : limit ? '—' : 'non annoncé'}
+          </span>
         )}
       </div>
 
       <div
-        className="relative mt-2 h-1.5 rounded-full bg-panel-3"
+        className="relative mt-2 h-2 rounded-full bg-panel-3"
         role="meter"
         aria-label={`${title} — ${PROVIDER_LABEL[provider]}`}
         aria-valuemin={0}
         aria-valuemax={100}
-        aria-valuenow={limit && !limit.expired ? (pct ?? 0) : 0}
+        aria-valuenow={Math.min(100, pct ?? 0)}
       >
         <div
           className={`h-full rounded-full transition-all ${limit ? LEVEL_BAR[level] : 'bg-line-strong'}`}
-          style={{ width: `${limit && !limit.expired ? Math.min(100, pct ?? 0) : 0}%` }}
+          style={{ width: `${Math.min(100, pct ?? 0)}%` }}
         />
         {elapsed !== null && (
           <span
             data-testid="usage-now-marker"
-            className="absolute -top-1 h-3.5 w-0.5 rounded bg-fg"
+            title={elapsedLabel(windowId, elapsed)}
+            className="absolute -top-0.5 h-3 w-0.5 rounded bg-fg"
             style={{ left: `${elapsed * 100}%` }}
           />
         )}
       </div>
-      {elapsed !== null && (
-        <div data-testid="usage-now-label" className="relative mt-1.5 h-4 text-[10px] text-fg-2">
-          <span
-            className="absolute whitespace-nowrap"
-            style={{
-              left: `${elapsed * 100}%`,
-              transform: `translateX(-${Math.round(elapsed * 100)}%)`,
-            }}
-          >
-            {elapsedLabel(windowId, elapsed)}
-          </span>
-        </div>
-      )}
 
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] text-fg-2">
-        <span className="font-mono">
-          {tokens > 0
-            ? `${compact(tokens)} tok · ${rolling.turns} tour${rolling.turns > 1 ? 's' : ''}`
-            : '0 tok mesuré'}
-        </span>
-        {limit && !limit.expired && limit.resetsAt !== undefined ? (
-          <span className="font-mono">
-            {resetAtLabel(limit.resetsAt, now)} · {resetIn(limit.resetsAt, now)}
-          </span>
-        ) : !limit && windowId === 'five_hour' ? (
-          <span className="truncate">{MISSING_LIMIT_HINT[provider]}</span>
-        ) : null}
+      <div className="mt-2 space-y-0.5 text-[11px] text-fg-2">
+        {live?.resetsAt !== undefined && (
+          <div>
+            {resetAtLabel(live.resetsAt, now)}{' '}
+            <span className="font-mono">({resetIn(live.resetsAt, now)})</span>
+          </div>
+        )}
+        {fullAt !== null && fullAt > now && (
+          <div className="font-medium text-danger" data-testid="usage-exhaust">
+            Pleine {resetIn(fullAt, now)} à ce rythme
+          </div>
+        )}
+        {limit?.expired && <div>En attente d’une nouvelle mesure.</div>}
+        {!limit && windowId === 'five_hour' && <div>{MISSING_LIMIT_HINT[provider]}</div>}
+        {rolling && tokens > 0 && (
+          <div className="font-mono">
+            {compact(tokens)} tok · {rolling.turns} tour{rolling.turns > 1 ? 's' : ''} via Lumio
+          </div>
+        )}
       </div>
     </div>
   );
@@ -156,12 +158,14 @@ function CliQuotaCard({
   status,
   limits,
   rolling,
+  probe,
   now,
 }: {
   provider: Provider;
   status: ProviderStatus | undefined;
   limits: readonly UsageLimit[];
   rolling: ProviderRollingUsage | undefined;
+  probe: QuotaProbe | undefined;
   now: number;
 }) {
   const info = PROVIDER_INFO[provider];
@@ -179,7 +183,7 @@ function CliQuotaCard({
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
-          <span aria-hidden className={`size-2.5 shrink-0 rounded-full ${info.dotClass}`} />
+          <ProviderLogo provider={provider} className="size-5" />
           <h3 className="truncate text-sm font-semibold text-fg">{info.name}</h3>
           {status?.version && (
             <span className="font-mono text-[11px] text-fg-2">v{status.version}</span>
@@ -211,35 +215,23 @@ function CliQuotaCard({
           provider={provider}
           now={now}
         />
+        {extra.map((l) => (
+          <WindowGauge
+            key={l.window}
+            title={l.label ?? windowLabel(l.window)}
+            windowId={l.window}
+            limit={l}
+            provider={provider}
+            now={now}
+          />
+        ))}
       </div>
 
-      {extra.length > 0 && (
-        <ul className="mt-2.5 divide-y divide-line border-t border-line pt-1.5">
-          {extra.map((l) => {
-            const level = limitLevel(l);
-            const pct = l.utilization === undefined ? null : Math.round(l.utilization * 100);
-            return (
-              <li
-                key={l.window}
-                className="flex items-center justify-between gap-2 py-1.5 text-xs"
-                data-testid="usage-limit"
-                data-provider={provider}
-                data-window={l.window}
-                data-level={level}
-              >
-                <span className="truncate text-fg-2">{l.label ?? windowLabel(l.window)}</span>
-                <span className={`shrink-0 font-mono ${LEVEL_TEXT[level]}`}>
-                  {l.expired ? 'remise à zéro' : pct === null ? '—' : `${pct} %`}
-                  {!l.expired && l.resetsAt !== undefined && (
-                    <span className="ml-1.5 text-fg-2">· {resetIn(l.resetsAt, now)}</span>
-                  )}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+      {probe && !probe.ok && (
+        <p className="mt-2.5 text-[11px] text-warn" data-testid={`usage-probe-error-${provider}`}>
+          Dernière vérification échouée : {probe.error ?? 'raison inconnue.'}
+        </p>
       )}
-
       {latestUpdate > 0 && (
         <div className="mt-2.5 text-[11px] text-fg-2">
           Mis à jour {relativeAge(latestUpdate, now)}
@@ -311,7 +303,6 @@ function ProviderBreakdown({
           {items.map((r) => {
             const total = allTokens(r);
             const selected = activeProvider === r.provider;
-            const info = PROVIDER_INFO[r.provider];
             return (
               <li key={r.provider}>
                 <button
@@ -326,10 +317,7 @@ function ProviderBreakdown({
                 >
                   <div className="flex items-center justify-between gap-3 text-sm">
                     <span className="flex min-w-0 items-center gap-2 font-medium text-fg">
-                      <span
-                        aria-hidden
-                        className={`size-2 shrink-0 rounded-full ${info.dotClass}`}
-                      />
+                      <ProviderLogo provider={r.provider} />
                       <span className="truncate">{PROVIDER_LABEL[r.provider]}</span>
                     </span>
                     <span className="shrink-0 font-mono text-xs text-fg">
@@ -385,7 +373,7 @@ function ModelBreakdown({
               >
                 <div className="flex items-center justify-between gap-3 text-sm">
                   <span className="flex min-w-0 items-center gap-2">
-                    <span aria-hidden className={`size-2 shrink-0 rounded-full ${info.dotClass}`} />
+                    <ModelLogo model={r.model} provider={r.provider} className="size-4" />
                     <span className="truncate font-medium text-fg">{name}</span>
                     <span className="shrink-0 rounded bg-panel-3 px-1.5 py-px text-[10px] text-fg-2">
                       {info.short}
@@ -415,6 +403,7 @@ function Breakdown<T extends UsageTotals>({
   title,
   rows,
   label,
+  icon,
   sublabel,
   onOpen,
   testId,
@@ -422,6 +411,7 @@ function Breakdown<T extends UsageTotals>({
   title: string;
   rows: T[];
   label: (r: T) => string;
+  icon?: (r: T) => ReactNode;
   sublabel?: (r: T) => string | null;
   onOpen?: (r: T) => void;
   testId: string;
@@ -445,9 +435,10 @@ function Breakdown<T extends UsageTotals>({
                   className="w-full text-left enabled:hover:text-accent max-md:py-2"
                 >
                   <div className="flex justify-between gap-3 text-sm">
-                    <span className="truncate">
-                      {label(r)}
-                      {sub && <span className="ml-2 text-xs text-fg-2">{sub}</span>}
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      {icon?.(r)}
+                      <span className="truncate">{label(r)}</span>
+                      {sub && <span className="max-w-[45%] shrink-0 truncate text-xs text-fg-2">{sub}</span>}
                     </span>
                     <span className="shrink-0 font-mono text-xs text-fg-2">
                       {compact(allTokens(r))} · {r.turns} tour{r.turns > 1 ? 's' : ''}
@@ -479,6 +470,12 @@ export function UsageView() {
   useEffect(() => {
     void app.checkProviders();
     void usage.refresh(undefined, undefined, { probe: true });
+    // Onglet ouvert : les limites annoncées pendant les tours restent à jour sans cliquer.
+    const timer = setInterval(
+      () => void usage.refresh(undefined, undefined, { silent: true }),
+      30_000,
+    );
+    return () => clearInterval(timer);
   }, [usage, app]);
 
   const t = summary?.totals;
@@ -509,6 +506,7 @@ export function UsageView() {
     ...(hasOllama ? (['ollama'] as const) : []),
   ];
   const rollingMap = new Map((summary?.rollingByProvider ?? []).map((r) => [r.provider, r]));
+  const probeMap = new Map((summary?.probes ?? []).map((p) => [p.provider, p]));
   const statusMap = new Map(providers.map((p) => [p.provider, p]));
   const cacheRate = t ? cacheHitRate(t) : null;
   const pace = paceVerdict(summary?.limits ?? [], now);
@@ -591,6 +589,7 @@ export function UsageView() {
                 status={statusMap.get(p)}
                 limits={summary?.limits ?? []}
                 rolling={rollingMap.get(p)}
+                probe={probeMap.get(p)}
                 now={now}
               />
             ))}
@@ -612,10 +611,7 @@ export function UsageView() {
               <span>CLI non connectés :</span>
               {disconnectedClis.map((p) => (
                 <span key={p.provider} className="inline-flex items-center gap-1.5">
-                  <span
-                    aria-hidden
-                    className={`size-1.5 rounded-full ${PROVIDER_INFO[p.provider].dotClass} opacity-50`}
-                  />
+                  <ProviderLogo provider={p.provider} className="size-3 opacity-60" />
                   <span>{PROVIDER_INFO[p.provider].name}</span>
                   <code className="rounded bg-panel-2 px-1 py-px font-mono text-[10px]">
                     {p.loginCommand}
@@ -679,10 +675,7 @@ export function UsageView() {
                   provider === p ? 'bg-panel-3 text-fg shadow-xs' : 'text-fg-2 hover:text-fg'
                 }`}
               >
-                <span
-                  aria-hidden
-                  className={`size-1.5 rounded-full ${PROVIDER_INFO[p].dotClass}`}
-                />
+                <ProviderLogo provider={p} className="size-3" />
                 {PROVIDER_INFO[p].short}
               </button>
             ))}
@@ -765,9 +758,12 @@ export function UsageView() {
               title="Sessions les plus gourmandes"
               testId="usage-sessions"
               rows={summary.topSessions}
+              icon={(r) => <ModelLogo model={r.model} provider={r.provider} />}
               label={(r) => `${r.kind === 'chat' ? 'Chat' : 'Code'} · ${r.title}`}
               sublabel={(r) =>
-                `${PROVIDER_INFO[r.provider].short}${r.model ? ` · ${modelLabel(r.provider, r.model, providers)}` : ''}`
+                r.model
+                  ? modelLabel(r.provider, r.model, providers)
+                  : PROVIDER_INFO[r.provider].short
               }
               onOpen={(r) => open(r.sessionId, r.kind)}
             />

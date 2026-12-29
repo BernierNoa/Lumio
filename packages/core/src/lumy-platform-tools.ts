@@ -24,6 +24,7 @@ import type { KanbanService } from './kanban';
 import type { LumyService } from './lumy';
 import { settingsPatchKind, type LumyGuardRequest } from './lumy-policy';
 import type { McpRegistry } from './mcp/registry';
+import type { PcBackend } from './pc/host';
 import type { ProjectService } from './project-service';
 import type { RemoteManager } from './remote/manager';
 import type { SearchService } from './search';
@@ -47,6 +48,8 @@ export interface LumyPlatformDeps {
   usage: UsageService;
   providerStatuses: (refresh?: boolean) => Promise<ProviderStatus[]>;
   remote?: RemoteManager;
+  /** Contrôle du PC local ; absent hors Windows, sur un serveur ou si l'utilisateur l'a coupé. */
+  pc?: () => PcBackend | undefined;
   /** Charge processeur mesurée par le cœur. */
   cpuPercent: () => number;
   /** Crée une vraie session de code dans un projet (worktree Git optionnel). Fourni par le cœur. */
@@ -1144,6 +1147,9 @@ export function registerLumyPlatformTools(
     },
     async ({ patch }) => {
       try {
+        // Coupe-circuit de l'utilisateur : Lumy ne le change jamais, même en mode autonome.
+        if (patch.lumyPcControl !== undefined)
+          return text('Seul l’utilisateur peut changer le contrôle du PC (Lumy → Réglages).', true);
         const no = await refused({
           kind: settingsPatchKind(patch),
           title: 'Modifier les réglages de Lumio',

@@ -18,6 +18,7 @@ import {
   registerLumyStageTools,
   type LumyPlatformDeps,
 } from './lumy-platform-tools';
+import { registerLumyPcTools } from './lumy-pc-tools';
 
 /** Nom du serveur dans les sessions de Lumy (outils `mcp__lumio_lumy__*`). */
 export const LUMY_MCP_NAME = 'lumio_lumy';
@@ -48,6 +49,8 @@ export async function createLumyMcpServer(
 
   registerLumyStageTools(server, lumy, sessionId);
   if (platform) registerLumyPlatformTools(server, lumy, sessionId, platform);
+  const pc = platform?.pc?.();
+  if (pc) registerLumyPcTools(server, lumy, sessionId, pc);
 
   server.registerTool(
     'lumy_get_state',

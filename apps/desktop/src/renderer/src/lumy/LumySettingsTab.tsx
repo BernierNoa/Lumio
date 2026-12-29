@@ -23,6 +23,7 @@ import { IconCheck, IconPlus, IconTrash } from '../shell/icons';
 import { useLumy } from './hooks';
 import { LumyOrb } from './LumyOrb';
 import { errText } from './lumy-shared';
+import { LumyPcSettings } from './LumyPcSettings';
 import { LumyPresenceSettings } from './LumyPresenceSettings';
 
 const ORB_STYLES: Array<{ id: LumyOrbStyle; label: string; hint: string }> = [
@@ -55,6 +56,7 @@ const AUTONOMY: Array<{ id: LumyAutonomy; label: string; text: string; badge?: s
 const SECTIONS: Array<{ id: string; label: string }> = [
   { id: 'lumy-sec-identity', label: 'Identité' },
   { id: 'lumy-sec-autonomy', label: 'Autonomie' },
+  { id: 'lumy-sec-pc', label: 'PC' },
   { id: 'lumy-sec-presence', label: 'Présence' },
   { id: 'lumy-sec-engine', label: 'Moteur' },
   { id: 'lumy-sec-session', label: 'Session' },
@@ -434,6 +436,14 @@ function SettingsForm({ profile }: { profile: LumyProfile }) {
             </Button>
           </div>
         </div>
+      </Card>
+
+      <Card
+        id="lumy-sec-pc"
+        title="Contrôle du PC"
+        hint="Applications, son, luminosité, musique et fenêtres, sur demande."
+      >
+        <LumyPcSettings />
       </Card>
 
       <Card

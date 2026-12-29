@@ -11,7 +11,7 @@ import { CLAUDE_CAPABILITIES, type AdapterStartOptions } from '../src/adapter';
 import { FakeAdapter } from '../src/adapters/fake';
 import { LumyService, type LumyNotifyEvent, type LumyServiceOptions } from '../src/lumy';
 import { settingsPatchKind, toolVerdict } from '../src/lumy-policy';
-import { startCore } from '../src/server';
+import { startCore, type CoreOptions } from '../src/server';
 import { SessionManager } from '../src/session-manager';
 import { openStorage, type Storage } from '../src/storage/db';
 import { Repo } from '../src/storage/repo';
@@ -279,10 +279,11 @@ describe('Outils MCP et diffusion', () => {
     close = [];
   });
 
-  async function setup() {
+  async function setup(options: Partial<CoreOptions> = {}) {
     const starts: AdapterStartOptions[] = [];
     const inner = new FakeAdapter({ fixture: fixture('fake-chat.jsonl') });
     const core = await startCore({
+      ...options,
       dataDir: ':memory:',
       token: TOKEN,
       providersCheck: async () => [],
@@ -339,7 +340,9 @@ describe('Outils MCP et diffusion', () => {
         5000,
         'approbation',
       );
-    return { ...main, connect, tool, approval };
+    const pcTools = async () =>
+      (await client.listTools()).tools.filter((t) => t.name.startsWith('pc_')).length;
+    return { ...main, connect, tool, approval, pcTools };
   }
 
   it.each([
@@ -369,6 +372,18 @@ describe('Outils MCP et diffusion', () => {
     await call('lumy.approval.decide', { approvalId: (await approval()).id, decision: 'approved' });
     expect((await run).isError).toBe(false);
     expect((await call('settings.get')).settings.defaultPermissionMode).toBe('plan');
+  });
+
+  it('contrôle du PC : coupé par l’utilisateur seul, jamais proposé sur un serveur', async () => {
+    const pc = { call: async () => ({ volume: 50, muted: false }), close: () => {} };
+    const local = await setup({ pc });
+    expect(await local.pcTools()).toBeGreaterThan(5);
+    await local.call('settings.update', { patch: { lumyPcControl: false } });
+    expect(await local.pcTools()).toBe(0);
+    const on = await local.tool('lumio_update_settings', { patch: { lumyPcControl: true } });
+    expect(on).toMatchObject({ isError: true, text: expect.stringContaining('Seul l’utilisateur') });
+    expect(await local.pcTools()).toBe(0);
+    expect(await (await setup({ pc, serverMode: true })).pcTools()).toBe(0);
   });
 
   it('diffuse des changements aux clients compatibles, l’état complet aux anciens', async () => {

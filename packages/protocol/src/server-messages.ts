@@ -25,6 +25,7 @@ import {
   LumyProfile,
   LumyRoutine,
   LumySnapshot,
+  LumySnapshotDelta,
   LumySpace,
   LumyStagePresentation,
   LumyTask,
@@ -438,6 +439,7 @@ export const ServerMessageSchema = z.union([
     state: OrchestratorSessionState,
   }),
   z.object({ type: z.literal('lumy.updated'), snapshot: LumySnapshot }),
+  z.object({ type: z.literal('lumy.delta'), delta: LumySnapshotDelta }),
   z.object({ type: z.literal('lumy.action'), action: LumyUiAction }),
 ]);
 export type ServerMessage =
@@ -480,4 +482,5 @@ export type ServerMessage =
     }
   | { type: 'orchestrator.updated'; state: OrchestratorSessionState }
   | { type: 'lumy.updated'; snapshot: LumySnapshot }
+  | { type: 'lumy.delta'; delta: LumySnapshotDelta }
   | { type: 'lumy.action'; action: LumyUiAction };

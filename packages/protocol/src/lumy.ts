@@ -480,3 +480,74 @@ export const LumySnapshot = z.object({
   stage: LumyStagePresentation.nullable().default(null),
 });
 export type LumySnapshot = z.infer<typeof LumySnapshot>;
+
+const listDelta = <T extends z.ZodType>(item: T) =>
+  z.object({ order: z.array(z.string()), changed: z.array(item) });
+
+/**
+ * Changements entre deux instantanés : les listes ne portent que les éléments nouveaux ou modifiés (`changed`)
+ * et l'ordre complet des identifiants (`order`). `stage` absent = inchangée, null = refermée.
+ */
+export const LumySnapshotDelta = LumySnapshot.omit({
+  tasks: true,
+  routines: true,
+  approvals: true,
+  inbox: true,
+  spaces: true,
+  stage: true,
+}).extend({
+  tasks: listDelta(LumyTask),
+  routines: listDelta(LumyRoutine),
+  approvals: listDelta(LumyApproval),
+  inbox: listDelta(LumyInboxItem),
+  spaces: listDelta(LumySpace),
+  stage: LumyStagePresentation.nullable().optional(),
+});
+export type LumySnapshotDelta = z.infer<typeof LumySnapshotDelta>;
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function diffList<T extends { id: string }>(prev: readonly T[] | undefined, next: readonly T[]) {
+  const before = new Map(prev?.map((x) => [x.id, x]));
+  return { order: next.map((x) => x.id), changed: next.filter((x) => !same(before.get(x.id), x)) };
+}
+
+/** Changements à transmettre pour passer de `prev` à `next` (`prev` null : tout). */
+export function diffLumySnapshot(prev: LumySnapshot | null, next: LumySnapshot): LumySnapshotDelta {
+  const { stage, ...rest } = next;
+  return {
+    ...rest,
+    tasks: diffList(prev?.tasks, next.tasks),
+    routines: diffList(prev?.routines, next.routines),
+    approvals: diffList(prev?.approvals, next.approvals),
+    inbox: diffList(prev?.inbox, next.inbox),
+    spaces: diffList(prev?.spaces, next.spaces),
+    ...(prev && same(prev.stage, stage) ? {} : { stage }),
+  };
+}
+
+/** Applique des changements ; null si un élément manque (l'appelant recharge alors l'instantané complet). */
+export function applyLumyDelta(prev: LumySnapshot, delta: LumySnapshotDelta): LumySnapshot | null {
+  let missing = false;
+  const merge = <T extends { id: string }>(
+    before: readonly T[],
+    d: { order: readonly string[]; changed: readonly T[] },
+  ): T[] => {
+    const byId = new Map([...before, ...d.changed].map((x) => [x.id, x]));
+    return d.order.flatMap((id) => {
+      const item = byId.get(id);
+      if (!item) missing = true;
+      return item ? [item] : [];
+    });
+  };
+  const next: LumySnapshot = {
+    ...delta,
+    tasks: merge(prev.tasks, delta.tasks),
+    routines: merge(prev.routines, delta.routines),
+    approvals: merge(prev.approvals, delta.approvals),
+    inbox: merge(prev.inbox, delta.inbox),
+    spaces: merge(prev.spaces, delta.spaces),
+    stage: delta.stage === undefined ? prev.stage : delta.stage,
+  };
+  return missing ? null : next;
+}

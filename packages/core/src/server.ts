@@ -1,4 +1,6 @@
 import {
+  diffLumySnapshot,
+  type LumySnapshot,
   HOME_TERMINAL_ID,
   MemoryImportItem,
   PDF_MAX_BYTES,
@@ -1045,6 +1047,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 24 * 1024 * 1024 });
   /** Clients ayant annoncé le support des mises à jour poussées (`providers.updated`, `usage.limitsUpdated`). */
   const pushRefreshClients = new WeakSet<WebSocket>();
+  /** Clients qui savent appliquer `lumy.delta` (les autres reçoivent l'instantané complet). */
+  const lumyDeltaClients = new WeakSet<WebSocket>();
 
   http.on('upgrade', (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     if (!tokenMatches(options.token, tokenOf(req)) && !web?.authorizeUpgrade(req)) {
@@ -1097,8 +1101,18 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       );
     }
   });
+  let lastLumy: LumySnapshot | null = null;
   const unsubscribeLumy = lumy.subscribe((snapshot) => {
-    for (const ws of wss.clients) send(ws, { type: 'lumy.updated', snapshot });
+    // Seuls les éléments changés sont diffusés : l'état complet dépasse vite 1 Mo.
+    const delta = diffLumySnapshot(lastLumy, snapshot);
+    lastLumy = snapshot;
+    for (const ws of wss.clients)
+      send(
+        ws,
+        lumyDeltaClients.has(ws)
+          ? { type: 'lumy.delta', delta }
+          : { type: 'lumy.updated', snapshot },
+      );
   });
   const unsubscribeAgents = agents.subscribe((change) => {
     for (const ws of wss.clients)
@@ -1259,6 +1273,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         }
         return;
       }
+      if (message.type === 'lumy.get' && message.delta) lumyDeltaClients.add(ws);
       send(ws, await dispatch(message));
     } catch (e) {
       const err =
@@ -2724,6 +2739,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   bound.memoryUrl = `http://${shownHost}:${port}${MEMORY_MCP_PATH}`;
   bound.orchestratorUrl = `http://${shownHost}:${port}${ORCHESTRATOR_MCP_PATH}`;
   bound.artifactsUrl = `http://${shownHost}:${port}${ARTIFACTS_MCP_PATH}`;
+  // Missions coupées par l'arrêt précédent : à solder avant que les routines ne repartent.
+  await lumy.recoverInterrupted();
   // Exécutions planifiées des agents (cron, heure locale) ; désactivable pour les tests.
   if (!options.disableAgentScheduler) {
     agents.startScheduler();

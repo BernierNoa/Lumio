@@ -1,4 +1,5 @@
 import {
+  applyLumyDelta,
   LumySpaceDraft,
   LumyRoutineDraft,
   LumyTaskDraft,
@@ -51,6 +52,8 @@ export class LumyController {
     /** Sélection d'une conversation avec chargement de l'historique (ChatController.select). */
     private readonly select: (sessionId: string) => Promise<void>,
     private readonly onUiAction?: (action: LumyUiAction) => void,
+    /** Appelé juste avant que Lumy ne change l'onglet affiché. */
+    private readonly beforeNavigate?: (route: Route) => void,
   ) {}
 
   /** Abonne le contrôleur au cœur ; recharge l'état à chaque (re)connexion. Idempotent. */
@@ -58,7 +61,14 @@ export class LumyController {
     if (this.stop) return this.stop;
     const offMsg = this.client.subscribe((m) => {
       if (m.type === 'lumy.updated') this.setSnapshot(m.snapshot);
-      else if (m.type === 'lumy.action') this.handleAction(m.action);
+      else if (m.type === 'lumy.delta') {
+        const prev = this.store.getState().snapshot;
+        // Sans instantané de départ, celui demandé à la connexion est en route.
+        if (!prev) return;
+        const next = applyLumyDelta(prev, m.delta);
+        if (next) this.setSnapshot(next);
+        else void this.refresh();
+      } else if (m.type === 'lumy.action') this.handleAction(m.action);
     });
     const offLink = this.chat.subscribe((s, prev) => {
       if (s.link === 'open' && prev.link !== 'open') void this.refresh();
@@ -74,6 +84,7 @@ export class LumyController {
 
   private handleAction(action: LumyUiAction): void {
     if (action.type === 'navigate') {
+      this.beforeNavigate?.(action.route as Route);
       navigate(action.route as Route);
       if (action.sessionId) void this.select(action.sessionId);
     }
@@ -112,7 +123,10 @@ export class LumyController {
 
   async refresh(): Promise<void> {
     try {
-      const r = await this.client.request({ type: 'lumy.get' });
+      const r = await this.client
+        .request({ type: 'lumy.get', delta: true })
+        // Serveur distant plus ancien : il refuse l'option et diffuse des instantanés complets.
+        .catch(() => this.client.request({ type: 'lumy.get' }));
       if (r.command === 'lumy.get') this.setSnapshot(r.data.snapshot);
     } catch (e) {
       this.store.setState({ error: errText(e) });

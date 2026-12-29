@@ -615,6 +615,28 @@ export const AppSettings = z.object({
 });
 export type AppSettings = z.infer<typeof AppSettings>;
 
+type SettingsPatchShape = {
+  [K in keyof typeof AppSettings.shape]: z.ZodOptional<
+    (typeof AppSettings.shape)[K] extends z.ZodDefault<infer Inner>
+      ? Inner
+      : (typeof AppSettings.shape)[K]
+  >;
+};
+/**
+ * Modification partielle des réglages. Les valeurs par défaut sont retirées : avec un simple `partial()`, zod
+ * remplirait les champs absents et chaque modification réinitialiserait les autres réglages.
+ */
+export const AppSettingsPatch = z
+  .object(
+    Object.fromEntries(
+      Object.entries(AppSettings.shape).map(([key, field]) => [
+        key,
+        (field instanceof z.ZodDefault ? (field.unwrap() as z.ZodType) : field).optional(),
+      ]),
+    ) as unknown as SettingsPatchShape,
+  )
+  .strict();
+
 export const DEFAULT_SETTINGS: AppSettings = {
   defaultModel: 'claude-sonnet-5-5',
   defaultPermissionMode: 'default',

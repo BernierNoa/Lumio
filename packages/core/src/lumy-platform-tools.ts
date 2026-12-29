@@ -1,5 +1,5 @@
 import {
-  AppSettings,
+  AppSettingsPatch,
   Effort,
   HOME_TERMINAL_ID,
   KanbanColumn,
@@ -19,6 +19,7 @@ import type { ChatProjectService } from './chat-projects';
 import type { ProjectGit } from './git';
 import type { KanbanService } from './kanban';
 import type { LumyService } from './lumy';
+import { settingsPatchKind, type LumyGuardRequest } from './lumy-policy';
 import type { McpRegistry } from './mcp/registry';
 import type { ProjectService } from './project-service';
 import type { RemoteManager } from './remote/manager';
@@ -251,8 +252,16 @@ export function registerLumyStageTools(server: McpServer, lumy: LumyService): vo
 export function registerLumyPlatformTools(
   server: McpServer,
   lumy: LumyService,
+  sessionId: string,
   deps: LumyPlatformDeps,
 ): void {
+  /** Fait valider l'action si l'autonomie l'exige ; renvoie la réponse de refus, ou null si elle est permise. */
+  const refused = async (req: LumyGuardRequest) => {
+    const reason = await lumy.guard(sessionId, req);
+    return reason ? text(reason, true) : null;
+  };
+  /** Une consigne envoyée à un agent en mode auto s'exécute sans aucun autre contrôle. */
+  const launchKind = (mode: PermissionMode) => mode === 'auto' ? ('sensitive' as const) : ('write' as const);
   // ---------- Projets & fichiers ----------
 
   server.registerTool(
@@ -280,8 +289,10 @@ export function registerLumyPlatformTools(
           .describe('Nom affiché (défaut : nom du dossier)'),
       },
     },
-    ({ path, name }) => {
+    async ({ path, name }) => {
       try {
+        const no = await refused({ kind: 'write', title: 'Ajouter un projet', action: path });
+        if (no) return no;
         const project = deps.projects.add(path, name);
         return json({
           id: project.id,
@@ -414,7 +425,7 @@ export function registerLumyPlatformTools(
     'lumio_git_action',
     {
       description:
-        'Exécute une action Git sur un projet Lumio : stage, unstage, commit, checkout, createBranch, fetch, pull, push, stash. Demande d’abord validation avec `lumy_request_approval` pour push ou toute action sensible selon tes règles.',
+        'Exécute une action Git sur un projet Lumio : stage, unstage, commit, checkout, createBranch, fetch, pull, push, stash. Lumio fait valider lui-même le push par l’utilisateur selon ton autonomie.',
       inputSchema: {
         projectId: z.string().min(1),
         action: z.enum([
@@ -436,6 +447,21 @@ export function registerLumyPlatformTools(
     async ({ projectId, action, paths, message, branch }) => {
       try {
         const git = deps.gitOf(projectId);
+        if (action !== 'fetch') {
+          const no = await refused({
+            kind: action === 'push' ? 'sensitive' : 'write',
+            title: `Git ${action}`,
+            action: [
+              `${action} dans ${deps.projects.pathOf(projectId)}`,
+              branch && `Branche : ${branch}`,
+              message && `Message : ${message}`,
+              paths?.length && `Fichiers : ${paths.join(', ')}`,
+            ]
+              .filter(Boolean)
+              .join('\n'),
+          });
+          if (no) return no;
+        }
         switch (action) {
           case 'stage':
             return json(await git.stage(paths ?? ['.']));
@@ -494,8 +520,10 @@ export function registerLumyPlatformTools(
         priority: KanbanPriority.optional(),
       },
     },
-    ({ projectId, title, description, column, priority }) => {
+    async ({ projectId, title, description, column, priority }) => {
       try {
+        const no = await refused({ kind: 'write', title: 'Créer une tâche Kanban', action: title });
+        if (no) return no;
         const task = deps.kanban.create({
           projectId,
           title,
@@ -520,8 +548,14 @@ export function registerLumyPlatformTools(
         position: z.number().int().min(0).optional(),
       },
     },
-    ({ taskId, column, position }) => {
+    async ({ taskId, column, position }) => {
       try {
+        const no = await refused({
+          kind: 'write',
+          title: 'Déplacer une tâche Kanban',
+          action: `${taskId} → ${column}`,
+        });
+        if (no) return no;
         return json(deps.kanban.move(taskId, column, position ?? 0));
       } catch (e) {
         return errText(e);
@@ -537,6 +571,12 @@ export function registerLumyPlatformTools(
     },
     async ({ taskId }) => {
       try {
+        const no = await refused({
+          kind: 'sensitive',
+          title: 'Lancer une tâche Kanban en autonomie',
+          action: `Tâche ${taskId} : un agent de code travaillera sans demander de permission.`,
+        });
+        if (no) return no;
         return json(await deps.kanban.startTask(taskId));
       } catch (e) {
         return errText(e);
@@ -552,6 +592,8 @@ export function registerLumyPlatformTools(
     },
     async ({ taskId }) => {
       try {
+        const no = await refused({ kind: 'write', title: 'Arrêter une tâche Kanban', action: taskId });
+        if (no) return no;
         return json(await deps.kanban.stopTask(taskId));
       } catch (e) {
         return errText(e);
@@ -601,6 +643,12 @@ export function registerLumyPlatformTools(
     },
     async ({ projectId }) => {
       try {
+        const no = await refused({
+          kind: 'write',
+          title: 'Ouvrir un terminal',
+          action: projectId ? deps.projects.pathOf(projectId) : homedir(),
+        });
+        if (no) return no;
         const term = projectId
           ? await deps.terminals().open(projectId, deps.projects.pathOf(projectId), 120, 32)
           : await deps.terminals().open(HOME_TERMINAL_ID, homedir(), 120, 32);
@@ -620,8 +668,15 @@ export function registerLumyPlatformTools(
         data: z.string().min(1).max(20_000),
       },
     },
-    ({ terminalId, data }) => {
+    async ({ terminalId, data }) => {
       try {
+        const no = await refused({
+          kind: 'sensitive',
+          title: 'Écrire dans un terminal',
+          action: data,
+          payload: `Terminal ${terminalId}\n${JSON.stringify(data)}`,
+        });
+        if (no) return no;
         deps.terminals().write(terminalId, data);
         return text(`Envoyé au terminal ${terminalId}.`);
       } catch (e) {
@@ -638,6 +693,8 @@ export function registerLumyPlatformTools(
     },
     async ({ terminalId }) => {
       try {
+        const no = await refused({ kind: 'write', title: 'Fermer un terminal', action: terminalId });
+        if (no) return no;
         await deps.terminals().close(terminalId);
         return text(`Terminal ${terminalId} fermé.`);
       } catch (e) {
@@ -741,6 +798,14 @@ export function registerLumyPlatformTools(
     },
     async (input) => {
       try {
+        const mode = input.permissionMode ?? deps.settings.get().defaultPermissionMode;
+        const no = await refused({
+          kind: launchKind(mode),
+          title: 'Lancer une session de code',
+          action: `${deps.projects.pathOf(input.projectId)} (permissions : ${mode})\n${input.prompt}`,
+          payload: input.prompt,
+        });
+        if (no) return no;
         const session = await deps.startCodeSession({
           projectId: input.projectId,
           ...(input.title ? { title: input.title } : {}),
@@ -784,6 +849,12 @@ export function registerLumyPlatformTools(
       try {
         const session = deps.manager.find(sessionId);
         if (!session) return text(`Session inconnue : ${sessionId}`, true);
+        const no = await refused({
+          kind: launchKind(session.permissionMode),
+          title: `Consigne à « ${session.title} »`,
+          action: message,
+        });
+        if (no) return no;
         deps.manager.send(sessionId, message);
         if (!waitSeconds) return json({ sessionId, sent: true });
         const outcome = await waitForSessionSettled(deps.manager, sessionId, waitSeconds * 1000);
@@ -836,6 +907,12 @@ export function registerLumyPlatformTools(
       try {
         const session = deps.manager.find(sessionId);
         if (!session) return text(`Session inconnue : ${sessionId}`, true);
+        const no = await refused({
+          kind: 'write',
+          title: 'Interrompre une session',
+          action: session.title,
+        });
+        if (no) return no;
         await deps.manager.interrupt(sessionId);
         return text(`Session ${sessionId} interrompue.`);
       } catch (e) {
@@ -882,8 +959,14 @@ export function registerLumyPlatformTools(
         enabled: z.boolean(),
       },
     },
-    ({ skillId, enabled }) => {
+    async ({ skillId, enabled }) => {
       try {
+        const no = await refused({
+          kind: 'write',
+          title: `${enabled ? 'Activer' : 'Désactiver'} un skill`,
+          action: skillId,
+        });
+        if (no) return no;
         deps.skills.setEnabled(skillId, enabled);
         return text(`Skill « ${skillId} » ${enabled ? 'activé' : 'désactivé'}.`);
       } catch (e) {
@@ -1002,11 +1085,18 @@ export function registerLumyPlatformTools(
       description:
         'Modifie un ou plusieurs réglages globaux de Lumio (ex. `theme`, `voiceAutoSpeak`, `voiceInputMode`, `voiceSpeed`, `defaultChatProvider`, etc.).',
       inputSchema: {
-        patch: AppSettings.partial().describe('Champs de réglage à modifier'),
+        patch: AppSettingsPatch.describe('Champs de réglage à modifier'),
       },
     },
-    ({ patch }) => {
+    async ({ patch }) => {
       try {
+        const no = await refused({
+          kind: settingsPatchKind(patch),
+          title: 'Modifier les réglages de Lumio',
+          action: Object.keys(patch).join(', ') || '(aucun champ)',
+          payload: JSON.stringify(patch, null, 2),
+        });
+        if (no) return no;
         const updated = deps.settings.update(patch);
         return text(`Réglages Lumio mis à jour (thème : ${updated.theme}).`);
       } catch (e) {

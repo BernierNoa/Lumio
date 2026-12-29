@@ -22,6 +22,7 @@
 - **Réglages** : modifier un réglage n’en réinitialise plus d’autres.
 - **Interface web** : la voix Piper n’est plus muette dans le navigateur.
 - **Voix** : le micro ne reste plus bloqué après une erreur du moteur.
+- **Terminal (Windows)** : quitter Lumio ne laisse plus de PowerShell ouvert en arrière-plan.
 - Mises à jour de Lumy beaucoup plus légères : seuls les changements sont envoyés à l’interface.
 
 ### Installation et avertissement SmartScreen

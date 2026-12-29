@@ -136,6 +136,19 @@ describe('TerminalManager (fabrique factice)', () => {
     expect(manager.pids()).toHaveLength(0);
   });
 
+  it('Windows : attend la mort réelle du shell, même si node-pty annonce sa sortie avant', async () => {
+    await manager.open('p', root, 80, 24);
+    const pty = spawned[0]!;
+    let dead = false;
+    (pty as PtyProcess).killTree = async () => {
+      pty.kill(); // sortie annoncée tout de suite…
+      await new Promise((r) => setTimeout(r, 50));
+      dead = true; // … shell mort plus tard
+    };
+    await manager.dispose();
+    expect(dead).toBe(true);
+  });
+
   it('refuse un dossier inexistant', async () => {
     await expect(manager.open('p', path.join(root, 'nope'), 80, 24)).rejects.toMatchObject({
       code: 'invalid_path',

@@ -1,4 +1,5 @@
 import { ProtocolError, type TerminalInfo } from '@lumio/protocol';
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
@@ -15,6 +16,8 @@ export interface PtyProcess {
   write(data: string): void;
   resize(cols: number, rows: number): void;
   kill(): void;
+  /** Tue le shell et ses descendants, et n'aboutit qu'une fois fait (Windows). */
+  killTree?(): Promise<void>;
 }
 
 export interface PtySpawnOptions {
@@ -67,13 +70,38 @@ export function terminalEnv(
   return env;
 }
 
+/**
+ * Windows : `kill()` de node-pty annonce la sortie avant que le shell soit mort (il le tue ensuite depuis un
+ * processus auxiliaire). Si le cœur s'arrête entre-temps, le shell reste orphelin : on le tue nous-mêmes, d'abord.
+ */
+function killWindowsTree(pid: number): Promise<void> {
+  const taskkill = path.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'taskkill.exe');
+  return new Promise((resolve) => {
+    execFile(
+      taskkill,
+      ['/PID', String(pid), '/T', '/F'],
+      { windowsHide: true, timeout: 2000 },
+      (error) => {
+        if (error) {
+          try {
+            process.kill(pid);
+          } catch {
+            /* déjà terminé */
+          }
+        }
+        resolve();
+      },
+    );
+  });
+}
+
 /** Charge node-pty à la demande : s'il manque (binaire non compilé), seul le terminal est indisponible. */
 export async function loadNodePty(): Promise<PtyFactory> {
   try {
     const mod = await import('node-pty');
     const spawn = mod.spawn ?? (mod as unknown as { default: typeof mod }).default.spawn;
-    return (o) =>
-      spawn(o.file, o.args, {
+    return (o) => {
+      const pty: PtyProcess = spawn(o.file, o.args, {
         name: 'xterm-256color',
         cols: o.cols,
         rows: o.rows,
@@ -81,6 +109,9 @@ export async function loadNodePty(): Promise<PtyFactory> {
         env: o.env,
         ...(process.platform === 'win32' ? { useConpty: true } : {}),
       });
+      if (process.platform === 'win32') pty.killTree = () => killWindowsTree(pty.pid);
+      return pty;
+    };
   } catch (e) {
     throw new ProtocolError(
       'pty_unavailable',
@@ -222,8 +253,10 @@ export class TerminalManager {
     await Promise.all(all.map((e) => this.kill(e)));
   }
 
-  private kill(e: Entry): Promise<void> {
-    if (e.exited) return Promise.resolve();
+  private async kill(e: Entry): Promise<void> {
+    if (e.exited) return;
+    await e.pty.killTree?.();
+    if (e.exited) return;
     return new Promise<void>((resolve) => {
       const timer = setTimeout(resolve, 3000); // ne bloque jamais l'arrêt
       e.exitWaiters.push(() => {

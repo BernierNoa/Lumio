@@ -12,6 +12,7 @@ import {
 } from '@lumio/protocol';
 import type { SelectHintTone, SelectOption } from '@lumio/ui';
 import { activeMachine } from '../remote/machine';
+import { ModelLogo, ProviderLogo } from './BrandLogo';
 
 export const PROVIDERS: readonly Provider[] = [
   'claude',
@@ -221,12 +222,33 @@ function tierHintTone(tier: ModelTier | undefined): SelectHintTone {
 /** Convertit une liste de modèles (ou choix regroupés) en options stylées pour `<Select>`. */
 export function modelSelectOptions(
   items: ReadonlyArray<Pick<ProviderModelInfo, 'id' | 'label' | 'group' | 'badge' | 'tier'>>,
+  provider?: Provider,
+  /** Modèle enregistré : ajouté en tête s'il n'est plus dans la liste, pour ne jamais afficher un choix vide. */
+  current?: string | null,
 ): SelectOption[] {
-  return items.map((m) => ({
+  const list =
+    current && !items.some((m) => m.id === current)
+      ? [{ id: current, label: current.split('/').at(-1) ?? current }, ...items]
+      : items;
+  return list.map((m: (typeof items)[number]) => ({
     value: m.id,
     label: m.label,
+    icon: <ModelLogo model={m.id} provider={provider} />,
     ...(m.group ? { group: m.group } : {}),
     ...(m.badge ? { hint: m.badge, hintTone: tierHintTone(m.tier) } : {}),
+  }));
+}
+
+/** Options de fournisseurs avec leur logo ; `vendor` ajoute l'éditeur en précision. */
+export function providerSelectOptions(
+  list: readonly Provider[],
+  opts: { vendor?: boolean } = {},
+): SelectOption[] {
+  return list.map((p) => ({
+    value: p,
+    label: PROVIDER_INFO[p].name,
+    icon: <ProviderLogo provider={p} />,
+    ...(opts.vendor ? { hint: PROVIDER_INFO[p].vendor } : {}),
   }));
 }
 
@@ -275,7 +297,7 @@ export function ProviderBadge({ provider }: { provider: Provider }) {
       data-testid="provider-badge"
       data-provider={provider}
     >
-      <span aria-hidden className={`size-2 rounded-full ${info.dotClass}`} />
+      <ProviderLogo provider={provider} />
       <span>{info.name}</span>
     </span>
   );

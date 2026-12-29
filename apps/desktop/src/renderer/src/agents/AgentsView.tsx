@@ -12,7 +12,7 @@ import {
   availableProviders,
   modelSelectOptions,
   modelsForProvider,
-  PROVIDER_INFO,
+  providerSelectOptions,
 } from '../app/providers-ui';
 import { StatusBanners } from '../chat/ChatView';
 import { ConversationView } from '../chat/ConversationView';
@@ -82,10 +82,7 @@ function AgentProviderSelect({
   onChange: (p: Provider) => void;
 }) {
   const providers = useChat((s) => s.providers);
-  const options = availableProviders(providers).map((p) => ({
-    value: p,
-    label: PROVIDER_INFO[p].name,
-  }));
+  const options = providerSelectOptions(availableProviders(providers));
   return (
     <Select
       ariaLabel="Fournisseur"
@@ -112,7 +109,7 @@ function AgentModelSelect({
   const models = modelsForProvider(provider, providers, settings);
   const options = [
     { value: '', label: 'Modèle par défaut' },
-    ...modelSelectOptions(models),
+    ...modelSelectOptions(models, provider),
     ...(value && !models.some((m) => m.id === value) ? [{ value, label: value }] : []),
   ];
   return (

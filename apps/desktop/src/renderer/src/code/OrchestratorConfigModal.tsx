@@ -9,12 +9,15 @@ import {
   type Provider,
   type ProviderStatus,
 } from '@lumio/protocol';
-import { Button, Input } from '@lumio/ui';
+import { Button, Input, Select } from '@lumio/ui';
 import { useState, type FormEvent } from 'react';
+import { ModelLogo } from '../app/BrandLogo';
 import {
   PROVIDER_INFO,
   enabledProviderList,
+  modelSelectOptions,
   modelsForProvider,
+  providerSelectOptions,
 } from '../app/providers-ui';
 import { Toggle } from '../app/settings-ui';
 import { IconClose, IconPlus, IconTrash } from '../shell/icons';
@@ -249,38 +252,33 @@ export function OrchestratorPoolEditor({
             className="mt-2.5 space-y-2.5 rounded-xl border border-accent/40 bg-panel-2 p-3"
           >
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <label className="flex flex-col gap-1 text-[11px] text-fg-2">
+              <div className="flex flex-col gap-1 text-[11px] text-fg-2">
                 Fournisseur
-                <select
+                <Select
+                  ariaLabel="Fournisseur"
+                  testId="orchestrator-new-provider"
                   value={provider}
-                  data-testid="orchestrator-new-provider"
-                  onChange={(e) => onProviderChange(e.target.value as Provider)}
-                  className={selectCls}
-                >
-                  {enabledProviders.map((p) => (
-                    <option key={p} value={p}>
-                      {PROVIDER_INFO[p].name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  options={providerSelectOptions(enabledProviders)}
+                  onChange={(v) => onProviderChange(v as Provider)}
+                  className="w-full justify-between"
+                />
+              </div>
 
-              <label className="flex flex-col gap-1 text-[11px] text-fg-2">
+              <div className="flex flex-col gap-1 text-[11px] text-fg-2">
                 Modèle
-                <select
+                <Select
+                  ariaLabel="Modèle"
+                  testId="orchestrator-new-model"
                   value={modelChoice}
-                  data-testid="orchestrator-new-model"
-                  onChange={(e) => setModelChoice(e.target.value)}
-                  className={selectCls}
-                >
-                  {providerModels.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
-                  ))}
-                  <option value="__custom__">Autre identifiant…</option>
-                </select>
-              </label>
+                  options={[
+                    ...modelSelectOptions(providerModels, provider),
+                    { value: '__custom__', label: 'Autre identifiant…' },
+                  ]}
+                  searchPlaceholder="Rechercher un modèle…"
+                  onChange={setModelChoice}
+                  className="w-full justify-between"
+                />
+              </div>
             </div>
 
             {modelChoice === '__custom__' && (
@@ -393,10 +391,7 @@ export function OrchestratorPoolEditor({
                   />
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span
-                        aria-hidden
-                        className={`size-2 shrink-0 rounded-full ${info.dotClass}`}
-                      />
+                      <ModelLogo model={w.model} provider={w.provider} />
                       <span className="truncate text-xs font-medium text-fg">{w.label}</span>
                       <span className="font-mono text-[11px] text-fg-2">{w.model}</span>
                       <span

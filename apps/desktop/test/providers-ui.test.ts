@@ -166,7 +166,7 @@ describe('providers-ui — disponibilité d’Ollama local vs serveur distant', 
       'opencode/big-pickle',
     ]);
 
-    expect(modelSelectOptions(catalog.slice(0, 3))).toEqual([
+    expect(modelSelectOptions(catalog.slice(0, 3))).toMatchObject([
       {
         value: 'opencode-go/claude-haiku-5-5',
         label: 'Claude Haiku 5.5',

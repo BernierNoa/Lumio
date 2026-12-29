@@ -1,6 +1,7 @@
 import { HOME_TERMINAL_ID } from '@lumio/protocol';
 import { Button, Logo } from '@lumio/ui';
 import { useEffect, useState, type ReactNode } from 'react';
+import { ProviderLogo } from './BrandLogo';
 import { CopyCommand } from '../chat/ErrorCards';
 import { useChat, useRuntime } from '../chat/runtime';
 import { TerminalPanel } from '../code/panel/TerminalPanel';
@@ -198,7 +199,7 @@ function ProvidersStatusList() {
         return (
           <div key={p.provider} className="flex items-center justify-between gap-2 text-xs">
             <span className="flex items-center gap-2 text-fg">
-              <span aria-hidden className={`size-2 rounded-full ${info.dotClass}`} />
+              <ProviderLogo provider={p.provider} className="size-4" />
               {info.name} ({info.vendor})
             </span>
             <span className={tone}>

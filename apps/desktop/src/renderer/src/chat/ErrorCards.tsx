@@ -1,6 +1,7 @@
 import type { Provider } from '@lumio/protocol';
 import { Button, Card } from '@lumio/ui';
 import { useState } from 'react';
+import { ProviderLogo } from '../app/BrandLogo';
 import { IconCheck, IconCopy } from '../shell/icons';
 import { PROVIDER_INFO } from '../app/providers-ui';
 import type { TranscriptItem } from './transcript';
@@ -51,7 +52,10 @@ export function ErrorCard({
   if (item.code === 'auth_required') {
     return (
       <Card role="alert" className="border-danger/50" data-testid="error-auth">
-        <h3 className="text-sm font-semibold text-danger">{info.name} n’est pas connecté</h3>
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-danger">
+          <ProviderLogo provider={provider} className="size-4" />
+          {info.name} n’est pas connecté
+        </h3>
         <p className="mt-1 text-sm text-fg-2">
           {provider === 'opencode'
             ? 'Le compte du modèle choisi n’est pas connecté. Ouvre un terminal, connecte-le, puis renvoie ton message :'
@@ -64,7 +68,10 @@ export function ErrorCard({
   if (item.code === 'rate_limit') {
     return (
       <Card role="alert" className="border-warn/50" data-testid="error-rate-limit">
-        <h3 className="text-sm font-semibold text-warn">Limite d’usage atteinte</h3>
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-warn">
+          <ProviderLogo provider={provider} className="size-4" />
+          Limite d’usage atteinte
+        </h3>
         <p className="mt-1 text-sm text-fg-2">
           Ton abonnement {info.name} a atteint sa limite pour le moment. Attends la réinitialisation
           indiquée par {info.name} (en général quelques heures), ou change de fournisseur, puis

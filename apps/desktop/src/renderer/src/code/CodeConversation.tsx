@@ -22,6 +22,7 @@ import {
   capabilitiesOf,
   modelSelectOptions,
   modelsForProvider,
+  providerSelectOptions,
 } from '../app/providers-ui';
 import { CompactedDivider, ContextMeter } from '../chat/ContextMeter';
 import { EmptyState } from '../shell/EmptyState';
@@ -238,17 +239,7 @@ export function CodeConversation({
           ariaLabel="CLI de la session"
           testId="session-provider-select"
           title="Choisir le CLI de cette session (avant le premier message)"
-          leading={
-            <span
-              aria-hidden
-              className={`size-2 rounded-full ${PROVIDER_INFO[session.provider].dotClass}`}
-            />
-          }
-          options={enabledProvs.map((p) => ({
-            value: p,
-            label: PROVIDER_INFO[p].name,
-            hint: PROVIDER_INFO[p].vendor,
-          }))}
+          options={providerSelectOptions(enabledProvs, { vendor: true })}
           onChange={(v) => void controller.switchCodeProvider(session.id, v as Provider)}
         />
       ) : (
@@ -268,10 +259,10 @@ export function CodeConversation({
             ? `${PROVIDER_INFO[session.provider].name} ne permet pas de changer de modèle en cours de session.`
             : 'Changer de modèle pour le tour suivant'
         }
-        options={modelSelectOptions(choices)}
+        options={modelSelectOptions(choices, session.provider)}
         searchPlaceholder="Rechercher un modèle…"
         onChange={changeModel}
-        className="max-w-[10.5rem]"
+        className="max-w-[12rem]"
       />
       {effortCtl && (
         <EffortBar

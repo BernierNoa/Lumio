@@ -4,7 +4,7 @@ import type {
   OrchestratorTaskInfo,
 } from '@lumio/protocol';
 import { useMemo, useState } from 'react';
-import { PROVIDER_INFO } from '../app/providers-ui';
+import { ModelLogo } from '../app/BrandLogo';
 import { IconChevron, IconSettings, IconStop, IconTrash } from '../shell/icons';
 
 const EMPTY_TASKS: readonly OrchestratorTaskInfo[] = [];
@@ -41,7 +41,6 @@ function RunCard({
 }) {
   const [open, setOpen] = useState(false);
   const active = run.status === 'running' || run.status === 'queued';
-  const info = PROVIDER_INFO[run.provider];
 
   return (
     <div
@@ -82,7 +81,7 @@ function RunCard({
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-fg-2">
               <span className="inline-flex items-center gap-1">
-                <span aria-hidden className={`size-1.5 rounded-full ${info.dotClass}`} />
+                <ModelLogo model={run.model} provider={run.provider} className="size-3" />
                 {run.workerLabel}
               </span>
               {run.readOnly && (
@@ -199,7 +198,7 @@ export function OrchestratorPanel({
     let totalIn = 0;
     let totalOut = 0;
     let totalCost = 0;
-    const byModel = new Map<string, { label: string; provider: OrchestratorRunInfo['provider']; count: number; cost: number }>();
+    const byModel = new Map<string, { label: string; model: string; provider: OrchestratorRunInfo['provider']; count: number; cost: number }>();
     for (const r of runs) {
       if (r.status === 'running' || r.status === 'queued') running++;
       totalIn += r.inputTokens;
@@ -208,6 +207,7 @@ export function OrchestratorPanel({
       const key = `${r.provider}:${r.model}`;
       const cur = byModel.get(key) ?? {
         label: r.workerLabel,
+        model: r.model,
         provider: r.provider,
         count: 0,
         cost: 0,
@@ -298,10 +298,7 @@ export function OrchestratorPanel({
                   key={`${m.provider}-${m.label}`}
                   className="inline-flex items-center gap-1 rounded-full border border-line bg-panel px-1.5 py-0.5 text-[10px] text-fg-2"
                 >
-                  <span
-                    aria-hidden
-                    className={`size-1.5 rounded-full ${PROVIDER_INFO[m.provider].dotClass}`}
-                  />
+                  <ModelLogo model={m.model} provider={m.provider} className="size-3" />
                   <span>{m.label}</span>
                   <span className="font-mono text-fg">×{m.count}</span>
                 </span>

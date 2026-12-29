@@ -63,14 +63,14 @@ function Modal({
   }, [onClose]);
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade max-md:items-end max-md:p-0"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`flex max-h-[85vh] w-full flex-col rounded-2xl border border-line-strong bg-panel p-5 shadow-[var(--shadow-pop)] lumio-pop ${wide ? 'max-w-3xl' : 'max-w-lg'}`}
+        className={`flex max-h-[85vh] w-full flex-col rounded-2xl border border-line-strong bg-panel p-5 shadow-[var(--shadow-pop)] lumio-pop max-md:max-h-[90dvh] max-md:rounded-t-2xl max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pb-[calc(env(safe-area-inset-bottom)+1rem)] max-md:lumy-sheet ${wide ? 'max-w-3xl' : 'max-w-lg'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between gap-3">
@@ -79,7 +79,7 @@ function Modal({
             type="button"
             aria-label="Fermer"
             onClick={onClose}
-            className="rounded-md p-1.5 text-fg-2 hover:text-fg"
+            className="rounded-md p-1.5 text-fg-2 hover:text-fg max-md:grid max-md:size-10 max-md:place-items-center"
           >
             <IconClose />
           </button>
@@ -259,7 +259,7 @@ function ProjectCard({
         }
         aria-pressed={p.starred}
         onClick={() => void projects.update(p.id, { starred: !p.starred }).catch(() => undefined)}
-        className={`absolute top-3 right-3 rounded-md p-1 text-sm ${p.starred ? 'text-warn' : 'text-fg-2 opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 focus:opacity-100'}`}
+        className={`absolute top-3 right-3 rounded-md p-1 text-sm max-md:grid max-md:size-10 max-md:place-items-center ${p.starred ? 'text-warn' : 'text-fg-2 opacity-0 pointer-coarse:opacity-100 group-hover:opacity-100 focus:opacity-100'}`}
       >
         {p.starred ? '★' : '☆'}
       </button>
@@ -813,7 +813,7 @@ function ProjectPage({ project }: { project: ChatProjectInfo }) {
                   .update(project.id, { starred: !project.starred })
                   .catch(() => undefined)
               }
-              className={`rounded-md p-1.5 ${project.starred ? 'text-warn' : 'text-fg-2 hover:text-fg'}`}
+              className={`rounded-md p-1.5 max-md:grid max-md:size-10 max-md:place-items-center ${project.starred ? 'text-warn' : 'text-fg-2 hover:text-fg'}`}
             >
               {project.starred ? '★' : '☆'}
             </button>

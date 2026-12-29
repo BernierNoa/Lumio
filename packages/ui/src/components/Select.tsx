@@ -307,8 +307,8 @@ export function Select({
         className={cn(
           'inline-flex h-8 max-w-full items-center gap-1.5 rounded-lg border px-2.5 text-sm text-fg transition',
           variant === 'ghost'
-            ? 'h-7 border-transparent bg-transparent px-2 text-xs text-fg-2 hover:bg-panel-3/80 hover:text-fg focus-visible:border-accent disabled:cursor-not-allowed disabled:opacity-55'
-            : 'border-line/80 bg-panel-2/90 hover:border-line-strong hover:bg-panel-3 focus-visible:border-accent disabled:cursor-not-allowed disabled:opacity-60',
+            ? 'h-7 border-transparent bg-transparent px-2 text-xs text-fg-2 hover:bg-panel-3/80 hover:text-fg focus-visible:border-accent disabled:cursor-not-allowed disabled:opacity-55 max-md:min-h-9'
+            : 'border-line/80 bg-panel-2/90 hover:border-line-strong hover:bg-panel-3 focus-visible:border-accent disabled:cursor-not-allowed disabled:opacity-60 max-md:min-h-10',
           open &&
             (variant === 'ghost'
               ? 'bg-panel-3 text-fg'
@@ -348,7 +348,7 @@ export function Select({
             className="flex w-max max-w-[min(90vw,26rem)] flex-col overflow-hidden rounded-xl border border-line-strong/90 bg-panel shadow-[var(--shadow-pop)] outline-none"
           >
             {showSearch && (
-              <div className="flex items-center gap-2 border-b border-line/80 bg-panel-2/60 px-2.5 py-2">
+              <div className="flex items-center gap-2 border-b border-line/80 bg-panel-2/60 px-2.5 py-2 max-md:py-2.5">
                 <svg
                   aria-hidden
                   viewBox="0 0 16 16"
@@ -386,14 +386,14 @@ export function Select({
                       setActive(0);
                       searchRef.current?.focus();
                     }}
-                    className="rounded px-1 text-xs text-fg-2 hover:bg-panel-3 hover:text-fg"
+                    className="rounded px-1 text-xs text-fg-2 hover:bg-panel-3 hover:text-fg max-md:flex max-md:size-9 max-md:items-center max-md:justify-center"
                   >
                     ×
                   </button>
                 )}
               </div>
             )}
-            <div className="max-h-72 overflow-y-auto p-1.5">
+            <div className="max-h-72 overflow-y-auto p-1.5 max-md:max-h-[55dvh]">
               {filtered.length === 0 ? (
                 <div className="px-3 py-4 text-center text-xs text-fg-2">
                   Aucun résultat pour « {query} »
@@ -433,7 +433,7 @@ export function Select({
                         onMouseEnter={() => !o.disabled && setActive(i)}
                         onClick={() => choose(i)}
                         className={cn(
-                          'flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-fg transition-colors',
+                          'flex cursor-pointer items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-sm text-fg transition-colors max-md:min-h-11 max-md:py-2.5 max-md:text-[15px]',
                           i === activeIndex && 'bg-accent/15',
                           isSel && 'font-medium',
                           o.disabled && 'cursor-not-allowed opacity-45',

@@ -27,7 +27,7 @@ function Switch({
       aria-label={label}
       data-testid={testId}
       onClick={() => onChange(!checked)}
-      className={`relative h-6 w-11 shrink-0 rounded-full border transition ${checked ? 'border-accent bg-accent-btn' : 'border-line bg-panel-3'}`}
+      className={`relative h-6 w-11 shrink-0 rounded-full border transition max-md:before:absolute max-md:before:-inset-2.5 max-md:before:content-[''] ${checked ? 'border-accent bg-accent-btn' : 'border-line bg-panel-3'}`}
     >
       <span
         className={`absolute top-0.5 size-4.5 rounded-full bg-fg transition-all ${checked ? 'left-[22px]' : 'left-0.5'}`}
@@ -244,7 +244,7 @@ function SkillRow({
           type="button"
           onClick={onEdit}
           aria-label={`Modifier ${s.name}`}
-          className="flex size-8 items-center justify-center rounded-lg text-fg-2 opacity-0 pointer-coarse:opacity-100 transition group-hover:opacity-100 hover:bg-panel-3 hover:text-fg focus-visible:opacity-100"
+          className="flex size-8 items-center justify-center rounded-lg text-fg-2 opacity-0 pointer-coarse:opacity-100 transition group-hover:opacity-100 hover:bg-panel-3 hover:text-fg focus-visible:opacity-100 max-md:size-10 max-md:opacity-100"
         >
           <IconPencil />
         </button>
@@ -254,7 +254,7 @@ function SkillRow({
           type="button"
           onClick={onRemove}
           aria-label={`Supprimer ${s.name}`}
-          className="flex size-8 items-center justify-center rounded-lg text-fg-2 opacity-0 pointer-coarse:opacity-100 transition group-hover:opacity-100 hover:bg-panel-3 hover:text-danger focus-visible:opacity-100"
+          className="flex size-8 items-center justify-center rounded-lg text-fg-2 opacity-0 pointer-coarse:opacity-100 transition group-hover:opacity-100 hover:bg-panel-3 hover:text-danger focus-visible:opacity-100 max-md:size-10 max-md:opacity-100"
         >
           <IconTrash />
         </button>
@@ -297,7 +297,7 @@ export function SkillsView() {
   return (
     <main className="min-w-0 flex-1 overflow-y-auto bg-bg" aria-label="Skills">
       <div className="mx-auto max-w-3xl p-8 max-md:p-4">
-        <div className="flex items-start justify-between gap-6">
+        <div className="flex items-start justify-between gap-6 max-md:flex-col max-md:gap-3">
           <div>
             <h1 className="text-lg font-semibold">Skills</h1>
             <p className="mt-1 max-w-xl text-sm leading-relaxed text-fg-2">

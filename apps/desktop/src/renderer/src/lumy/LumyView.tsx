@@ -181,18 +181,18 @@ function SlideDrawer({
           wide ? 'max-w-3xl' : 'max-w-2xl'
         }`}
       >
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3">
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-line px-4 py-3 max-md:pt-[calc(0.75rem+env(safe-area-inset-top))]">
           <h2 className="truncate text-sm font-semibold text-fg">{title}</h2>
           <button
             type="button"
             aria-label={`Fermer ${title}`}
             onClick={onClose}
-            className="grid size-9 shrink-0 place-items-center rounded-lg text-fg-2 transition hover:bg-panel-2 hover:text-fg"
+            className="grid size-9 shrink-0 place-items-center rounded-lg text-fg-2 transition hover:bg-panel-2 hover:text-fg max-md:size-10 pointer-coarse:size-10"
           >
             <IconClose />
           </button>
         </header>
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">{children}</div>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden max-md:pb-[env(safe-area-inset-bottom)]">{children}</div>
       </div>
     </div>
   );
@@ -529,7 +529,7 @@ export function LumyView() {
           title="Fil de discussion complet"
           data-testid="lumy-open-transcript"
           onClick={() => setDrawer(drawer === 'transcript' ? null : 'transcript')}
-          className={`grid size-8 place-items-center rounded-full transition [&_svg]:size-4 ${
+          className={`grid size-8 place-items-center rounded-full transition [&_svg]:size-4 max-md:size-10 pointer-coarse:size-10 ${
             drawer === 'transcript'
               ? 'bg-accent/18 text-accent'
               : 'text-fg-2 hover:bg-panel-3 hover:text-fg'
@@ -546,7 +546,7 @@ export function LumyView() {
           title="Missions, routines & espaces"
           data-testid="lumy-open-hub"
           onClick={() => setDrawer(drawer === 'hub' ? null : 'hub')}
-          className={`relative grid size-8 place-items-center rounded-full transition [&_svg]:size-4 ${
+          className={`relative grid size-8 place-items-center rounded-full transition [&_svg]:size-4 max-md:size-10 pointer-coarse:size-10 ${
             drawer === 'hub'
               ? 'bg-accent/18 text-accent'
               : 'text-fg-2 hover:bg-panel-3 hover:text-fg'
@@ -569,7 +569,7 @@ export function LumyView() {
           title="Apparence, identité & garde-fous"
           data-testid="lumy-open-settings"
           onClick={() => setDrawer(drawer === 'settings' ? null : 'settings')}
-          className={`grid size-8 place-items-center rounded-full transition [&_svg]:size-4 ${
+          className={`grid size-8 place-items-center rounded-full transition [&_svg]:size-4 max-md:size-10 pointer-coarse:size-10 ${
             drawer === 'settings'
               ? 'bg-accent/18 text-accent'
               : 'text-fg-2 hover:bg-panel-3 hover:text-fg'
@@ -581,7 +581,7 @@ export function LumyView() {
 
       {/* Corps principal : icône pure au centre, ou projection holographique + icône en compagnon */}
       <div
-        className={`relative z-10 flex min-h-0 flex-1 transition-all duration-500 ${
+        className={`relative z-10 flex min-h-0 flex-1 transition-all duration-500 max-md:pt-[calc(3.5rem+env(safe-area-inset-top))] ${
           stage
             ? 'flex-col gap-3 p-3.5 pt-14 lg:flex-row lg:gap-4 lg:p-4 lg:pt-4'
             : 'flex-col items-center justify-between px-4 pt-12 pb-6'

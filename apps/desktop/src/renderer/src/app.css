@@ -297,6 +297,42 @@
   select {
     font-size: 16px !important;
   }
+  /* Pas de délai de 300 ms ni de zoom au double-tap sur les contrôles. Couche `base` : `touch-none` doit
+     l'emporter sur ce qui se glisse ou se maintient (orbe, poignée du menu, « maintenir pour parler »). */
+  @layer base {
+    button,
+    a,
+    [role='button'],
+    [role='tab'] {
+      touch-action: manipulation;
+    }
+  }
+  /* Messages Markdown plus lisibles au pouce ; blocs de code et tableaux défilent au doigt. */
+  .md {
+    font-size: 0.96rem;
+    line-height: 1.65;
+  }
+  .md pre,
+  .md table {
+    -webkit-overflow-scrolling: touch;
+  }
+  /* Feuilles du bas (ConfirmDialog, aide, menu « Plus ») : même entrée que .lumy-sheet, mobile seulement. */
+  .mobile-sheet-in {
+    animation: lumy-sheet-in 0.26s var(--ease-out) both;
+  }
+  /* Encoche en paysage : le contenu ne passe pas sous les zones latérales sûres. */
+  @supports (padding: env(safe-area-inset-left)) {
+    #root {
+      padding-left: env(safe-area-inset-left);
+      padding-right: env(safe-area-inset-right);
+    }
+  }
+}
+
+@media (max-width: 767px) and (prefers-reduced-motion: reduce) {
+  .mobile-sheet-in {
+    animation: none;
+  }
 }
 
 /* ───────── Animations Lumy (orbe, bottom sheets) — désactivées si réduction des animations ───────── */
@@ -354,8 +390,11 @@
     opacity: 1;
   }
 }
-.lumy-sheet {
+@utility lumy-sheet {
   animation: lumy-sheet-in 0.26s var(--ease-out) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
 }
 
 /* Entrée douce de la projection holographique Lumy. */

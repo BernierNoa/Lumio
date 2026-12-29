@@ -52,7 +52,7 @@ export function LumyCaptureCard() {
   };
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex justify-center px-4">
+    <div className="pointer-events-none fixed inset-x-0 bottom-4 z-[60] flex justify-center px-4 max-md:bottom-[calc(4.5rem+env(safe-area-inset-bottom))] max-md:px-3">
       <div
         role="alertdialog"
         aria-labelledby="lumy-capture-title"

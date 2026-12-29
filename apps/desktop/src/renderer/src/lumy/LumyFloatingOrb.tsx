@@ -8,6 +8,7 @@ import {
 import { useChat, useRuntime, useVoice } from '../chat/runtime';
 import { navigate, type Route } from '../router';
 import { IconClose, IconMic } from '../shell/icons';
+import { useIsMobile } from '../shell/mobile';
 import type { VoicePhase } from '../voice/voice-controller';
 import { useLumy } from './hooks';
 import { LumyOrb } from './LumyOrb';
@@ -88,6 +89,7 @@ export function LumyFloatingOrb({ route }: { route: Route }) {
   const liveTranscript = useVoice((s) => s.liveTranscript);
   const liveReply = useVoice((s) => s.liveReply);
   const voiceError = useVoice((s) => s.error);
+  const isMobile = useIsMobile();
 
   const [orbY, setOrbY] = useState(readOrbY);
   const [clickError, setClickError] = useState<string | null>(null);
@@ -223,10 +225,14 @@ export function LumyFloatingOrb({ route }: { route: Route }) {
       data-testid="lumy-floating-orb"
       data-mode={mode}
       className="fixed right-0 z-30 flex -translate-y-1/2 items-center gap-2"
-      style={{ top: `min(${orbY * 100}%, calc(100% - 5rem))` }}
+      style={{
+        top: isMobile
+          ? `min(${orbY * 100}%, calc(100% - 7rem - env(safe-area-inset-bottom)))`
+          : `min(${orbY * 100}%, calc(100% - 5rem))`,
+      }}
     >
       {hasBubble && (
-        <div className="flex max-w-[18rem] flex-col gap-2 rounded-2xl border border-line-strong bg-panel/95 p-3 text-xs shadow-[var(--shadow-pop)] backdrop-blur-md">
+        <div className="flex max-w-[18rem] flex-col gap-2 rounded-2xl border border-line-strong bg-panel/95 p-3 text-xs shadow-[var(--shadow-pop)] backdrop-blur-md max-md:max-w-[calc(100vw-4.5rem)]">
           <div role="status" className="space-y-1.5">
             {voiceActive && ask === null && (
               <p className="font-medium text-fg">{voiceLabel(phase, muted, ptt, pttPressed)}</p>
@@ -257,7 +263,7 @@ export function LumyFloatingOrb({ route }: { route: Route }) {
                   <button
                     type="button"
                     onClick={() => void voice.answerAsk('approved')}
-                    className="rounded-lg bg-accent px-3 py-1 font-medium text-ink"
+                    className="rounded-lg bg-accent px-3 py-1 font-medium text-ink max-md:min-h-10 max-md:px-3"
                   >
                     Oui
                   </button>
@@ -265,7 +271,7 @@ export function LumyFloatingOrb({ route }: { route: Route }) {
                 <button
                   type="button"
                   onClick={() => void voice.answerAsk('rejected')}
-                  className="rounded-lg border border-line-strong px-3 py-1 font-medium text-fg hover:bg-panel-3"
+                  className="rounded-lg border border-line-strong px-3 py-1 font-medium text-fg hover:bg-panel-3 max-md:min-h-10 max-md:px-3"
                 >
                   Non
                 </button>
@@ -279,7 +285,7 @@ export function LumyFloatingOrb({ route }: { route: Route }) {
                   navigate('code');
                   if (sessionId !== null) void controller.selectCode(sessionId);
                 }}
-                className="rounded-lg px-2 py-1 font-medium text-accent hover:bg-panel-3"
+                className="rounded-lg px-2 py-1 font-medium text-accent hover:bg-panel-3 max-md:min-h-10 max-md:px-3"
               >
                 Voir la session
               </button>
@@ -287,7 +293,7 @@ export function LumyFloatingOrb({ route }: { route: Route }) {
               <button
                 type="button"
                 onClick={() => navigate('lumy')}
-                className="rounded-lg px-2 py-1 font-medium text-accent hover:bg-panel-3"
+                className="rounded-lg px-2 py-1 font-medium text-accent hover:bg-panel-3 max-md:min-h-10 max-md:px-3"
               >
                 Ouvrir Lumy
               </button>
@@ -297,7 +303,7 @@ export function LumyFloatingOrb({ route }: { route: Route }) {
                 type="button"
                 aria-label="Arrêter la voix de Lumy"
                 onClick={() => voice.stopLumyVoice()}
-                className="shrink-0 rounded-lg p-1 text-fg-2 hover:bg-panel-3 hover:text-fg"
+                className="shrink-0 rounded-lg p-1 text-fg-2 hover:bg-panel-3 hover:text-fg max-md:grid max-md:size-10 max-md:place-items-center"
               >
                 <IconClose />
               </button>
@@ -307,7 +313,7 @@ export function LumyFloatingOrb({ route }: { route: Route }) {
                 type="button"
                 aria-label="Masquer la confirmation"
                 onClick={() => setDismissedApprovalId(visibleApproval.id)}
-                className="shrink-0 rounded-lg p-1 text-fg-2 hover:bg-panel-3 hover:text-fg"
+                className="shrink-0 rounded-lg p-1 text-fg-2 hover:bg-panel-3 hover:text-fg max-md:grid max-md:size-10 max-md:place-items-center"
               >
                 <IconClose />
               </button>

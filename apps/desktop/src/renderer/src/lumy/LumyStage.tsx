@@ -175,7 +175,7 @@ function StepNavigator({
           aria-label="Étape précédente"
           disabled={activeStep <= 0}
           onClick={() => onStep(activeStep - 1)}
-          className="grid size-8 shrink-0 place-items-center rounded-lg border border-line text-fg-2 transition hover:border-accent/50 hover:text-fg disabled:opacity-35"
+          className="grid size-8 shrink-0 place-items-center rounded-lg border border-line text-fg-2 transition hover:border-accent/50 hover:text-fg disabled:opacity-35 max-md:size-10 pointer-coarse:size-10"
         >
           <span className="rotate-180">
             <IconChevron />
@@ -197,7 +197,7 @@ function StepNavigator({
           aria-label="Étape suivante"
           disabled={activeStep >= steps.length - 1}
           onClick={() => onStep(activeStep + 1)}
-          className="grid size-8 shrink-0 place-items-center rounded-lg border border-line text-fg-2 transition hover:border-accent/50 hover:text-fg disabled:opacity-35"
+          className="grid size-8 shrink-0 place-items-center rounded-lg border border-line text-fg-2 transition hover:border-accent/50 hover:text-fg disabled:opacity-35 max-md:size-10 pointer-coarse:size-10"
         >
           <IconChevron />
         </button>

@@ -18,7 +18,7 @@ import { OrchestratorConfigModal } from './OrchestratorConfigModal';
 import { OrchestratorPanel } from './OrchestratorPanel';
 import { ProjectList } from './ProjectList';
 import { TodoPanel } from './TodoPanel';
-import { IconCode, IconKanban } from '../shell/icons';
+import { IconCheck, IconClose, IconCode, IconFlow, IconKanban } from '../shell/icons';
 import { paneClasses, useIsMobile, useMobilePane, useOpenDetailOn } from '../shell/mobile';
 import { latestTodos } from './tools';
 import {
@@ -77,6 +77,8 @@ export function CodeView() {
   );
   const [sideTab, setSideTab] = useState<'orchestrator' | 'todos'>('orchestrator');
   const [orchConfigOpen, setOrchConfigOpen] = useState(false);
+  /** Mobile uniquement : tiroir Orchestrateur / Tâches (le panneau latéral est caché sous md). */
+  const [mobileSideOpen, setMobileSideOpen] = useState(false);
   const projectId = useChat((s) =>
     s.selectedCodeId ? (s.sessions[s.selectedCodeId]?.projectId ?? null) : null,
   );
@@ -114,7 +116,8 @@ export function CodeView() {
 
   // Le panneau latéral s'affiche si la session a un plan TodoWrite OU si le mode Orchestrateur est actif / utilisé.
   const activeSession = selectedCodeId ? sessions[selectedCodeId] : undefined;
-  const hasTodos = latestTodos(events ?? []).length > 0;
+  const todoCount = latestTodos(events ?? []).length;
+  const hasTodos = todoCount > 0;
   const hasOrchestrator =
     Boolean(activeSession?.orchestratorEnabled) ||
     Boolean(
@@ -129,6 +132,16 @@ export function CodeView() {
   }, [settings, providers]);
   const effectiveSideTab =
     hasOrchestrator && hasTodos ? sideTab : hasOrchestrator ? 'orchestrator' : 'todos';
+  const sideOpen = hasTodos || hasOrchestrator;
+  const orchTasks = orchestratorState?.tasks ?? [];
+  const sideBadge =
+    effectiveSideTab === 'orchestrator'
+      ? orchTasks.length > 0
+        ? `${orchTasks.filter((t) => t.status === 'completed').length}/${orchTasks.length}`
+        : null
+      : todoCount > 0
+        ? String(todoCount)
+        : null;
   const paneCount = workspace.panes.length;
   const ratios = normalizeRatios(workspace.ratios, paneCount);
   const canSplit = paneCount < MAX_CODE_PANES;
@@ -250,6 +263,60 @@ export function CodeView() {
     </div>
   ) : null;
 
+  /** Contenu du panneau latéral (onglets + Orchestrateur ou Tâches), partagé entre l'aside desktop et le tiroir mobile. */
+  const sideBody = (
+    <>
+      {hasOrchestrator && hasTodos && (
+        <div
+          role="tablist"
+          aria-label="Vues du panneau latéral"
+          className="flex shrink-0 border-b border-line/70 px-2 pt-2"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={effectiveSideTab === 'orchestrator'}
+            onClick={() => setSideTab('orchestrator')}
+            className={`flex-1 border-b-2 px-2 py-1.5 text-xs font-medium transition ${
+              effectiveSideTab === 'orchestrator'
+                ? 'border-accent text-accent'
+                : 'border-transparent text-fg-2 hover:text-fg'
+            }`}
+          >
+            Orchestrateur
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={effectiveSideTab === 'todos'}
+            onClick={() => setSideTab('todos')}
+            className={`flex-1 border-b-2 px-2 py-1.5 text-xs font-medium transition ${
+              effectiveSideTab === 'todos'
+                ? 'border-accent text-accent'
+                : 'border-transparent text-fg-2 hover:text-fg'
+            }`}
+          >
+            Tâches
+          </button>
+        </div>
+      )}
+      {effectiveSideTab === 'orchestrator' && activeSession ? (
+        <OrchestratorPanel
+          state={orchestratorState}
+          enabled={Boolean(activeSession.orchestratorEnabled)}
+          activeWorkerCount={activeWorkerCount}
+          onConfigure={() => setOrchConfigOpen(true)}
+          onStopRun={(runId) => void controller.stopOrchestratorRun(activeSession.id, runId)}
+          onClear={() => void controller.clearOrchestrator(activeSession.id)}
+        />
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <TodoPanel events={events} />
+        </div>
+      )}
+    </>
+  );
+
   return (
     <>
       {(!projectsCollapsed || mobile) && (
@@ -284,6 +351,22 @@ export function CodeView() {
           </div>
         ) : (
           <>
+            {sideOpen && !panelOpen && (
+              <div className="flex shrink-0 justify-end px-2.5 pt-2 md:hidden">
+                <button
+                  type="button"
+                  data-testid="mobile-side-panel-btn"
+                  aria-haspopup="dialog"
+                  aria-expanded={mobileSideOpen}
+                  onClick={() => setMobileSideOpen(true)}
+                  className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line/85 bg-panel-2/95 px-3 text-xs font-medium text-fg shadow-xs transition hover:border-accent/50 [&_svg]:size-3.5 [&_svg]:text-accent"
+                >
+                  {effectiveSideTab === 'orchestrator' ? <IconFlow /> : <IconCheck />}
+                  {effectiveSideTab === 'orchestrator' ? 'Orchestrateur' : 'Tâches'}
+                  {sideBadge && <span className="font-mono text-[10px] text-fg-2">{sideBadge}</span>}
+                </button>
+              </div>
+            )}
             <div
               className={`studio-pane flex min-h-0 flex-1 overflow-hidden ${mobile && panelOpen ? 'hidden' : ''}`}
             >
@@ -324,64 +407,47 @@ export function CodeView() {
                   </Fragment>
                 ))}
               </div>
-              {(hasTodos || hasOrchestrator) && (
+              {sideOpen && (
                 <aside
                   aria-label="Panneau latéral"
                   className="flex w-[310px] shrink-0 flex-col overflow-hidden border-l border-line/70 bg-panel max-md:hidden"
                 >
-                  {hasOrchestrator && hasTodos && (
-                    <div
-                      role="tablist"
-                      aria-label="Vues du panneau latéral"
-                      className="flex shrink-0 border-b border-line/70 px-2 pt-2"
-                    >
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={effectiveSideTab === 'orchestrator'}
-                        onClick={() => setSideTab('orchestrator')}
-                        className={`flex-1 border-b-2 px-2 py-1.5 text-xs font-medium transition ${
-                          effectiveSideTab === 'orchestrator'
-                            ? 'border-accent text-accent'
-                            : 'border-transparent text-fg-2 hover:text-fg'
-                        }`}
-                      >
-                        Orchestrateur
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={effectiveSideTab === 'todos'}
-                        onClick={() => setSideTab('todos')}
-                        className={`flex-1 border-b-2 px-2 py-1.5 text-xs font-medium transition ${
-                          effectiveSideTab === 'todos'
-                            ? 'border-accent text-accent'
-                            : 'border-transparent text-fg-2 hover:text-fg'
-                        }`}
-                      >
-                        Tâches
-                      </button>
-                    </div>
-                  )}
-                  {effectiveSideTab === 'orchestrator' && activeSession ? (
-                    <OrchestratorPanel
-                      state={orchestratorState}
-                      enabled={Boolean(activeSession.orchestratorEnabled)}
-                      activeWorkerCount={activeWorkerCount}
-                      onConfigure={() => setOrchConfigOpen(true)}
-                      onStopRun={(runId) =>
-                        void controller.stopOrchestratorRun(activeSession.id, runId)
-                      }
-                      onClear={() => void controller.clearOrchestrator(activeSession.id)}
-                    />
-                  ) : (
-                    <div className="min-h-0 flex-1 overflow-y-auto">
-                      <TodoPanel events={events} />
-                    </div>
-                  )}
+                  {sideBody}
                 </aside>
               )}
             </div>
+            {mobileSideOpen && sideOpen && (
+              <div
+                data-testid="mobile-side-panel-sheet"
+                className="fixed inset-0 z-50 flex items-end bg-bg/70 backdrop-blur-[2px] lumio-fade md:hidden"
+                onClick={() => setMobileSideOpen(false)}
+              >
+                <div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label="Orchestrateur et tâches"
+                  className="lumy-sheet flex max-h-[82dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-line-strong bg-panel pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow-pop)]"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="relative flex shrink-0 items-center justify-end px-2 pt-2">
+                    <span
+                      aria-hidden
+                      className="pointer-events-none absolute top-2 left-1/2 h-1 w-10 -translate-x-1/2 rounded-full bg-line-strong"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setMobileSideOpen(false)}
+                      aria-label="Fermer le panneau"
+                      data-testid="mobile-side-panel-close"
+                      className="flex size-10 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg [&_svg]:size-4"
+                    >
+                      <IconClose />
+                    </button>
+                  </div>
+                  <div className="flex min-h-0 flex-1 flex-col">{sideBody}</div>
+                </div>
+              </div>
+            )}
             {/* Le panneau occupe toute la largeur de la zone : le diff côte à côte et le terminal ont besoin de place. */}
             <BottomPanel projectId={projectId} projectName={activeProjectName} />
             {orchConfigOpen && activeSession && (

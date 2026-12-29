@@ -8,6 +8,7 @@ interface Entry {
   fit: FitAddon;
   /** Élément persistant : détaché de l'écran quand l'onglet est caché, mais l'historique reste dans xterm. */
   host: HTMLDivElement;
+  onInput: (data: string) => void;
 }
 
 const entries = new Map<string, Entry>();
@@ -41,6 +42,7 @@ export const xtermHost: TerminalHost & {
   unmount(id: string): void;
   fit(id: string): void;
   focus(id: string): void;
+  sendInput(id: string, data: string): void;
   refreshTheme(): void;
 } = {
   create(info, handlers) {
@@ -88,7 +90,7 @@ export const xtermHost: TerminalHost & {
       // Coller (Ctrl+V / Ctrl+Maj+V) : l'événement `paste` natif est géré par xterm.
       return true;
     });
-    entries.set(info.id, { term, fit, host });
+    entries.set(info.id, { term, fit, host, onInput: handlers.onInput });
   },
   has: (id) => entries.has(id),
   write(id, data) {
@@ -136,6 +138,9 @@ export const xtermHost: TerminalHost & {
   },
   focus(id) {
     entries.get(id)?.term.focus();
+  },
+  sendInput(id, data) {
+    entries.get(id)?.onInput(data);
   },
   refreshTheme() {
     if (entries.size === 0 || typeof document === 'undefined') return;

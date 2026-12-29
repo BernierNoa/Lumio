@@ -75,7 +75,7 @@ function Welcome({ view }: { view: Exclude<ReturnType<typeof welcomeView>, { kin
   const notFound = check.state === 'not_found';
   return (
     <main
-      className="flex min-w-0 flex-1 flex-col items-center overflow-y-auto bg-bg px-6 py-12"
+      className="flex min-w-0 flex-1 flex-col items-center overflow-y-auto bg-bg px-6 py-12 max-md:p-4 max-md:pt-[max(1.5rem,env(safe-area-inset-top))]"
       data-testid="welcome"
       aria-label="Bienvenue dans Lumio"
     >
@@ -137,6 +137,7 @@ function Welcome({ view }: { view: Exclude<ReturnType<typeof welcomeView>, { kin
             variant="ghost"
             onClick={() => setTerminal((t) => !t)}
             data-testid="welcome-terminal"
+            className="max-md:min-h-11"
           >
             {terminal ? 'Masquer le terminal' : 'Ouvrir le terminal'}
           </Button>
@@ -147,6 +148,7 @@ function Welcome({ view }: { view: Exclude<ReturnType<typeof welcomeView>, { kin
             }}
             disabled={view.rechecking}
             data-testid="welcome-recheck"
+            className="max-md:min-h-11"
           >
             {view.rechecking ? 'Vérification…' : 'Revérifier'}
           </Button>

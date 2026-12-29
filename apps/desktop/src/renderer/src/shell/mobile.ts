@@ -1,4 +1,10 @@
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import type { Route } from '../router';
 
 /**
@@ -68,10 +74,123 @@ const MOBILE_QUERY = '(max-width: 767px)';
 export function useIsMobile(): boolean {
   return useSyncExternalStore(
     (cb) => {
+      if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+        return () => undefined;
+      }
       const mq = window.matchMedia(MOBILE_QUERY);
       mq.addEventListener('change', cb);
       return () => mq.removeEventListener('change', cb);
     },
-    () => window.matchMedia(MOBILE_QUERY).matches,
+    () =>
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia(MOBILE_QUERY).matches
+        : false,
   );
+}
+
+/** Seuils des gestes tactiles (px). */
+const EDGE_START_PX = 28;
+const EDGE_SWIPE_MIN_DX = 68;
+const EDGE_SWIPE_MAX_DY = 48;
+const SHEET_DISMISS_PX = 72;
+
+const isNarrowViewport = (): boolean =>
+  typeof window !== 'undefined' && (window.matchMedia?.(MOBILE_QUERY).matches ?? false);
+
+const paneOf = (route: Route): MobilePane => panes.get(route) ?? 'list';
+
+/**
+ * Glissement depuis le bord gauche (≤ 28 px) vers la droite : revient à la liste d'une page en deux colonnes
+ * (geste « retour » iOS). Ne se déclenche qu'en mobile tactile, et seulement quand le détail est affiché.
+ */
+export function useEdgeSwipeBack(route: Route): void {
+  useEffect(() => {
+    if (!MASTER_DETAIL[route]) return;
+    let start: { x: number; y: number } | null = null;
+
+    const onStart = (e: TouchEvent) => {
+      const t = e.touches[0];
+      start =
+        t && t.clientX <= EDGE_START_PX && isNarrowViewport() && paneOf(route) === 'detail'
+          ? { x: t.clientX, y: t.clientY }
+          : null;
+    };
+    const onEnd = (e: TouchEvent) => {
+      const s = start;
+      start = null;
+      const t = e.changedTouches[0];
+      if (!s || !t || !isNarrowViewport()) return;
+      const dx = t.clientX - s.x;
+      const dy = t.clientY - s.y;
+      if (
+        dx >= EDGE_SWIPE_MIN_DX &&
+        Math.abs(dy) < EDGE_SWIPE_MAX_DY &&
+        paneOf(route) === 'detail'
+      ) {
+        setMobilePane(route, 'list');
+      }
+    };
+    const onCancel = () => {
+      start = null;
+    };
+
+    window.addEventListener('touchstart', onStart, { passive: true });
+    window.addEventListener('touchend', onEnd, { passive: true });
+    window.addEventListener('touchcancel', onCancel, { passive: true });
+    return () => {
+      window.removeEventListener('touchstart', onStart);
+      window.removeEventListener('touchend', onEnd);
+      window.removeEventListener('touchcancel', onCancel);
+    };
+  }, [route]);
+}
+
+/**
+ * Glisser vers le bas pour fermer une feuille (bottom sheet). Appliquer `handlers` sur une poignée à
+ * `touch-none` ; `dragY` est le décalage à appliquer (transform) pendant le geste, et revient à 0 sinon.
+ */
+export function useSwipeToDismiss(onDismiss: () => void): {
+  dragY: number;
+  dragging: boolean;
+  handlers: {
+    onPointerDown: (e: ReactPointerEvent<HTMLElement>) => void;
+    onPointerMove: (e: ReactPointerEvent<HTMLElement>) => void;
+    onPointerUp: (e: ReactPointerEvent<HTMLElement>) => void;
+    onPointerCancel: () => void;
+  };
+} {
+  const [dragY, setDragY] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const drag = useRef<{ id: number; y: number } | null>(null);
+
+  const reset = () => {
+    drag.current = null;
+    setDragging(false);
+    setDragY(0);
+  };
+
+  return {
+    dragY,
+    dragging,
+    handlers: {
+      onPointerDown: (e) => {
+        drag.current = { id: e.pointerId, y: e.clientY };
+        setDragging(true);
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      },
+      onPointerMove: (e) => {
+        const d = drag.current;
+        if (!d || d.id !== e.pointerId) return;
+        setDragY(Math.max(0, e.clientY - d.y));
+      },
+      onPointerUp: (e) => {
+        const d = drag.current;
+        if (!d || d.id !== e.pointerId) return;
+        const dy = Math.max(0, e.clientY - d.y);
+        reset();
+        if (dy >= SHEET_DISMISS_PX) onDismiss();
+      },
+      onPointerCancel: reset,
+    },
+  };
 }

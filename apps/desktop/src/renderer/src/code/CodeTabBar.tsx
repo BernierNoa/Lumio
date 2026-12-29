@@ -136,7 +136,7 @@ export function CodeTabBar({
       <div
         role="tablist"
         aria-label={`Onglets du volet ${paneIndex + 1}`}
-        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+        className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto max-md:[scrollbar-width:none]"
       >
         {pane.tabs.length === 0 ? (
           <span className="px-2 text-xs text-fg-2">
@@ -177,7 +177,7 @@ export function CodeTabBar({
                 data-testid="code-tab"
                 data-session-id={sid}
                 data-active={selected || undefined}
-                className={`group/tab relative flex h-8 max-w-[240px] min-w-[7rem] shrink-0 items-center gap-1.5 rounded-[10px] border px-2.5 text-xs transition ${
+                className={`group/tab relative flex h-8 max-md:min-h-10 max-w-[240px] min-w-[7rem] shrink-0 items-center gap-1.5 rounded-[10px] border px-2.5 text-xs transition ${
                   selected
                     ? isActivePane
                       ? 'border-line-strong/90 bg-bg text-fg shadow-xs'
@@ -219,10 +219,10 @@ export function CodeTabBar({
                     e.stopPropagation();
                     store.actions.closeCodeTab(pane.id, sid);
                   }}
-                  className={`flex size-4 shrink-0 items-center justify-center rounded text-fg-2 transition hover:bg-panel-3 hover:text-fg ${
+                  className={`flex size-4 shrink-0 items-center justify-center rounded text-fg-2 transition hover:bg-panel-3 hover:text-fg max-md:size-8 ${
                     selected
-                      ? 'opacity-70 hover:opacity-100'
-                      : 'opacity-0 pointer-coarse:opacity-100 group-focus-within/tab:opacity-100 group-hover/tab:opacity-100'
+                      ? 'opacity-70 hover:opacity-100 max-md:opacity-100'
+                      : 'opacity-0 pointer-coarse:opacity-100 max-md:opacity-100 group-focus-within/tab:opacity-100 group-hover/tab:opacity-100'
                   }`}
                 >
                   <span className="scale-75">
@@ -248,7 +248,7 @@ export function CodeTabBar({
               targetPaneId: pane.id,
             });
           }}
-          className="flex size-7 items-center justify-center rounded-md text-fg-2 transition hover:bg-panel-3 hover:text-accent disabled:opacity-40"
+          className="flex size-7 items-center justify-center rounded-md text-fg-2 transition hover:bg-panel-3 hover:text-accent disabled:opacity-40 max-md:size-10"
         >
           <IconPlus />
         </button>
@@ -271,7 +271,7 @@ export function CodeTabBar({
             title="Fermer ce volet"
             data-testid="code-pane-close"
             onClick={() => store.actions.closeCodePane(pane.id)}
-            className="flex size-7 items-center justify-center rounded-md text-fg-2 transition hover:bg-panel-3 hover:text-danger"
+            className="flex size-7 items-center justify-center rounded-md text-fg-2 transition hover:bg-panel-3 hover:text-danger max-md:size-10"
           >
             <IconClose />
           </button>

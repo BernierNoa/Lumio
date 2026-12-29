@@ -4,6 +4,7 @@ import { UpdateBanner } from './app/update';
 import { TitleBar } from './shell/TitleBar';
 import { MobileTabBar } from './shell/MobileTabBar';
 import { useTopBarCollapsed } from './shell/topbar-state';
+import { useEdgeSwipeBack } from './shell/mobile';
 import { isWeb } from './host/web-host';
 import { ChatRuntimeProvider, useChat, useRuntime, LUMY_NOTIFICATION } from './chat/runtime';
 import { applyTheme } from './app/theme';
@@ -101,6 +102,7 @@ export function App() {
   useEffect(() => {
     document.documentElement.dataset['accent'] = ACCENT[route];
   }, [route]);
+  useEdgeSwipeBack(route);
 
   const singlePane = SINGLE_PANE_ROUTES.has(route);
   const topBarCollapsed = useTopBarCollapsed();

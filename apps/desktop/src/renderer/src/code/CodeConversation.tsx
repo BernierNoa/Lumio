@@ -353,7 +353,7 @@ export function CodeConversation({
     <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-bg" aria-label="Session de code">
       {!embedded && (
         <header
-          className={`flex shrink-0 items-center gap-2 border-b border-line/60 bg-panel/35 ${
+          className={`flex shrink-0 items-center gap-2 border-b border-line/60 bg-panel/35 max-md:gap-1 max-md:px-2.5 ${
             compact ? 'h-8.5 px-3' : 'h-9 px-4'
           }`}
         >
@@ -365,7 +365,7 @@ export function CodeConversation({
             )}
             {session.branch && (
               <span
-                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line/80 bg-panel-2/80 px-2 py-0.5 font-mono text-[10.5px] text-accent [&_svg]:size-3"
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line/80 bg-panel-2/80 px-2 py-0.5 font-mono text-[10.5px] text-accent max-md:max-w-[6.5rem] [&_svg]:size-3"
                 data-testid="session-branch"
               >
                 <IconBranch />
@@ -518,7 +518,7 @@ export function CodeConversation({
                             onClick={() => setRewindTarget(cp)}
                             data-testid="checkpoint-rewind-btn"
                             title="Revenir aux fichiers et à la conversation juste avant ce message"
-                            className="rounded px-1.5 py-0.5 text-[11px] text-fg-2 opacity-0 transition group-hover/msg:opacity-100 hover:bg-panel-3 hover:text-fg focus-visible:opacity-100"
+                            className="rounded px-1.5 py-0.5 text-[11px] text-fg-2 opacity-0 transition group-hover/msg:opacity-100 pointer-coarse:opacity-100 max-md:min-h-9 max-md:px-2.5 max-md:opacity-100 hover:bg-panel-3 hover:text-fg focus-visible:opacity-100"
                           >
                             ↺ Revenir ici
                           </button>

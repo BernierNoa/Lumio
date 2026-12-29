@@ -165,7 +165,7 @@ export function KanbanBoard({
               value={effectiveProjectId}
               onChange={(e) => onSelectProject(e.target.value)}
               data-testid="kanban-project-select"
-              className="h-8 max-w-[200px] truncate rounded-lg border border-line bg-panel-2 px-2.5 text-sm font-semibold text-fg"
+              className="h-8 max-w-[200px] truncate rounded-lg border border-line bg-panel-2 px-2.5 text-sm font-semibold text-fg max-md:min-h-10 max-md:text-base"
             >
               {projectList.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -211,6 +211,7 @@ export function KanbanBoard({
             size="sm"
             disabled={offline || !activeProject.available}
             data-testid="kanban-toggle-queue"
+            className="max-md:min-h-10"
             onClick={() =>
               void kanban.setQueue(effectiveProjectId, { queueActive: !queue.queueActive })
             }
@@ -224,6 +225,7 @@ export function KanbanBoard({
             size="sm"
             disabled={offline}
             data-testid="kanban-new-task"
+            className="max-md:min-h-10"
             onClick={() => setEditingTask('new')}
           >
             <IconPlus />
@@ -237,7 +239,7 @@ export function KanbanBoard({
             aria-label="Configurer la file autonome du projet"
             title="Configuration : vérification, parallélisme, webhook GitHub"
             data-testid="kanban-config-open"
-            className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel-2 px-2.5 text-xs text-fg-2 transition hover:border-line-strong hover:text-fg disabled:opacity-40"
+            className="flex h-8 items-center gap-1.5 rounded-lg border border-line bg-panel-2 px-2.5 text-xs text-fg-2 transition hover:border-line-strong hover:text-fg disabled:opacity-40 max-md:min-h-10"
           >
             <IconSettings />
             <span className="max-sm:hidden">Config</span>
@@ -262,7 +264,7 @@ export function KanbanBoard({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setMobileCol(col.id)}
-                className={`flex flex-col items-center rounded-lg px-1 py-1 text-[11px] font-medium transition ${
+                className={`flex flex-col items-center rounded-lg px-1 py-1 text-[11px] font-medium transition max-md:min-h-10 max-md:justify-center max-md:px-3 ${
                   active ? 'bg-panel-3 text-accent' : 'text-fg-2 hover:text-fg'
                 }`}
               >

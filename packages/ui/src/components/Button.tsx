@@ -15,8 +15,8 @@ const variants: Record<ButtonVariant, string> = {
 };
 
 const sizes: Record<ButtonSize, string> = {
-  sm: 'h-7.5 px-2.5 text-xs',
-  md: 'h-9 px-3.5 text-[13px]',
+  sm: 'h-7.5 px-2.5 text-xs max-md:min-h-9',
+  md: 'h-9 px-3.5 text-[13px] max-md:min-h-10',
 };
 
 export interface ButtonProps extends ComponentPropsWithRef<'button'> {

@@ -96,7 +96,7 @@ export function HistoryPanel({ projectId, visible }: { projectId: string; visibl
               type="button"
               disabled={git?.logLoading}
               onClick={() => void panel.loadLog(projectId, true)}
-              className="w-full rounded-md border border-line py-1 text-xs text-fg-2 hover:text-fg disabled:opacity-50"
+              className="w-full rounded-md border border-line py-1 text-xs text-fg-2 hover:text-fg disabled:opacity-50 max-md:min-h-10"
               data-testid="git-log-more"
             >
               {git?.logLoading ? 'Chargement…' : 'Commits plus anciens'}
@@ -202,7 +202,7 @@ function CommitRow({
         type="button"
         onClick={onClick}
         aria-current={selected}
-        className={`flex w-full gap-2.5 pr-3 pl-2 text-left ${selected ? 'bg-panel-3' : 'hover:bg-panel-3'}`}
+        className={`flex w-full gap-2.5 pr-3 pl-2 text-left max-md:min-h-10 ${selected ? 'bg-panel-3' : 'hover:bg-panel-3'}`}
       >
         <span aria-hidden className="relative flex w-4 shrink-0 justify-center">
           <span

@@ -156,7 +156,7 @@ function SessionRow({
         </button>
       )}
       {!editing && (
-        <div className="absolute top-1.5 right-1 hidden gap-0 rounded-md border border-line/70 bg-panel-3/95 p-0.5 shadow-xs group-focus-within/row:flex group-hover/row:flex pointer-coarse:static pointer-coarse:flex pointer-coarse:shrink-0 pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:shadow-none [&_svg]:size-3.5">
+        <div className="absolute top-1.5 right-1 hidden gap-0 rounded-md border border-line/70 bg-panel-3/95 p-0.5 shadow-xs group-focus-within/row:flex group-hover/row:flex max-md:flex pointer-coarse:static pointer-coarse:flex pointer-coarse:shrink-0 pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:shadow-none [&_svg]:size-3.5">
           <button
             type="button"
             aria-label={`Ouvrir « ${session.title} » côte à côte`}
@@ -174,7 +174,7 @@ function SessionRow({
               setDraft(session.title);
               setEditing(true);
             }}
-            className="rounded p-1 text-fg-2 hover:bg-panel hover:text-fg"
+            className="rounded p-1 text-fg-2 hover:bg-panel hover:text-fg max-md:size-9 max-md:flex max-md:items-center max-md:justify-center"
           >
             <IconPencil />
           </button>
@@ -185,7 +185,7 @@ function SessionRow({
             }
             disabled={busy}
             onClick={() => void controller.archive(session.id, !archived)}
-            className="rounded p-1 text-fg-2 hover:bg-panel hover:text-fg disabled:opacity-40"
+            className="rounded p-1 text-fg-2 hover:bg-panel hover:text-fg disabled:opacity-40 max-md:size-9 max-md:flex max-md:items-center max-md:justify-center"
           >
             <IconArchive />
           </button>
@@ -193,7 +193,7 @@ function SessionRow({
             type="button"
             aria-label={`Supprimer « ${session.title} »`}
             onClick={() => setConfirming(true)}
-            className="rounded p-1 text-fg-2 hover:bg-panel hover:text-danger"
+            className="rounded p-1 text-fg-2 hover:bg-panel hover:text-danger max-md:size-9 max-md:flex max-md:items-center max-md:justify-center"
           >
             <IconTrash />
           </button>
@@ -221,14 +221,14 @@ function ProjectSettings({ project, onClose }: { project: ProjectInfo; onClose: 
   const [confirming, setConfirming] = useState(false);
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade max-md:items-end max-md:p-0"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={`Réglages du projet ${project.name}`}
-        className="w-full max-w-md rounded-2xl border border-line-strong bg-panel lumio-pop p-5 shadow-[var(--shadow-pop)]"
+        className="w-full max-w-md rounded-2xl border border-line-strong bg-panel lumio-pop p-5 shadow-[var(--shadow-pop)] max-md:max-h-[90dvh] max-md:overflow-y-auto max-md:rounded-t-2xl max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pb-[calc(env(safe-area-inset-bottom)+1.25rem)] max-md:[animation:lumy-sheet-in_0.26s_var(--ease-out)_both]"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.key === 'Escape' && onClose()}
       >
@@ -417,7 +417,7 @@ function ProjectBlock({
           );
         })()}
         <div
-          className={`flex items-center gap-0.5 rounded-lg border border-line/85 bg-panel/95 p-0.5 shadow-xs backdrop-blur-xs transition-opacity pointer-coarse:static pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:opacity-100 pointer-coarse:shadow-none ${
+          className={`flex items-center gap-0.5 rounded-lg border border-line/85 bg-panel/95 p-0.5 shadow-xs backdrop-blur-xs transition-opacity pointer-coarse:static pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:opacity-100 max-md:opacity-100 pointer-coarse:shadow-none ${
             (codeViewMode === 'kanban' && kanbanProjectId === project.id) || project.queueActive
               ? 'opacity-100'
               : 'absolute right-2.5 opacity-0 group-focus-within/proj:opacity-100 group-hover/proj:opacity-100'
@@ -436,7 +436,7 @@ function ProjectBlock({
               store.actions.setCodeViewMode('kanban', project.id);
               openMobileDetail('code');
             }}
-            className={`relative rounded-md p-1 transition hover:bg-panel-3 hover:text-accent ${
+            className={`relative rounded-md p-1 transition hover:bg-panel-3 hover:text-accent max-md:size-9 max-md:flex max-md:items-center max-md:justify-center ${
               codeViewMode === 'kanban' && kanbanProjectId === project.id
                 ? 'bg-panel-3 text-accent'
                 : project.queueActive
@@ -464,7 +464,7 @@ function ProjectBlock({
                   useWorktree: true,
                 })
               }
-              className="rounded-md p-1 text-fg-2 transition hover:bg-panel-3 hover:text-accent disabled:opacity-40"
+              className="rounded-md p-1 text-fg-2 transition hover:bg-panel-3 hover:text-accent disabled:opacity-40 max-md:size-9 max-md:flex max-md:items-center max-md:justify-center"
             >
               <IconBranch />
             </button>
@@ -477,7 +477,7 @@ function ProjectBlock({
             onClick={() =>
               void controller.newCodeSession(project.id, undefined, newProvider, newModel)
             }
-            className="rounded-md p-1 text-fg-2 transition hover:bg-panel-3 hover:text-accent disabled:opacity-40"
+            className="rounded-md p-1 text-fg-2 transition hover:bg-panel-3 hover:text-accent disabled:opacity-40 max-md:size-9 max-md:flex max-md:items-center max-md:justify-center"
           >
             <IconPlus />
           </button>
@@ -485,7 +485,7 @@ function ProjectBlock({
             type="button"
             aria-label={`Réglages du projet ${project.name}`}
             onClick={() => setSettings(true)}
-            className="rounded-md p-1 text-fg-2 transition hover:bg-panel-3 hover:text-fg"
+            className="rounded-md p-1 text-fg-2 transition hover:bg-panel-3 hover:text-fg max-md:size-9 max-md:flex max-md:items-center max-md:justify-center"
           >
             <IconSettings />
           </button>

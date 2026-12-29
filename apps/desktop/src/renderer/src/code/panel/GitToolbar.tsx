@@ -14,7 +14,7 @@ import {
 import { OPERATION_LABEL, relativeDate, syncLabel } from '../panel-logic';
 
 const btn =
-  'flex h-7 items-center gap-1.5 rounded-md border border-line px-2 text-xs text-fg-2 transition hover:bg-panel-3 hover:text-fg disabled:opacity-40 disabled:hover:bg-transparent [&_svg]:size-3.5';
+  'flex h-7 items-center gap-1.5 rounded-md border border-line px-2 text-xs text-fg-2 transition hover:bg-panel-3 hover:text-fg disabled:opacity-40 disabled:hover:bg-transparent max-md:min-h-10 max-md:px-3 [&_svg]:size-3.5';
 
 type Confirm = { title: string; text: string; label: string; run: () => void };
 
@@ -355,7 +355,7 @@ function BranchMenu({
           placeholder="Chercher ou créer une branche…"
           aria-label="Chercher ou créer une branche"
           data-testid="git-branch-search"
-          className="h-8 w-full rounded-lg border border-line bg-panel-2 px-2.5 font-mono text-xs text-fg outline-none placeholder:font-sans placeholder:text-fg-2 focus:border-code"
+          className="h-8 w-full rounded-lg border border-line bg-panel-2 px-2.5 font-mono text-xs text-fg outline-none placeholder:font-sans placeholder:text-fg-2 focus:border-code max-md:text-base"
         />
       </div>
       {canCreate && (
@@ -492,7 +492,7 @@ function BranchRow({
         <button
           type="button"
           onClick={onMerge}
-          className="hidden pointer-coarse:block shrink-0 rounded px-1.5 py-0.5 text-[11px] text-fg-2 group-hover:block hover:bg-panel hover:text-fg focus-visible:block"
+          className="hidden pointer-coarse:block shrink-0 rounded px-1.5 py-0.5 text-[11px] text-fg-2 group-hover:block hover:bg-panel hover:text-fg focus-visible:block max-md:min-h-9 max-md:p-2"
           data-testid="git-branch-merge"
           title={`Fusionner ${b.name} dans la branche courante`}
         >
@@ -504,7 +504,7 @@ function BranchRow({
           type="button"
           aria-label={`Supprimer ${b.name}`}
           onClick={onDelete}
-          className="hidden pointer-coarse:block shrink-0 rounded p-1 text-fg-2 group-hover:block hover:bg-panel hover:text-danger focus-visible:block [&_svg]:size-3.5"
+          className="hidden pointer-coarse:block shrink-0 rounded p-1 text-fg-2 group-hover:block hover:bg-panel hover:text-danger focus-visible:block max-md:ml-1 max-md:min-h-9 max-md:p-2 [&_svg]:size-3.5"
           data-testid="git-branch-delete"
         >
           <IconTrash />
@@ -538,7 +538,7 @@ function StashMenu({
           placeholder="Message (facultatif)"
           aria-label="Message de la remise"
           data-testid="git-stash-message"
-          className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-panel-2 px-2.5 text-xs text-fg outline-none placeholder:text-fg-2 focus:border-code"
+          className="h-8 min-w-0 flex-1 rounded-lg border border-line bg-panel-2 px-2.5 text-xs text-fg outline-none placeholder:text-fg-2 focus:border-code max-md:text-base"
         />
         <button
           type="button"

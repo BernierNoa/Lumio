@@ -51,7 +51,7 @@ function ArtifactItem({
           openMobileDetail('artifacts');
           void artifacts.open(artifact.id);
         }}
-        className={`flex w-full items-start gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-all ${active ? 'bg-accent/12 text-fg ring-1 ring-inset ring-accent/25' : 'hover:bg-panel-3/65'}`}
+        className={`flex w-full items-start gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-all max-md:min-h-12 ${active ? 'bg-accent/12 text-fg ring-1 ring-inset ring-accent/25' : 'hover:bg-panel-3/65'}`}
       >
         <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-lg bg-accent/12 text-accent [&_svg]:size-3.5">
           <IconFileText />
@@ -114,7 +114,7 @@ function ArtifactDetailView({ id }: { id: string }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-start gap-3 border-b border-line px-6 py-4 max-md:px-4">
+      <header className="flex items-start gap-3 border-b border-line px-6 py-4 max-md:flex-wrap max-md:px-4">
         <div className="grid size-9 shrink-0 place-items-center rounded-xl bg-accent/15 text-accent">
           <IconFileText />
         </div>

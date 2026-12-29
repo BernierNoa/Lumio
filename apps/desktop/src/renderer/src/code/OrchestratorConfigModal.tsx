@@ -162,7 +162,7 @@ export function OrchestratorPoolEditor({
                 type="button"
                 data-testid={`orchestrator-parallel-${n}`}
                 onClick={() => updateConfig({ maxParallel: n })}
-                className={`flex h-7 w-8 items-center justify-center rounded-md border text-xs font-medium transition ${
+                className={`flex h-7 w-8 items-center justify-center rounded-md border text-xs font-medium transition max-md:h-10 max-md:w-10 ${
                   config.maxParallel === n
                     ? 'border-accent bg-accent/15 text-accent'
                     : 'border-line bg-panel text-fg-2 hover:border-line-strong hover:text-fg'
@@ -417,7 +417,7 @@ export function OrchestratorPoolEditor({
                     onClick={() => removeWorker(w.id)}
                     aria-label={`Supprimer ${w.label}`}
                     data-testid={`orchestrator-worker-remove-${w.id}`}
-                    className="rounded-md p-1 text-fg-2 transition hover:bg-panel-3 hover:text-danger"
+                    className="rounded-md p-1 text-fg-2 transition hover:bg-panel-3 hover:text-danger max-md:size-10 max-md:flex max-md:items-center max-md:justify-center"
                   >
                     <IconTrash />
                   </button>
@@ -455,7 +455,7 @@ export function OrchestratorConfigModal({
 }: OrchestratorConfigModalProps) {
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-bg/70 p-4 backdrop-blur-[2px] lumio-fade max-md:items-end max-md:p-0"
       onClick={onClose}
     >
       <div
@@ -463,12 +463,13 @@ export function OrchestratorConfigModal({
         aria-modal="true"
         aria-labelledby="orchestrator-modal-title"
         data-testid="orchestrator-config-modal"
-        className="w-full max-w-xl rounded-2xl border border-line-strong bg-panel p-5 shadow-[var(--shadow-pop)] lumio-pop"
+        className="w-full max-w-xl rounded-2xl border border-line-strong bg-panel p-5 shadow-[var(--shadow-pop)] lumio-pop max-md:max-h-[90dvh] max-md:overflow-y-auto max-md:rounded-t-2xl max-md:rounded-b-none max-md:border-x-0 max-md:border-b-0 max-md:pb-[calc(env(safe-area-inset-bottom)+1.25rem)] max-md:[animation:lumy-sheet-in_0.26s_var(--ease-out)_both]"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           if (e.key === 'Escape') onClose();
         }}
       >
+        <div aria-hidden className="mx-auto -mt-2 mb-3 hidden h-1 w-10 rounded-full bg-line-strong max-md:block" />
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id="orchestrator-modal-title" className="text-base font-semibold text-fg">
@@ -484,7 +485,7 @@ export function OrchestratorConfigModal({
             type="button"
             onClick={onClose}
             aria-label="Fermer"
-            className="rounded-md p-1 text-fg-2 hover:bg-panel-3 hover:text-fg"
+            className="rounded-md p-1 text-fg-2 hover:bg-panel-3 hover:text-fg max-md:size-10 max-md:flex max-md:items-center max-md:justify-center"
           >
             <IconClose />
           </button>

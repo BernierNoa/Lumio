@@ -1531,7 +1531,7 @@ function WorkflowItem({ workflow, active }: { workflow: WorkflowInfo; active: bo
           openMobileDetail('workflows');
           void workflows.open(workflow.id);
         }}
-        className={`flex w-full items-start gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-all ${active ? 'bg-accent/12 text-fg ring-1 ring-inset ring-accent/25' : 'hover:bg-panel-3/65'}`}
+        className={`flex w-full items-start gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-all max-md:min-h-12 ${active ? 'bg-accent/12 text-fg ring-1 ring-inset ring-accent/25' : 'hover:bg-panel-3/65'}`}
       >
         <span className={`mt-1.5 size-2 shrink-0 rounded-full ${st.dot}`} title={st.label} />
         <span className="min-w-0 flex-1">
@@ -1587,7 +1587,7 @@ export function WorkflowsView() {
             size="sm"
             onClick={() => setCreating(true)}
             data-testid="wf-new"
-            className="h-7 gap-1 px-2 text-xs"
+            className="h-7 gap-1 px-2 text-xs max-md:min-h-10 max-md:px-3"
           >
             <IconPlus />
             Nouveau

@@ -3,7 +3,7 @@
 **Français** · [English](README.md)
 
 [![CI](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml/badge.svg)](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.14.0-8B7CF6)
+![Version](https://img.shields.io/badge/version-0.15.0-8B7CF6)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-22c55e)](LICENSE)
 ![Electron](https://img.shields.io/badge/Electron-45-47848F)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB)
@@ -171,4 +171,4 @@ Voir [CONTRIBUTING.md](CONTRIBUTING.md). Vulnérabilité : [SECURITY.md](SECURIT
 
 ## Documentation
 
-[Fournisseurs](docs/providers.md) · [Workflows](docs/workflows.md) · [Sécurité](docs/security.md) · [Serveurs distants](docs/remote.md) · [Interface web](docs/web.md) · [Voix](docs/voice.md) · [Navigateur](docs/browser.md) · [Secrets MCP](docs/mcp-secrets.md) · [Skills et tokens](docs/skills-et-tokens.md) · [Mises à jour](docs/updates.md) · [Limites connues](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Spikes fournisseurs](docs/spikes-providers.md) · [Checklist MVP](docs/mvp-checklist.md) · Notes de version : [v0.14.0](docs/release-notes-v0.14.0.md) · [Contribuer](CONTRIBUTING.md) · [Sécurité](SECURITY.md) · Licence : [MIT](LICENSE)
+[Fournisseurs](docs/providers.md) · [Workflows](docs/workflows.md) · [Sécurité](docs/security.md) · [Serveurs distants](docs/remote.md) · [Interface web](docs/web.md) · [Voix](docs/voice.md) · [Navigateur](docs/browser.md) · [Secrets MCP](docs/mcp-secrets.md) · [Skills et tokens](docs/skills-et-tokens.md) · [Mises à jour](docs/updates.md) · [Limites connues](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Spikes fournisseurs](docs/spikes-providers.md) · [Checklist MVP](docs/mvp-checklist.md) · Notes de version : [v0.15.0](docs/release-notes-v0.15.0.md) · [Contribuer](CONTRIBUTING.md) · [Sécurité](SECURITY.md) · Licence : [MIT](LICENSE)

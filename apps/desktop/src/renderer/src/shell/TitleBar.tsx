@@ -22,7 +22,7 @@ import { ACTIVE, WEB_HIDDEN } from './Sidebar';
 import { toggleTopBar, useTopBarCollapsed } from './topbar-state';
 
 /** Les 5 espaces principaux directement accessibles dans le dock de navigation supérieur. */
-const PRIMARY_ROUTES: Route[] = ['chat', 'projects', 'code', 'lumy', 'agents'];
+const PRIMARY_ROUTES: Route[] = ['chat', 'projects', 'code', 'kanban', 'lumy', 'agents'];
 
 /** Outils et vues secondaires accessibles depuis le lanceur Bento « Outils ». */
 const TOOL_META: Partial<Record<Route, string>> = {

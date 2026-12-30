@@ -170,7 +170,7 @@ let projectId: string;
 let limits: UsageLimit[];
 let triage: string;
 let triagePrompts: string[];
-let runs: Array<{ provider: Provider; model: string | undefined; prompt: string; end: () => void }>;
+let runs: Array<{ provider: Provider; model: string | null | undefined; prompt: string; end: () => void }>;
 
 const reply = (complexity: string, question = '') =>
   JSON.stringify({ complexity, brief: 'BRIEF', question });
@@ -207,11 +207,22 @@ const adapterOf = (provider: Provider) =>
 const configure = (patch: Partial<LumyKanbanSettings>) =>
   settings.update({ lumyKanban: { ...settings.get().lumyKanban, ...patch } });
 /** Passe jusqu'à ce que `ok` soit vrai (un cadrage se termine hors du passage qui l'a lancé). */
-const until = (ok: () => boolean) =>
-  waitFor(() => {
-    void supervisor.tick();
-    return ok();
-  });
+const until = async (ok: () => boolean) => {
+  let last = 0;
+  await waitFor(
+    () => {
+      if (ok()) return true;
+      // Un passage peut lancer plusieurs `git` : inutile de les enchaîner sans pause.
+      if (Date.now() - last > 100) {
+        last = Date.now();
+        void supervisor.tick();
+      }
+      return false;
+    },
+    20_000,
+    'supervision',
+  );
+};
 
 beforeEach(() => {
   base = mkdtempSync(path.join(tmpdir(), 'lumio-superv-'));
@@ -313,6 +324,7 @@ describe('supervision du Kanban par Lumy', () => {
     await until(() => kanban.getTask(t.id).held);
     expect(kanban.getTask(t.id)).toMatchObject({ column: 'idea', lumyNote: 'Quel format ?' });
     await supervisor.tick();
+    expect(supervisor.state().status).toBe('1 carte en attente de ta réponse.');
     expect(triagePrompts).toHaveLength(1);
     triage = reply('small');
     kanban.update(t.id, { description: 'En CSV' });

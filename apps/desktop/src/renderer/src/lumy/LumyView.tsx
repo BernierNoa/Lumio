@@ -48,6 +48,7 @@ const TOOL_LABELS: Record<string, string> = {
   lumio_git_diff: 'Lecture du diff Git…',
   lumio_git_log: 'Historique Git…',
   lumio_kanban_list: 'Consultation du Kanban…',
+  lumio_kanban_supervisor: 'Point sur le Kanban…',
   lumio_search_history: 'Recherche dans l’historique…',
   lumio_navigate: 'Navigation dans Lumio…',
 };

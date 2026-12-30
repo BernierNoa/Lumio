@@ -37,9 +37,9 @@ export interface TriageInput {
 
 export function parseTriage(raw: string): TriageResult {
   const json = extractJson(raw);
-  if (!json.ok) throw new Error(`réponse illisible (${json.error})`);
+  if (!json.ok) throw new Error('réponse illisible du modèle');
   const errors = validateJson(SCHEMA, json.value);
-  if (errors.length) throw new Error(`réponse invalide (${errors[0]})`);
+  if (errors.length) throw new Error('réponse incomplète du modèle');
   const v = json.value as { complexity: KanbanComplexity; brief: string; question: string };
   return {
     complexity: v.complexity,

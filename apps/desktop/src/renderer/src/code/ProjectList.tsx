@@ -12,6 +12,7 @@ import { useChat, useRuntime } from '../chat/runtime';
 import { useAgentSessionIds } from '../agents/hooks';
 import { useLumySessionIds } from '../lumy/hooks';
 import { ConfirmDialog } from '../shell/ConfirmDialog';
+import { navigate } from '../router';
 import { openMobileDetail } from '../shell/mobile';
 import {
   IconArchive,
@@ -341,8 +342,6 @@ function ProjectBlock({
 }) {
   const { controller, store } = useRuntime();
   const selectedCodeId = useChat((s) => s.selectedCodeId);
-  const codeViewMode = useChat((s) => s.codeViewMode);
-  const kanbanProjectId = useChat((s) => s.kanbanProjectId);
   const workspace = useChat((s) => s.codeWorkspace);
   const attention = useChat((s) => s.attention);
   const paneBadgeOf = (sid: string): number | null => {
@@ -420,7 +419,7 @@ function ProjectBlock({
         })()}
         <div
           className={`flex items-center gap-0.5 rounded-lg border border-line/85 bg-panel/95 p-0.5 shadow-xs backdrop-blur-xs transition-opacity pointer-coarse:static pointer-coarse:border-0 pointer-coarse:bg-transparent pointer-coarse:opacity-100 max-md:opacity-100 pointer-coarse:shadow-none ${
-            (codeViewMode === 'kanban' && kanbanProjectId === project.id) || project.queueActive
+            project.queueActive
               ? 'opacity-100'
               : 'absolute right-2.5 opacity-0 group-focus-within/proj:opacity-100 group-hover/proj:opacity-100'
           }`}
@@ -435,15 +434,11 @@ function ProjectBlock({
             }
             data-testid="open-project-kanban"
             onClick={() => {
-              store.actions.setCodeViewMode('kanban', project.id);
-              openMobileDetail('code');
+              store.actions.setKanbanProject(project.id);
+              navigate('kanban');
             }}
             className={`relative rounded-md p-1 transition hover:bg-panel-3 hover:text-accent max-md:size-9 max-md:flex max-md:items-center max-md:justify-center ${
-              codeViewMode === 'kanban' && kanbanProjectId === project.id
-                ? 'bg-panel-3 text-accent'
-                : project.queueActive
-                  ? 'text-accent'
-                  : 'text-fg-2'
+              project.queueActive ? 'text-accent' : 'text-fg-2'
             }`}
           >
             <IconKanban />

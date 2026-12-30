@@ -1,4 +1,4 @@
-import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
+import { useMemo, useState, type DragEvent } from 'react';
 import { useChat, useRuntime } from '../chat/runtime';
 import { IconClose, IconPanelLeft, IconPlus, IconSplit } from '../shell/icons';
 import { INDICATOR_LABEL, indicatorOf, type SessionIndicator } from './attention';
@@ -41,7 +41,6 @@ export interface CodeTabBarProps {
   canSplit: boolean;
   projectsCollapsed?: boolean;
   onToggleProjects?: () => void;
-  leading?: ReactNode;
 }
 
 /** Barre d'onglets d'un volet Code : statut en direct, fermeture, glisser-déposer et scission côte à côte. */
@@ -53,7 +52,6 @@ export function CodeTabBar({
   canSplit,
   projectsCollapsed,
   onToggleProjects,
-  leading,
 }: CodeTabBarProps) {
   const { store, controller } = useRuntime();
   const sessions = useChat((s) => s.sessions);
@@ -125,12 +123,6 @@ export function CodeTabBar({
         >
           <IconPanelLeft />
         </button>
-      )}
-      {leading && (
-        <>
-          {leading}
-          <span aria-hidden className="h-4 w-px shrink-0 bg-line/80" />
-        </>
       )}
 
       <div

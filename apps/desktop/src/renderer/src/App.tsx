@@ -20,6 +20,7 @@ import { UsageView } from './usage/UsageView';
 import { RemoteFolderPicker } from './remote/RemoteFolderPicker';
 import { ProjectsView } from './projects/ProjectsView';
 import { AgentsView } from './agents/AgentsView';
+import { KanbanView } from './kanban/KanbanView';
 import { LumyView } from './lumy/LumyView';
 import { LumyCaptureCard } from './lumy/LumyCaptureCard';
 import { LumyFloatingOrb } from './lumy/LumyFloatingOrb';
@@ -39,6 +40,7 @@ const ACCENT: Record<Route, 'chat' | 'code'> = {
   lumy: 'chat',
   agents: 'chat',
   code: 'code',
+  kanban: 'code',
   browser: 'code',
   tools: 'code',
   usage: 'code',
@@ -89,6 +91,7 @@ function TabSync({ route }: { route: Route }) {
 /** Pages plein écran (sans colonne latérale propre) : enveloppées directement dans un panneau Bento flottant. */
 const SINGLE_PANE_ROUTES = new Set<Route>([
   'projects',
+  'kanban',
   'lumy',
   'memory',
   'usage',
@@ -136,6 +139,14 @@ export function App() {
             <div className="studio-pane flex min-h-0 min-w-0 flex-1 overflow-hidden">
               <ProjectsView />
             </div>
+          )}
+          {route === 'kanban' && (
+            <main
+              className="studio-pane flex min-h-0 min-w-0 flex-1 overflow-hidden"
+              aria-label="Kanban"
+            >
+              <KanbanView />
+            </main>
           )}
           {route === 'lumy' && (
             <div className="studio-pane flex min-h-0 min-w-0 flex-1 overflow-hidden">

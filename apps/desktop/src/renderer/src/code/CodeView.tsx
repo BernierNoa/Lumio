@@ -13,12 +13,11 @@ import { StatusBanners } from '../chat/ChatView';
 import { useChat, useRuntime } from '../chat/runtime';
 import { BottomPanel } from './panel/BottomPanel';
 import { CodePane } from './CodePane';
-import { KanbanBoard } from './kanban/KanbanBoard';
 import { OrchestratorConfigModal } from './OrchestratorConfigModal';
 import { OrchestratorPanel } from './OrchestratorPanel';
 import { ProjectList } from './ProjectList';
 import { TodoPanel } from './TodoPanel';
-import { IconCheck, IconClose, IconCode, IconFlow, IconKanban } from '../shell/icons';
+import { IconCheck, IconClose, IconFlow } from '../shell/icons';
 import { paneClasses, useIsMobile, useMobilePane, useOpenDetailOn } from '../shell/mobile';
 import { latestTodos } from './tools';
 import {
@@ -60,7 +59,7 @@ function useProjectsCollapsed(): boolean {
   );
 }
 
-/** Onglet Code : projets à gauche (repliable), 1 à 3 volets de sessions côte à côte ou vue Kanban, Diff/Terminal en bas. */
+/** Onglet Code : projets à gauche (repliable), 1 à 3 volets de sessions côte à côte, Diff/Terminal en bas. */
 export function CodeView() {
   const { store, panel, controller, app } = useRuntime();
   const panelOpen = useChat((s) => s.panel.open);
@@ -69,8 +68,6 @@ export function CodeView() {
   const projects = useChat((s) => s.projects);
   const settings = useChat((s) => s.settings);
   const providers = useChat((s) => s.providers);
-  const codeViewMode = useChat((s) => s.codeViewMode);
-  const kanbanProjectId = useChat((s) => s.kanbanProjectId);
   const events = useChat((s) => (s.selectedCodeId ? s.events[s.selectedCodeId] : undefined));
   const orchestratorState = useChat((s) =>
     s.selectedCodeId ? s.orchestrator[s.selectedCodeId] : undefined,
@@ -82,15 +79,6 @@ export function CodeView() {
   const projectId = useChat((s) =>
     s.selectedCodeId ? (s.sessions[s.selectedCodeId]?.projectId ?? null) : null,
   );
-  const firstProjectId = useMemo(
-    () => Object.values(projects).sort((a, b) => a.createdAt - b.createdAt)[0]?.id ?? null,
-    [projects],
-  );
-  const activeKanbanProjectId =
-    (kanbanProjectId && projects[kanbanProjectId] ? kanbanProjectId : null) ??
-    projectId ??
-    firstProjectId;
-  const activeKanbanProject = activeKanbanProjectId ? projects[activeKanbanProjectId] : undefined;
   const projectsCollapsed = useProjectsCollapsed();
   // Mobile : un seul volet (l'actif) et la liste des projets comme écran à part (jamais « repliée »).
   const mobile = useIsMobile();
@@ -220,49 +208,6 @@ export function CodeView() {
     );
   }
 
-  const modeSwitcher = firstProjectId ? (
-    <div
-      role="tablist"
-      aria-label="Vue de l’onglet Code"
-      data-testid="code-mode-bar"
-      className="inline-flex shrink-0 rounded-[10px] border border-line/85 bg-panel-2/95 p-[3px]"
-    >
-      <button
-        type="button"
-        role="tab"
-        aria-selected={codeViewMode === 'sessions'}
-        data-testid="code-mode-sessions"
-        onClick={() => store.actions.setCodeViewMode('sessions')}
-        className={`inline-flex h-6.5 items-center gap-1.5 rounded-[7px] px-2.5 text-xs font-medium transition [&_svg]:size-3.5 ${
-          codeViewMode === 'sessions'
-            ? 'bg-panel-3 text-fg shadow-xs ring-1 ring-inset ring-line-strong/70'
-            : 'text-fg-2 hover:text-fg'
-        }`}
-      >
-        <IconCode />
-        Sessions
-      </button>
-      <button
-        type="button"
-        role="tab"
-        aria-selected={codeViewMode === 'kanban'}
-        data-testid="code-mode-kanban"
-        onClick={() => store.actions.setCodeViewMode('kanban', activeKanbanProjectId)}
-        className={`inline-flex h-6.5 items-center gap-1.5 rounded-[7px] px-2.5 text-xs font-medium transition [&_svg]:size-3.5 ${
-          codeViewMode === 'kanban'
-            ? 'bg-panel-3 text-fg shadow-xs ring-1 ring-inset ring-line-strong/70'
-            : 'text-fg-2 hover:text-fg'
-        }`}
-      >
-        <IconKanban />
-        Kanban
-        {activeKanbanProject?.queueActive && (
-          <span className="thinking-dot size-1.5 rounded-full bg-ok" title="File autonome active" />
-        )}
-      </button>
-    </div>
-  ) : null;
-
   /** Contenu du panneau latéral (onglets + Orchestrateur ou Tâches), partagé entre l'aside desktop et le tiroir mobile. */
   const sideBody = (
     <>
@@ -327,144 +272,117 @@ export function CodeView() {
         aria-label="Espace Code"
       >
         <StatusBanners />
-        {codeViewMode === 'kanban' ? (
-          <div className="studio-pane flex min-h-0 flex-1 flex-col overflow-hidden">
-            {firstProjectId && (
-              <div className="flex h-12 shrink-0 items-center justify-between gap-2 border-b border-line/70 bg-panel/60 px-3">
-                {modeSwitcher}
-                {activeKanbanProject && (
-                  <span className="truncate font-display text-sm font-semibold text-fg">
-                    {activeKanbanProject.name}
-                  </span>
-                )}
-              </div>
-            )}
-            <KanbanBoard
-              projectId={activeKanbanProjectId}
-              onSelectProject={(pid) => store.actions.setCodeViewMode('kanban', pid)}
-              onOpenSession={(sid, openDiff) => {
-                store.actions.setCodeViewMode('sessions');
-                void controller.selectCode(sid);
-                if (openDiff) panel.show('diff');
-              }}
-            />
+        {sideOpen && !panelOpen && (
+          <div className="flex shrink-0 justify-end px-2.5 pt-2 md:hidden">
+            <button
+              type="button"
+              data-testid="mobile-side-panel-btn"
+              aria-haspopup="dialog"
+              aria-expanded={mobileSideOpen}
+              onClick={() => setMobileSideOpen(true)}
+              className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line/85 bg-panel-2/95 px-3 text-xs font-medium text-fg shadow-xs transition hover:border-accent/50 [&_svg]:size-3.5 [&_svg]:text-accent"
+            >
+              {effectiveSideTab === 'orchestrator' ? <IconFlow /> : <IconCheck />}
+              {effectiveSideTab === 'orchestrator' ? 'Orchestrateur' : 'Tâches'}
+              {sideBadge && <span className="font-mono text-[10px] text-fg-2">{sideBadge}</span>}
+            </button>
           </div>
-        ) : (
-          <>
-            {sideOpen && !panelOpen && (
-              <div className="flex shrink-0 justify-end px-2.5 pt-2 md:hidden">
+        )}
+        <div
+          className={`studio-pane flex min-h-0 flex-1 overflow-hidden ${mobile && panelOpen ? 'hidden' : ''}`}
+        >
+          <div ref={panesRef} className="flex min-h-0 min-w-0 flex-1 overflow-x-auto">
+            {workspace.panes.map((pane, i) => (
+              <Fragment key={pane.id}>
+                {i > 0 && !mobile && (
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label={`Redimensionner les volets ${i} et ${i + 1}`}
+                    tabIndex={0}
+                    data-testid="pane-resize"
+                    onPointerDown={(e) => startResize(i - 1, e)}
+                    onPointerMove={moveResize}
+                    onPointerUp={endResize}
+                    onKeyDown={(e) => keyResize(i - 1, e)}
+                    className="group relative z-10 w-px shrink-0 cursor-col-resize bg-line/80 transition-colors before:absolute before:inset-y-0 before:-inset-x-[3px] before:content-[''] hover:bg-accent/70 hover:shadow-[0_0_0_1px_var(--accent)] focus-visible:bg-accent focus-visible:outline-none"
+                  />
+                )}
+                <CodePane
+                  pane={pane}
+                  paneIndex={i}
+                  paneCount={paneCount}
+                  isActive={pane.id === workspace.activePaneId}
+                  canSplit={canSplit}
+                  projectsCollapsed={projectsCollapsed}
+                  onToggleProjects={toggleCodeProjects}
+                  className={
+                    mobile && pane.id !== workspace.activePaneId ? 'hidden' : undefined
+                  }
+                  style={{
+                    flex: `${ratios[i] ?? 1 / paneCount} 1 0%`,
+                    minWidth: paneCount > 1 && !mobile ? MIN_PANE_WIDTH_PX : 0,
+                  }}
+                />
+              </Fragment>
+            ))}
+          </div>
+          {sideOpen && (
+            <aside
+              aria-label="Panneau latéral"
+              className="flex w-[310px] shrink-0 flex-col overflow-hidden border-l border-line/70 bg-panel max-md:hidden"
+            >
+              {sideBody}
+            </aside>
+          )}
+        </div>
+        {mobileSideOpen && sideOpen && (
+          <div
+            data-testid="mobile-side-panel-sheet"
+            className="fixed inset-0 z-50 flex items-end bg-bg/70 backdrop-blur-[2px] lumio-fade md:hidden"
+            onClick={() => setMobileSideOpen(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Orchestrateur et tâches"
+              className="lumy-sheet flex max-h-[82dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-line-strong bg-panel pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow-pop)]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="relative flex shrink-0 items-center justify-end px-2 pt-2">
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute top-2 left-1/2 h-1 w-10 -translate-x-1/2 rounded-full bg-line-strong"
+                />
                 <button
                   type="button"
-                  data-testid="mobile-side-panel-btn"
-                  aria-haspopup="dialog"
-                  aria-expanded={mobileSideOpen}
-                  onClick={() => setMobileSideOpen(true)}
-                  className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-line/85 bg-panel-2/95 px-3 text-xs font-medium text-fg shadow-xs transition hover:border-accent/50 [&_svg]:size-3.5 [&_svg]:text-accent"
+                  onClick={() => setMobileSideOpen(false)}
+                  aria-label="Fermer le panneau"
+                  data-testid="mobile-side-panel-close"
+                  className="flex size-10 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg [&_svg]:size-4"
                 >
-                  {effectiveSideTab === 'orchestrator' ? <IconFlow /> : <IconCheck />}
-                  {effectiveSideTab === 'orchestrator' ? 'Orchestrateur' : 'Tâches'}
-                  {sideBadge && <span className="font-mono text-[10px] text-fg-2">{sideBadge}</span>}
+                  <IconClose />
                 </button>
               </div>
-            )}
-            <div
-              className={`studio-pane flex min-h-0 flex-1 overflow-hidden ${mobile && panelOpen ? 'hidden' : ''}`}
-            >
-              <div ref={panesRef} className="flex min-h-0 min-w-0 flex-1 overflow-x-auto">
-                {workspace.panes.map((pane, i) => (
-                  <Fragment key={pane.id}>
-                    {i > 0 && !mobile && (
-                      <div
-                        role="separator"
-                        aria-orientation="vertical"
-                        aria-label={`Redimensionner les volets ${i} et ${i + 1}`}
-                        tabIndex={0}
-                        data-testid="pane-resize"
-                        onPointerDown={(e) => startResize(i - 1, e)}
-                        onPointerMove={moveResize}
-                        onPointerUp={endResize}
-                        onKeyDown={(e) => keyResize(i - 1, e)}
-                        className="group relative z-10 w-px shrink-0 cursor-col-resize bg-line/80 transition-colors before:absolute before:inset-y-0 before:-inset-x-[3px] before:content-[''] hover:bg-accent/70 hover:shadow-[0_0_0_1px_var(--accent)] focus-visible:bg-accent focus-visible:outline-none"
-                      />
-                    )}
-                    <CodePane
-                      pane={pane}
-                      paneIndex={i}
-                      paneCount={paneCount}
-                      isActive={pane.id === workspace.activePaneId}
-                      canSplit={canSplit}
-                      projectsCollapsed={projectsCollapsed}
-                      onToggleProjects={toggleCodeProjects}
-                      leading={i === 0 ? modeSwitcher : undefined}
-                      className={
-                        mobile && pane.id !== workspace.activePaneId ? 'hidden' : undefined
-                      }
-                      style={{
-                        flex: `${ratios[i] ?? 1 / paneCount} 1 0%`,
-                        minWidth: paneCount > 1 && !mobile ? MIN_PANE_WIDTH_PX : 0,
-                      }}
-                    />
-                  </Fragment>
-                ))}
-              </div>
-              {sideOpen && (
-                <aside
-                  aria-label="Panneau latéral"
-                  className="flex w-[310px] shrink-0 flex-col overflow-hidden border-l border-line/70 bg-panel max-md:hidden"
-                >
-                  {sideBody}
-                </aside>
-              )}
+              <div className="flex min-h-0 flex-1 flex-col">{sideBody}</div>
             </div>
-            {mobileSideOpen && sideOpen && (
-              <div
-                data-testid="mobile-side-panel-sheet"
-                className="fixed inset-0 z-50 flex items-end bg-bg/70 backdrop-blur-[2px] lumio-fade md:hidden"
-                onClick={() => setMobileSideOpen(false)}
-              >
-                <div
-                  role="dialog"
-                  aria-modal="true"
-                  aria-label="Orchestrateur et tâches"
-                  className="lumy-sheet flex max-h-[82dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-line-strong bg-panel pb-[env(safe-area-inset-bottom)] shadow-[var(--shadow-pop)]"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <div className="relative flex shrink-0 items-center justify-end px-2 pt-2">
-                    <span
-                      aria-hidden
-                      className="pointer-events-none absolute top-2 left-1/2 h-1 w-10 -translate-x-1/2 rounded-full bg-line-strong"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setMobileSideOpen(false)}
-                      aria-label="Fermer le panneau"
-                      data-testid="mobile-side-panel-close"
-                      className="flex size-10 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg [&_svg]:size-4"
-                    >
-                      <IconClose />
-                    </button>
-                  </div>
-                  <div className="flex min-h-0 flex-1 flex-col">{sideBody}</div>
-                </div>
-              </div>
-            )}
-            {/* Le panneau occupe toute la largeur de la zone : le diff côte à côte et le terminal ont besoin de place. */}
-            <BottomPanel projectId={projectId} projectName={activeProjectName} />
-            {orchConfigOpen && activeSession && (
-              <OrchestratorConfigModal
-                sessionEnabled={Boolean(activeSession.orchestratorEnabled)}
-                working={activeSession.status === 'working' || activeSession.status === 'waiting'}
-                config={settings.orchestrator}
-                settings={settings}
-                providers={providers}
-                onToggleSession={(next) =>
-                  void controller.setSessionTools(activeSession.id, { orchestratorEnabled: next })
-                }
-                onUpdateConfig={(next) => void app.updateSettings({ orchestrator: next })}
-                onClose={() => setOrchConfigOpen(false)}
-              />
-            )}
-          </>
+          </div>
+        )}
+        {/* Le panneau occupe toute la largeur de la zone : le diff côte à côte et le terminal ont besoin de place. */}
+        <BottomPanel projectId={projectId} projectName={activeProjectName} />
+        {orchConfigOpen && activeSession && (
+          <OrchestratorConfigModal
+            sessionEnabled={Boolean(activeSession.orchestratorEnabled)}
+            working={activeSession.status === 'working' || activeSession.status === 'waiting'}
+            config={settings.orchestrator}
+            settings={settings}
+            providers={providers}
+            onToggleSession={(next) =>
+              void controller.setSessionTools(activeSession.id, { orchestratorEnabled: next })
+            }
+            onUpdateConfig={(next) => void app.updateSettings({ orchestrator: next })}
+            onClose={() => setOrchConfigOpen(false)}
+          />
         )}
       </main>
     </>

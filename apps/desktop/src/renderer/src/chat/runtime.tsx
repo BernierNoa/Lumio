@@ -19,7 +19,7 @@ import {
 } from '../code/workspace-logic';
 import { ChatController } from './controller';
 import { PanelController } from '../code/panel-controller';
-import { KanbanController } from '../code/kanban/kanban-controller';
+import { KanbanController } from '../kanban/kanban-controller';
 import { AppController } from '../app/app-controller';
 import { McpController } from '../mcp/mcp-controller';
 import { xtermHost } from '../code/terminal-registry';

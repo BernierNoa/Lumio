@@ -4,21 +4,23 @@ import {
   type Effort,
   type KanbanPriority,
   type KanbanTaskInfo,
+  type ProjectInfo,
   type Provider,
 } from '@lumio/protocol';
 import { useMemo, useState, type FormEvent } from 'react';
-import { ProviderLogo } from '../../app/BrandLogo';
+import { ProviderLogo } from '../app/BrandLogo';
 import {
   PROVIDER_INFO,
   enabledProviderList,
   modelSelectOptions,
   modelsForProvider,
   providerSelectOptions,
-} from '../../app/providers-ui';
-import { useChat } from '../../chat/runtime';
-import { IconClose } from '../../shell/icons';
+} from '../app/providers-ui';
+import { useChat } from '../chat/runtime';
+import { IconClose } from '../shell/icons';
 
 export interface KanbanTaskFormValues {
+  projectId: string;
   title: string;
   description: string;
   priority: KanbanPriority;
@@ -30,10 +32,17 @@ export interface KanbanTaskFormValues {
 
 export function KanbanTaskModal({
   initial,
+  projects,
+  defaultProjectId,
+  supervised,
   onCancel,
   onSave,
 }: {
   initial?: KanbanTaskInfo | null;
+  projects: readonly ProjectInfo[];
+  defaultProjectId: string;
+  /** Lumy choisit le modèle quand la carte n'en impose pas. */
+  supervised: boolean;
   onCancel: () => void;
   onSave: (values: KanbanTaskFormValues) => Promise<void> | void;
 }) {
@@ -44,6 +53,7 @@ export function KanbanTaskModal({
     [settings, providers],
   );
 
+  const [projectId, setProjectId] = useState(initial?.projectId ?? defaultProjectId);
   const [title, setTitle] = useState(initial?.title ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
   const [priority, setPriority] = useState<KanbanPriority>(initial?.priority ?? 'medium');
@@ -65,6 +75,7 @@ export function KanbanTaskModal({
     setSaving(true);
     try {
       await onSave({
+        projectId,
         title: trimmed,
         description,
         priority,
@@ -96,7 +107,7 @@ export function KanbanTaskModal({
       >
         <div className="flex items-center justify-between gap-2">
           <h2 id="kanban-task-modal-title" className="text-base font-semibold text-fg">
-            {initial ? 'Modifier la tâche' : 'Nouvelle tâche Kanban'}
+            {initial ? 'Modifier la tâche' : 'Nouvelle tâche prête'}
           </h2>
           <button
             type="button"
@@ -109,6 +120,28 @@ export function KanbanTaskModal({
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-3.5">
+          {!initial && projects.length > 1 && (
+            <div>
+              <span className="block text-xs font-medium text-fg-2">Projet</span>
+              <Select
+                ariaLabel="Projet de la tâche"
+                testId="kanban-task-project"
+                value={projectId}
+                options={projects.map((p) => ({ value: p.id, label: p.name }))}
+                onChange={setProjectId}
+                className="mt-1 h-9 w-full justify-between"
+              />
+            </div>
+          )}
+          {initial?.lumyNote && (
+            <p className="rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-xs leading-relaxed text-fg">
+              <span className="font-medium text-warn">Lumy : </span>
+              {initial.lumyNote}
+              <span className="mt-1 block text-fg-2">
+                Réponds dans la description : elle reprendra la carte.
+              </span>
+            </p>
+          )}
           <div>
             <label htmlFor="kanban-title" className="block text-xs font-medium text-fg-2">
               Titre
@@ -186,8 +219,12 @@ export function KanbanTaskModal({
                 options={[
                   {
                     value: '',
-                    label: `Défaut (${PROVIDER_INFO[settings.defaultCodeProvider].short})`,
-                    icon: <ProviderLogo provider={settings.defaultCodeProvider} />,
+                    ...(supervised
+                      ? { label: 'Lumy choisit' }
+                      : {
+                          label: `Défaut (${PROVIDER_INFO[settings.defaultCodeProvider].short})`,
+                          icon: <ProviderLogo provider={settings.defaultCodeProvider} />,
+                        }),
                   },
                   ...providerSelectOptions(enabledProviders),
                 ]}

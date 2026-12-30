@@ -183,9 +183,7 @@ export interface ChatState {
   tab: string;
   /** Sélection propre à l'onglet Code : toujours synchronisée sur la session active du volet actif. */
   selectedCodeId: string | null;
-  /** Mode d'affichage de l'onglet Code : volets de sessions ou tableau Kanban par projet. */
-  codeViewMode: 'sessions' | 'kanban';
-  /** Projet actuellement affiché dans la vue Kanban (null = projet de la session active ou premier projet). */
+  /** Projet affiché dans la page Kanban (null = tous). */
   kanbanProjectId: string | null;
   /** Onglets et volets côte à côte de l'onglet Code (1 à 3 colonnes). */
   codeWorkspace: CodeWorkspace;
@@ -242,7 +240,6 @@ const initial = (): ChatState => ({
   projects: {},
   tab: 'chat',
   selectedCodeId: null,
-  codeViewMode: 'sessions',
   kanbanProjectId: null,
   codeWorkspace: createEmptyWorkspace(),
   codeDrafts: {},
@@ -517,14 +514,10 @@ export function createChatStore() {
             ...(targetPaneId ? { targetPaneId } : {}),
           }),
         ),
-        codeViewMode: 'sessions',
       }));
     },
-    setCodeViewMode(codeViewMode: 'sessions' | 'kanban', projectId?: string | null) {
-      set({
-        codeViewMode,
-        ...(projectId !== undefined ? { kanbanProjectId: projectId } : {}),
-      });
+    setKanbanProject(kanbanProjectId: string | null) {
+      set({ kanbanProjectId });
     },
     focusCodePane(paneId: string) {
       set((s) => applyWorkspace(s, focusPaneInWorkspace(s.codeWorkspace, paneId)));

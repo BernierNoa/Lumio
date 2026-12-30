@@ -4,24 +4,26 @@ import type {
   KanbanColumn,
   KanbanPriority,
   KanbanQueueConfig,
+  KanbanSupervisorState,
   KanbanTaskInfo,
   KanbanTaskPatch,
   Provider,
   SessionInfo,
 } from '@lumio/protocol';
 import { createStore, type StoreApi } from 'zustand/vanilla';
-import type { CoreClient } from '../../core/client';
-import type { ChatStore } from '../../store';
+import type { CoreClient } from '../core/client';
+import type { ChatStore } from '../store';
 
 export interface KanbanUiState {
   tasksByProject: Record<string, KanbanTaskInfo[]>;
   queueByProject: Record<string, KanbanQueueConfig>;
-  loadedProjects: Record<string, true>;
   ciByTask: Record<string, KanbanCiResult>;
   /** Secrets webhook générés dans cette session navigateur (le cœur ne stocke que le digest). */
   webhookSecrets: Record<string, string>;
   /** Action asynchrone en cours sur une tâche (start, stop, merge, pr, ci, fixCi). */
   busyTasks: Record<string, string>;
+  /** Lumy : quotas, attente et décisions ; null tant que la page n'a rien chargé. */
+  supervisor: KanbanSupervisorState | null;
   error: string | null;
 }
 
@@ -30,10 +32,10 @@ export class KanbanController {
   readonly store: StoreApi<KanbanUiState> = createStore<KanbanUiState>(() => ({
     tasksByProject: {},
     queueByProject: {},
-    loadedProjects: {},
     ciByTask: {},
     webhookSecrets: {},
     busyTasks: {},
+    supervisor: null,
     error: null,
   }));
 
@@ -46,23 +48,21 @@ export class KanbanController {
     const offMsg = this.client.subscribe((m) => {
       if (m.type === 'kanban.updated') {
         this.applyBoard(m.projectId, m.tasks, m.queue);
+      } else if (m.type === 'kanban.supervisor') {
+        this.store.setState({ supervisor: m.supervisor });
       } else if (m.type === 'project.removed') {
         this.store.setState((s) => {
           const tasksByProject = { ...s.tasksByProject };
           const queueByProject = { ...s.queueByProject };
-          const loadedProjects = { ...s.loadedProjects };
           delete tasksByProject[m.projectId];
           delete queueByProject[m.projectId];
-          delete loadedProjects[m.projectId];
-          return { tasksByProject, queueByProject, loadedProjects };
+          return { tasksByProject, queueByProject };
         });
       }
     });
     const offLink = this.chat.subscribe((s, prev) => {
       if (s.link === 'open' && prev.link !== 'open') {
-        for (const pid of Object.keys(this.store.getState().loadedProjects)) {
-          void this.load(pid);
-        }
+        if (this.store.getState().supervisor) void this.load();
       }
     });
     return () => {
@@ -84,7 +84,6 @@ export class KanbanController {
     this.store.setState((s) => ({
       tasksByProject: { ...s.tasksByProject, [projectId]: tasks },
       queueByProject: { ...s.queueByProject, [projectId]: queue },
-      loadedProjects: { ...s.loadedProjects, [projectId]: true },
       error: null,
     }));
   }
@@ -108,12 +107,18 @@ export class KanbanController {
     this.store.setState({ error: null });
   }
 
-  async load(projectId: string): Promise<void> {
+  /** Tous les projets et l'état de Lumy, en une requête. */
+  async load(): Promise<void> {
     try {
-      const r = await this.client.request({ type: 'kanban.list', projectId });
-      if (r.command === 'kanban.list') {
-        this.applyBoard(projectId, r.data.tasks, r.data.queue);
-      }
+      const r = await this.client.request({ type: 'kanban.overview' });
+      if (r.command !== 'kanban.overview') return;
+      const { boards, supervisor } = r.data;
+      this.store.setState({
+        tasksByProject: Object.fromEntries(boards.map((b) => [b.queue.projectId, b.tasks])),
+        queueByProject: Object.fromEntries(boards.map((b) => [b.queue.projectId, b.queue])),
+        supervisor,
+        error: null,
+      });
     } catch (e) {
       this.fail(e);
     }

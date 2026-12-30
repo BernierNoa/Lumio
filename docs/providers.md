@@ -48,7 +48,7 @@ L'interface et le cœur s'adaptent aux capacités déclarées par chaque adaptat
   essai toutes les 30 min (8 au plus) ; service surchargé : 5 min.
 - **Relais automatique** (désactivé par défaut) : Réglages → Fournisseurs, choisis les abonnements à essayer, dans l'ordre.
   Le code du projet est alors envoyé au fournisseur qui prend le relais.
-- Au redémarrage du cœur, les cartes coupées en plein travail reviennent dans « À faire » et la file active repart.
+- Au redémarrage du cœur, les cartes coupées en plein travail reviennent dans « Prêt » et la file active repart.
 
 ## Relecture croisée des tâches Kanban
 

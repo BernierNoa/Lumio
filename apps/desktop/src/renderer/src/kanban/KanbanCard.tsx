@@ -6,9 +6,9 @@ import type {
   SessionInfo,
 } from '@lumio/protocol';
 import { useState, type DragEvent } from 'react';
-import { ModelLogo, ProviderLogo } from '../../app/BrandLogo';
-import { PROVIDER_INFO } from '../../app/providers-ui';
-import { ConfirmDialog } from '../../shell/ConfirmDialog';
+import { ModelLogo, ProviderLogo } from '../app/BrandLogo';
+import { PROVIDER_INFO } from '../app/providers-ui';
+import { ConfirmDialog } from '../shell/ConfirmDialog';
 import {
   IconArrowLeft,
   IconArrowRight,
@@ -20,16 +20,30 @@ import {
   IconReload,
   IconStop,
   IconTrash,
-} from '../../shell/icons';
+} from '../shell/icons';
 
 export const KANBAN_DRAG_MIME = 'application/x-lumio-kanban-task';
 
-const COLUMNS_ORDER: readonly KanbanColumn[] = ['todo', 'in_progress', 'review', 'done'];
+const COLUMNS_ORDER: readonly KanbanColumn[] = ['idea', 'todo', 'in_progress', 'review', 'done'];
+
+const COLUMN_LABEL: Record<KanbanColumn, string> = {
+  idea: 'Idées',
+  todo: 'Prêt',
+  in_progress: 'En cours',
+  review: 'À relire',
+  done: 'Livré',
+};
+
+const SIZE_LABEL = {
+  small: 'Petite tâche',
+  medium: 'Tâche moyenne',
+  large: 'Grosse tâche',
+} as const;
 
 const PRIORITY_STYLE: Record<KanbanPriority, { label: string; cls: string }> = {
-  high: { label: 'Haute', cls: 'bg-danger/15 text-danger border-danger/30' },
-  medium: { label: 'Moyenne', cls: 'bg-warn/15 text-warn border-warn/30' },
-  low: { label: 'Basse', cls: 'bg-panel-3 text-fg-2 border-line' },
+  high: { label: 'Priorité haute', cls: 'bg-danger/15 text-danger border-danger/30' },
+  medium: { label: 'Priorité moyenne', cls: 'bg-warn/15 text-warn border-warn/30' },
+  low: { label: 'Priorité basse', cls: 'bg-panel-3 text-fg-2 border-line' },
 };
 
 const CI_STYLE: Record<KanbanCiResult['status'], string> = {
@@ -51,6 +65,12 @@ const REVIEW_STYLE: Record<
 
 export interface KanbanCardProps {
   task: KanbanTaskInfo;
+  /** Affiché quand le tableau mélange plusieurs projets. */
+  projectName?: string | undefined;
+  /** Lumy est en train de cadrer cette carte. */
+  triaging?: boolean;
+  /** Lumy supervise ce projet. */
+  supervised?: boolean;
   session?: SessionInfo | undefined;
   ci?: KanbanCiResult | undefined;
   busy?: string | undefined;
@@ -65,10 +85,14 @@ export interface KanbanCardProps {
   onCreatePr: (task: KanbanTaskInfo) => void;
   onCheckCi: (task: KanbanTaskInfo) => void;
   onFixCi: (task: KanbanTaskInfo) => void;
+  onRelease: (task: KanbanTaskInfo) => void;
 }
 
 export function KanbanCard({
   task,
+  projectName,
+  triaging,
+  supervised,
   session,
   ci,
   busy,
@@ -83,8 +107,10 @@ export function KanbanCard({
   onCreatePr,
   onCheckCi,
   onFixCi,
+  onRelease,
 }: KanbanCardProps) {
   const [showOutput, setShowOutput] = useState(false);
+  const [showBrief, setShowBrief] = useState(false);
   const [showReview, setShowReview] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -92,6 +118,10 @@ export function KanbanCard({
   const colIdx = COLUMNS_ORDER.indexOf(task.column);
   const prevCol = colIdx > 0 ? COLUMNS_ORDER[colIdx - 1] : null;
   const nextCol = colIdx < COLUMNS_ORDER.length - 1 ? COLUMNS_ORDER[colIdx + 1] : null;
+
+  // Une fois lancée, la carte montre ce qui tourne vraiment, pas ce qui était demandé.
+  const provider = session?.provider ?? task.provider;
+  const model = session?.model ?? task.model;
 
   const isAgentWorking =
     task.column === 'in_progress' &&
@@ -121,15 +151,32 @@ export function KanbanCard({
       {/* En-tête : priorité, ref GitHub, déplacement rapide */}
       <div className="flex items-center justify-between gap-1.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${prio.cls}`}>
-            {prio.label}
-          </span>
+          {task.priority !== 'medium' && (
+            <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium ${prio.cls}`}>
+              {prio.label}
+            </span>
+          )}
           {task.externalRef && (
             <span
               className="rounded-md border border-line bg-panel-3 px-1.5 py-0.5 font-mono text-[10px] text-fg-2"
               title="Issue GitHub"
             >
               {task.externalRef}
+            </span>
+          )}
+          {task.complexity && (
+            <span
+              data-testid="kanban-size-badge"
+              title="Taille estimée par Lumy"
+              className="rounded-md border border-line bg-panel-3 px-1.5 py-0.5 text-[10px] text-fg-2"
+            >
+              {SIZE_LABEL[task.complexity]}
+            </span>
+          )}
+          {triaging && (
+            <span className="flex items-center gap-1.5 rounded-md bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent">
+              <span className="thinking-dot size-1.5 rounded-full bg-accent" />
+              Lumy cadre…
             </span>
           )}
           {isAgentWorking && (
@@ -149,7 +196,7 @@ export function KanbanCard({
               type="button"
               disabled={disabled || Boolean(busy)}
               onClick={() => onMove(task, prevCol)}
-              aria-label={`Déplacer vers ${prevCol}`}
+              aria-label={`Déplacer vers « ${COLUMN_LABEL[prevCol]} »`}
               title="Déplacer vers la colonne précédente"
               className="rounded p-1 text-fg-2 hover:bg-panel-3 hover:text-fg disabled:opacity-30 max-md:flex max-md:min-h-9 max-md:min-w-9 max-md:items-center max-md:justify-center max-md:p-2"
             >
@@ -161,7 +208,7 @@ export function KanbanCard({
               type="button"
               disabled={disabled || Boolean(busy)}
               onClick={() => onMove(task, nextCol)}
-              aria-label={`Déplacer vers ${nextCol}`}
+              aria-label={`Déplacer vers « ${COLUMN_LABEL[nextCol]} »`}
               title="Déplacer vers la colonne suivante"
               className="rounded p-1 text-fg-2 hover:bg-panel-3 hover:text-fg disabled:opacity-30 max-md:flex max-md:min-h-9 max-md:min-w-9 max-md:items-center max-md:justify-center max-md:p-2"
             >
@@ -172,22 +219,51 @@ export function KanbanCard({
       </div>
 
       {/* Titre & extrait */}
-      <h3 className="mt-2 text-sm leading-snug font-medium text-fg">{task.title}</h3>
+      {projectName && <p className="mt-2 truncate text-[11px] text-fg-2">{projectName}</p>}
+      <h3 className="mt-1 text-sm leading-snug font-medium text-fg">{task.title}</h3>
       {task.description && (
         <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-fg-2">{task.description}</p>
       )}
 
+      {task.lumyNote && (
+        <p
+          data-testid="kanban-lumy-note"
+          className="mt-2 rounded-lg border border-warn/30 bg-warn/10 px-2.5 py-2 text-xs leading-relaxed text-fg"
+        >
+          <span className="font-medium text-warn">Lumy : </span>
+          {task.lumyNote}
+        </p>
+      )}
+      {task.brief && (
+        <div className="mt-1.5">
+          <button
+            type="button"
+            aria-expanded={showBrief}
+            onClick={() => setShowBrief((v) => !v)}
+            data-testid="kanban-brief-toggle"
+            className="text-[11px] font-medium text-accent hover:underline max-md:min-h-9"
+          >
+            {showBrief ? 'Masquer le cadrage' : 'Voir le cadrage de Lumy'}
+          </button>
+          {showBrief && (
+            <p className="mt-1 max-h-48 overflow-auto rounded-lg border border-line bg-bg p-2 text-[11px] leading-relaxed whitespace-pre-wrap text-fg-2">
+              {task.brief}
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Métadonnées : fournisseur/modèle & branche worktree */}
       <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[10px] text-fg-2">
-        {(task.provider || task.model) && (
+        {(provider || model) && (
           <span className="inline-flex items-center gap-1 rounded bg-panel-3 px-1.5 py-0.5">
             <ModelLogo
-              model={task.model}
-              {...(task.provider ? { provider: task.provider } : {})}
+              model={model}
+              {...(provider ? { provider } : {})}
               className="size-3"
             />
-            {task.provider ? PROVIDER_INFO[task.provider].short : 'Défaut'}
-            {task.model ? ` · ${task.model}` : ''}
+            {provider ? PROVIDER_INFO[provider].short : 'Défaut'}
+            {model ? ` · ${model}` : ''}
           </span>
         )}
         {task.relayProvider && (
@@ -313,18 +389,32 @@ export function KanbanCard({
 
       {/* Actions directes selon la colonne */}
       <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-line/70 pt-2.5">
-        {task.column === 'todo' && (
+        {supervised && task.held && (
+          <button
+            type="button"
+            disabled={disabled || Boolean(busy)}
+            onClick={() => onRelease(task)}
+            data-testid="kanban-release"
+            title="Lumy ne touche pas à cette carte tant que tu ne la lui rends pas"
+            className="inline-flex items-center gap-1 rounded-md bg-accent/15 px-2 py-1 text-xs font-medium text-accent hover:bg-accent/25 disabled:opacity-40 max-md:min-h-9 max-md:py-2"
+          >
+            Rendre à Lumy
+          </button>
+        )}
+        {(task.column === 'todo' || task.column === 'idea') && (
           <>
-            <button
-              type="button"
-              disabled={disabled || Boolean(busy)}
-              onClick={() => onStart(task)}
-              data-testid="kanban-start-task"
-              className="inline-flex items-center gap-1 rounded-md bg-accent/15 px-2 py-1 text-xs font-medium text-accent transition hover:bg-accent/25 disabled:opacity-40 max-md:min-h-9 max-md:py-2"
-            >
-              <IconPlay />
-              {busy === 'start' ? 'Démarrage…' : 'Lancer'}
-            </button>
+            {task.column === 'todo' && (
+              <button
+                type="button"
+                disabled={disabled || Boolean(busy)}
+                onClick={() => onStart(task)}
+                data-testid="kanban-start-task"
+                className="inline-flex items-center gap-1 rounded-md bg-accent/15 px-2 py-1 text-xs font-medium text-accent transition hover:bg-accent/25 disabled:opacity-40 max-md:min-h-9 max-md:py-2"
+              >
+                <IconPlay />
+                {busy === 'start' ? 'Démarrage…' : 'Lancer'}
+              </button>
+            )}
             <button
               type="button"
               disabled={disabled || Boolean(busy)}

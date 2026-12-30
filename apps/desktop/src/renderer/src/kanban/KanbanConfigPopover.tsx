@@ -7,9 +7,9 @@ import {
   modelSelectOptions,
   modelsForProvider,
   providerSelectOptions,
-} from '../../app/providers-ui';
-import { useChat, useRuntime } from '../../chat/runtime';
-import { IconCheck, IconClose, IconCopy } from '../../shell/icons';
+} from '../app/providers-ui';
+import { useChat, useRuntime } from '../chat/runtime';
+import { IconCheck, IconClose, IconCopy } from '../shell/icons';
 
 export function KanbanConfigPopover({
   projectId,
@@ -86,7 +86,7 @@ export function KanbanConfigPopover({
         <div className="flex items-center justify-between gap-2">
           <div>
             <h2 id="kanban-config-title" className="text-base font-semibold text-fg">
-              Configuration file autonome
+              Kanban de ce projet
             </h2>
             <p className="text-xs text-fg-2">{projectName}</p>
           </div>
@@ -192,7 +192,7 @@ export function KanbanConfigPopover({
               <div>
                 <h3 className="text-xs font-semibold text-fg">Webhook GitHub Issues</h3>
                 <p className="mt-0.5 text-[11px] text-fg-2">
-                  Crée automatiquement une carte « À faire » lorsqu’une issue reçoit le label{' '}
+                  Crée automatiquement une carte « Prêt » lorsqu’une issue reçoit le label{' '}
                   <code className="rounded bg-panel-3 px-1 text-accent">lumio</code>.
                 </p>
               </div>

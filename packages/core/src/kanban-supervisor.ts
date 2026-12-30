@@ -418,6 +418,10 @@ export class KanbanSupervisor {
         parts.push(`${plural(quotaWait, 'tâche')} en attente d’un quota suffisant pour sa taille`);
       if (slotWait) parts.push(`${plural(slotWait, 'tâche')} en attente d’une place`);
     }
+    const asking = tasks.filter((t) => t.held && t.lumyNote !== null).length;
+    if (asking) parts.push(`${plural(asking, 'carte')} en attente de ta réponse`);
+    const toReview = tasks.filter((t) => t.column === 'review' && t.lumyNote === null).length;
+    if (toReview) parts.push(`${plural(toReview, 'tâche')} à relire`);
     const text = parts.join(' · ') || 'Rien à faire : ajoute une idée, je m’en occupe';
     this.status = `${text[0]!.toUpperCase()}${text.slice(1)}.`;
   }

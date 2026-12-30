@@ -720,7 +720,7 @@ export const AppSettings = z.object({
   /** Langue de reconnaissance vocale (`auto`, `fr`, `en`). */
   voiceLanguage: VoiceLanguage.default('fr'),
   /** Modèle whisper.cpp local utilisé pour transcrire la voix. */
-  voiceSttModel: WhisperModelId.default('base'),
+  voiceSttModel: WhisperModelId.default('small'),
   /** Identifiant du microphone préféré (chaîne vide = micro par défaut du système). */
   voiceMicDeviceId: z.string().max(200).default(''),
   /** En mode Chat vocal, demander des réponses concises et adaptées à l'oral. */
@@ -819,7 +819,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   voiceAutoSpeak: false,
   voiceInputMode: 'vad',
   voiceLanguage: 'fr',
-  voiceSttModel: 'base',
+  voiceSttModel: 'small',
   voiceMicDeviceId: '',
   voiceConcisePrompt: true,
   notifications: DEFAULT_PUSH_PREFERENCES,

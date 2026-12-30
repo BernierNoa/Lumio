@@ -287,11 +287,10 @@ export class VoiceController {
     this.set({ wakeEnabled: on, wakeError: null });
   }
 
-  /** Whisper et le modèle choisi sont installés sur la machine. */
+  /** Whisper et au moins un modèle sont installés sur la machine. */
   get canWake(): boolean {
     const { status } = this.state;
-    const model = this.store.getState().settings.voiceSttModel;
-    return !!status?.whisperInstalled && status.sttModels.some((m) => m.id === model && m.installed);
+    return !!status?.whisperInstalled && status.sttModels.some((m) => m.installed);
   }
 
   private get wakeWanted(): boolean {

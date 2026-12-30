@@ -14,7 +14,7 @@ describe('protocole voice', () => {
     expect(parsed.voiceEngine).toBe('supertonic');
     expect(parsed.voiceSpeed).toBe(1);
     expect(parsed.voiceInputMode).toBe('vad');
-    expect(parsed.voiceSttModel).toBe('base');
+    expect(parsed.voiceSttModel).toBe('small');
     expect(parsed.voiceConcisePrompt).toBe(true);
     expect(parsed.voiceSupertonicSteps).toBe(5);
     expect(parsed.voiceOpenAiModel).toBe('gpt-4o-mini-tts');

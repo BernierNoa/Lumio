@@ -89,6 +89,7 @@ import { WorkflowService } from './workflows';
 import { createWorkflowWebhookHandler } from './workflows-webhook';
 import { latestReset } from './quota-relay';
 import { KanbanService, providerLabel, type ExecToolResult, type VerifyCommandResult } from './kanban';
+import { KanbanSupervisor } from './kanban-supervisor';
 import { createKanbanWebhookHandler } from './kanban-webhook';
 import { OrchestratorService } from './orchestrator';
 import {
@@ -447,6 +448,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     lumy?: LumyService;
     workflows?: WorkflowService;
     kanban?: KanbanService;
+    kanbanSupervisor?: KanbanSupervisor;
     orchestrator?: OrchestratorService;
   } = {};
   // OpenCode et DeepSeek (même binaire) : serveurs gardés chauds entre les tours. LUMIO_OPENCODE_SERVER=0 pour désactiver.
@@ -1006,6 +1008,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     notify: (event) => push.notify(event),
     logger,
     relayAvailable,
+    relayAllowed: (provider) => ref.kanbanSupervisor?.allows(provider) ?? true,
+    supervised: () => settings.get().lumyKanban.enabled,
     relayModel,
     quotaResetAt: (provider) =>
       latestReset(
@@ -1016,6 +1020,19 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     ...(options.kanbanExecTool ? { execTool: options.kanbanExecTool } : {}),
   });
   ref.kanban = kanban;
+  const kanbanSupervisor = new KanbanSupervisor(repo, kanban, {
+    settings,
+    limits: () => usage.limits(),
+    models: modelsForProvider,
+    available: relayAvailable,
+    engineFor: (provider) => (adapters[provider] ? provider : 'fake'),
+    adapterFor: (engine) => adapters[engine] ?? adapters.fake,
+    providerLabel,
+    refreshLimits: () => void refreshQuotas(),
+    notify: (event) => push.notify(event),
+    logger,
+  });
+  ref.kanbanSupervisor = kanbanSupervisor;
 
   const orchestrator = new OrchestratorService(repo, {
     engineFor: (provider) => (adapters[provider] ? provider : 'fake'),
@@ -1066,6 +1083,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     projects,
     gitOf,
     kanban,
+    kanbanSupervisor,
     terminals: () => terminals,
     manager,
     search,
@@ -1246,6 +1264,9 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       });
     }
   });
+  const unsubscribeSupervisor = kanbanSupervisor.subscribe((supervisor) => {
+    for (const ws of wss.clients) send(ws, { type: 'kanban.supervisor', supervisor });
+  });
   const unsubscribeOrchestrator = orchestrator.subscribe((state) => {
     for (const ws of wss.clients) {
       send(ws, { type: 'orchestrator.updated', state });
@@ -1352,6 +1373,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       ...(only ? { providers: only } : {}),
       onUpdated: (limits) => {
         if (closed) return;
+        kanbanSupervisor.schedule();
         for (const ws of wss.clients) {
           if (pushRefreshClients.has(ws)) send(ws, { type: 'usage.limitsUpdated', limits });
         }
@@ -1368,6 +1390,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   const unsubscribeEvents = manager.subscribe((event: AgentEvent) => {
     permissionPush.onEvent(event);
     for (const ws of wss.clients) send(ws, { type: 'event', event });
+    if (event.type === 'rate.limit') kanbanSupervisor.schedule();
     // OpenCode n'annonce pas ses limites : après un tour Go, on relit le quota (une requête HTTP, au plus une par minute).
     if (event.type === 'turn.completed' && event.model?.startsWith('opencode-go/'))
       refreshQuotas(['opencode']);
@@ -2822,6 +2845,13 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           command: m.type,
           data: kanban.list(m.projectId),
         };
+      case 'kanban.overview':
+        return {
+          type: 'reply',
+          id: m.id,
+          command: m.type,
+          data: { boards: kanban.boards(), supervisor: kanbanSupervisor.state() },
+        };
       case 'kanban.create':
         return {
           type: 'reply',
@@ -2960,7 +2990,9 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   await lumy.recoverInterrupted();
   void kanban
     .recover()
-    .catch((e: unknown) => logger.warn('reprise kanban', { error: String(e) }));
+    .catch((e: unknown) => logger.warn('reprise kanban', { error: String(e) }))
+    // Après la reprise : les cartes coupées sont de nouveau « Prêtes ».
+    .finally(() => kanbanSupervisor.start());
   // Exécutions planifiées des agents (cron, heure locale) ; désactivable pour les tests.
   if (!options.disableAgentScheduler) {
     agents.startScheduler();
@@ -3006,6 +3038,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       unsubscribeWorkflows();
       unsubscribeArtifacts();
       unsubscribeKanban();
+      unsubscribeSupervisor();
+      kanbanSupervisor.dispose();
       kanban.dispose();
       unsubscribeOrchestrator();
       await orchestrator.dispose();

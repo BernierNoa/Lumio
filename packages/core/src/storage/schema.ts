@@ -331,7 +331,7 @@ export const kanbanTasks = sqliteTable(
       .references(() => projects.id, { onDelete: 'cascade' }),
     title: text('title').notNull(),
     description: text('description').notNull().default(''),
-    column: text('column', { enum: ['todo', 'in_progress', 'review', 'done'] })
+    column: text('column', { enum: ['idea', 'todo', 'in_progress', 'review', 'done'] })
       .notNull()
       .default('todo'),
     priority: text('priority', { enum: ['low', 'medium', 'high'] }).notNull().default('medium'),
@@ -363,6 +363,10 @@ export const kanbanTasks = sqliteTable(
       .default('none'),
     reviewOutput: text('review_output'),
     reviewCount: integer('review_count').notNull().default(0),
+    complexity: text('complexity', { enum: ['small', 'medium', 'large'] }),
+    brief: text('brief'),
+    lumyNote: text('lumy_note'),
+    held: integer('held', { mode: 'boolean' }).notNull().default(false),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },

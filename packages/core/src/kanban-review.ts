@@ -1,6 +1,7 @@
 import type { AgentAdapter } from './adapter';
 import { compactStagedDiff } from './commit-message';
 import { extractJson, schemaInstruction, validateJson } from './json-schema';
+import { askReadOnly } from './read-only-ask';
 
 /** Diff envoyé au relecteur (~15 000 tokens) ; au-delà il est tronqué, et le relecteur en est averti. */
 export const REVIEW_DIFF_MAX_CHARS = 60_000;
@@ -98,48 +99,14 @@ export async function reviewChanges(
   adapter: AgentAdapter,
   input: ReviewInput,
 ): Promise<ReviewResult> {
-  const raw = await new Promise<string>((resolve, reject) => {
-    const parts: string[] = [];
-    let settled = false;
-    const done = (fn: () => void) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      input.signal.removeEventListener('abort', onAbort);
-      void session.close().catch(() => undefined);
-      fn();
-    };
-    const onAbort = () => done(() => reject(new Error('Relecture interrompue')));
-    const timer = setTimeout(
-      () => done(() => reject(new Error('Délai de relecture dépassé'))),
-      input.timeoutMs ?? REVIEW_TIMEOUT_MS,
-    );
-    const session = adapter.start(
-      {
-        cwd: input.cwd,
-        permissionMode: 'plan',
-        useClaudeSettings: false,
-        ...(input.model ? { model: input.model } : {}),
-      },
-      {
-        emit(d) {
-          if (d.type === 'message.completed') parts.push(d.text);
-          else if (d.type === 'permission.request')
-            session.respondPermission(
-              d.requestId,
-              'deny',
-              'Relecture en lecture seule : donne directement ton avis au format demandé.',
-            );
-          else if (d.type === 'error') done(() => reject(new Error(d.message)));
-          else if (d.type === 'turn.completed') done(() => resolve(parts.at(-1) ?? ''));
-        },
-        setEngineSessionId() {},
-        crash: (e) => done(() => reject(e instanceof Error ? e : new Error(String(e)))),
-      },
-    );
-    input.signal.addEventListener('abort', onAbort);
-    if (input.signal.aborted) return onAbort();
-    session.send(reviewPrompt(input));
+  const raw = await askReadOnly(adapter, {
+    cwd: input.cwd,
+    model: input.model,
+    prompt: reviewPrompt(input),
+    signal: input.signal,
+    timeoutMs: input.timeoutMs ?? REVIEW_TIMEOUT_MS,
+    aborted: 'Relecture interrompue',
+    timedOut: 'Délai de relecture dépassé',
   });
   return parseReview(raw);
 }

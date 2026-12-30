@@ -434,6 +434,7 @@ export const LumyRoute = z.enum([
   'lumy',
   'agents',
   'code',
+  'kanban',
   'browser',
   'tools',
   'usage',

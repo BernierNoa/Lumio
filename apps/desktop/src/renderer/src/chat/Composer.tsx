@@ -1,7 +1,7 @@
 import { Button } from '@lumio/ui';
 import type { MediaRef, MediaType } from '@lumio/protocol';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { IconAudioLines, IconMic, IconPaperclip, IconSend, IconStop } from '../shell/icons';
+import { IconAudioLines, IconMic, IconPaperclip, IconPlus, IconSend, IconStop } from '../shell/icons';
 import { MEDIA_ACCEPT } from './media';
 import { MediaTray, useMediaAttachments } from './MediaTray';
 import { autoFocusField, touchKeyboard, useIsMobile } from '../shell/mobile';
@@ -11,6 +11,10 @@ export interface ComposerProps {
   disabledReason?: string;
   working: boolean;
   onSend: (text: string, mediaIds: string[]) => void;
+  /** Pendant un tour : met le message en attente. Renvoie false s'il a été refusé (le brouillon est gardé). */
+  onQueue?: (text: string, mediaIds: string[]) => Promise<boolean>;
+  /** File des messages en attente, affichée au-dessus de la saisie. */
+  queue?: ReactNode;
   onUploadMedia?: (file: File, name: string, mediaType: MediaType) => Promise<MediaRef>;
   onStop: () => void;
   /** Change pour redonner le focus (ex. nouvelle conversation). */
@@ -34,6 +38,8 @@ export function Composer({
   disabledReason,
   working,
   onSend,
+  onQueue,
+  queue,
   onUploadMedia,
   onStop,
   focusKey,
@@ -61,12 +67,28 @@ export function Composer({
     el.style.height = `${Math.min(el.scrollHeight, 200)}px`;
   }, [text]);
 
+  const [queueing, setQueueing] = useState(false);
   const canSend =
-    !disabled && !working && !media.uploading && (Boolean(text.trim()) || media.hasReady);
+    !disabled &&
+    (!working || Boolean(onQueue)) &&
+    !queueing &&
+    !media.uploading &&
+    (Boolean(text.trim()) || media.hasReady);
 
   function submit() {
     if (!canSend) return;
-    onSend(text.trim(), media.readyIds);
+    const t = text.trim();
+    if (working) {
+      setQueueing(true);
+      void onQueue?.(t, media.readyIds).then((queued) => {
+        setQueueing(false);
+        if (!queued) return;
+        setText((current) => (current.trim() === t ? '' : current));
+        media.clear();
+      });
+      return;
+    }
+    onSend(t, media.readyIds);
     setText('');
     media.clear();
   }
@@ -86,6 +108,7 @@ export function Composer({
           : 'bg-gradient-to-t from-bg via-bg/95 to-transparent px-4 pt-3 pb-4 max-md:px-2 max-md:pt-2 max-md:pb-2'
       }
     >
+      {queue}
       <div
         onDragOver={media.onDragOver}
         onDragLeave={media.onDragLeave}
@@ -108,6 +131,8 @@ export function Composer({
               ? (disabledReason ?? 'Indisponible')
               : mobile
                 ? 'Écris ton message…'
+                : working && onQueue
+                  ? 'Écris la suite : elle partira à la fin de la réponse…'
                 : hero
                   ? 'Pose une question, colle un extrait ou lance une tâche…'
                   : 'Écris ton message… (Entrée pour envoyer, Maj+Entrée pour nouvelle ligne)'
@@ -186,16 +211,31 @@ export function Composer({
               </button>
             )}
             {working ? (
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={onStop}
-                aria-label="Arrêter la réponse"
-                className="h-8 rounded-lg px-2.5 max-md:min-h-11 max-md:min-w-11"
-              >
-                <IconStop />
-                Stop
-              </Button>
+              <div className="flex shrink-0 items-center gap-1">
+                {onQueue && (Boolean(text.trim()) || media.items.length > 0) && (
+                  <Button
+                    variant="send"
+                    size="sm"
+                    onClick={submit}
+                    disabled={!canSend}
+                    aria-label="Mettre en attente"
+                    title="Mettre en attente : envoi à la fin du tour"
+                    className="size-8 shrink-0 rounded-lg p-0 max-md:size-11"
+                  >
+                    <IconPlus />
+                  </Button>
+                )}
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={onStop}
+                  aria-label="Arrêter la réponse"
+                  className="h-8 rounded-lg px-2.5 max-md:min-h-11 max-md:min-w-11"
+                >
+                  <IconStop />
+                  Stop
+                </Button>
+              </div>
             ) : (
               <Button
                 variant="send"

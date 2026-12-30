@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MediaRef } from './media';
 import { DEFAULT_ORCHESTRATOR_CONFIG, OrchestratorConfig } from './orchestrator';
 import { DEFAULT_PUSH_PREFERENCES, PushPreferences } from './push';
 import {
@@ -177,6 +178,23 @@ export type TurnReason = z.infer<typeof TurnReason>;
 
 export const Id = z.string().min(1).max(200);
 
+/** Taille maximale de la file d'une session, et de chaque message en attente. */
+export const QUEUE_MAX_MESSAGES = 20;
+export const QUEUE_TEXT_MAX_CHARS = 50_000;
+
+/** Message écrit pendant un tour : le cœur l'envoie dès que le tour se termine normalement. */
+export const QueuedMessage = z.object({
+  id: Id,
+  text: z.string(),
+  /** Fichiers du projet joints via `@` (chemins relatifs). */
+  attachments: z.array(z.string()),
+  media: z.array(MediaRef),
+  createdAt: z.number().int(),
+  /** Dernier envoi refusé (ex. fichier supprimé entre-temps) : le message reste dans la file. */
+  error: z.string().optional(),
+});
+export type QueuedMessage = z.infer<typeof QueuedMessage>;
+
 export const SessionInfo = z.object({
   id: Id,
   kind: SessionKind,
@@ -211,6 +229,8 @@ export const SessionInfo = z.object({
   worktreeBaseBranch: z.string().nullable().optional(),
   worktreeMergedAt: z.number().int().nullable().optional(),
   status: SessionStatus,
+  /** Messages en attente, dans l'ordre d'envoi. Session au repos avec une file non vide = file en pause. */
+  queue: z.array(QueuedMessage).optional(),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
 });

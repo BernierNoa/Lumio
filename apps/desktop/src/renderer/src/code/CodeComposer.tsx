@@ -3,7 +3,7 @@ import type { MediaRef, MediaType, PermissionMode } from '@lumio/protocol';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { MEDIA_ACCEPT } from '../chat/media';
 import { MediaTray, useMediaAttachments } from '../chat/MediaTray';
-import { IconPaperclip, IconSend, IconStop } from '../shell/icons';
+import { IconPaperclip, IconPlus, IconSend, IconStop } from '../shell/icons';
 import { MODES, applyMention, extractMentions, mentionAt, nextMode } from './permissions';
 import { autoFocusField, touchKeyboard, useIsMobile } from '../shell/mobile';
 
@@ -22,6 +22,10 @@ export interface CodeComposerProps {
   listFiles: (projectId: string, query: string) => Promise<string[]>;
   onMode: (mode: PermissionMode) => void;
   onSend: (text: string, attachments: string[], mediaIds: string[]) => void;
+  /** Pendant un tour : met le message en attente. Renvoie false s'il a été refusé (le brouillon est gardé). */
+  onQueue?: (text: string, attachments: string[], mediaIds: string[]) => Promise<boolean>;
+  /** File des messages en attente, affichée au-dessus de la saisie. */
+  queue?: ReactNode;
   onUploadMedia?: (file: File, name: string, mediaType: MediaType) => Promise<MediaRef>;
   onStop: () => void;
   /** Contrôles compacts de modèle / effort / outils intégrés dans la barre basse du composer. */
@@ -113,13 +117,31 @@ export function CodeComposer(p: CodeComposerProps) {
     });
   }
 
+  const [queueing, setQueueing] = useState(false);
   const canSend =
-    !p.disabled && !p.working && !media.uploading && (Boolean(text.trim()) || media.hasReady);
+    !p.disabled &&
+    (!p.working || Boolean(p.onQueue)) &&
+    !queueing &&
+    !media.uploading &&
+    (Boolean(text.trim()) || media.hasReady);
 
   function submit() {
     if (!canSend) return;
     const t = text.trim();
-    p.onSend(t, extractMentions(t, known.current), media.readyIds);
+    const mentions = extractMentions(t, known.current);
+    if (p.working) {
+      setQueueing(true);
+      void p.onQueue?.(t, mentions, media.readyIds).then((queued) => {
+        setQueueing(false);
+        if (!queued) return;
+        if (ref.current?.value.trim() === t) setText('');
+        media.clear();
+      });
+      setMention(null);
+      setSuggestions([]);
+      return;
+    }
+    p.onSend(t, mentions, media.readyIds);
     setText('');
     setMention(null);
     setSuggestions([]);
@@ -161,6 +183,7 @@ export function CodeComposer(p: CodeComposerProps) {
 
   return (
     <div className="bg-gradient-to-t from-bg via-bg/95 to-transparent px-4 pt-3 pb-4 max-md:px-2 max-md:pt-2 max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+      {p.queue}
       <div className="relative mx-auto max-w-3xl">
         {popupOpen && (
           <ul
@@ -233,7 +256,7 @@ export function CodeComposer(p: CodeComposerProps) {
                 : mobile
                   ? 'Décris la tâche… (@ fichier)'
                   : p.working
-                    ? 'Prépare ta prochaine consigne…'
+                    ? 'Écris la suite : elle partira à la fin du tour…'
                     : 'Décris la tâche… (@ fichier · Maj+Tab mode · Échap interrompre)'
             }
             enterKeyHint={mobile ? 'enter' : 'send'}
@@ -287,16 +310,31 @@ export function CodeComposer(p: CodeComposerProps) {
             </div>
 
             {p.working ? (
-              <Button
-                variant="danger"
-                size="sm"
-                onClick={p.onStop}
-                aria-label="Arrêter la réponse"
-                className="h-8 shrink-0 rounded-lg px-2.5 max-md:min-h-10"
-              >
-                <IconStop />
-                Stop
-              </Button>
+              <div className="flex shrink-0 items-center gap-1">
+                {p.onQueue && (Boolean(text.trim()) || media.items.length > 0) && (
+                  <Button
+                    variant="send"
+                    size="sm"
+                    onClick={submit}
+                    disabled={!canSend}
+                    aria-label="Mettre en attente"
+                    title="Mettre en attente : envoi à la fin du tour"
+                    className="size-8 shrink-0 rounded-lg p-0 max-md:size-11"
+                  >
+                    <IconPlus />
+                  </Button>
+                )}
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={p.onStop}
+                  aria-label="Arrêter la réponse"
+                  className="h-8 shrink-0 rounded-lg px-2.5 max-md:min-h-10"
+                >
+                  <IconStop />
+                  Stop
+                </Button>
+              </div>
             ) : (
               <Button
                 variant="send"

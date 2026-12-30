@@ -8,6 +8,7 @@ import {
   type PermissionDecision,
   type PermissionMode,
   type Provider,
+  type QueuedMessage,
   type SessionInfo,
   type SessionKind,
   type SessionStatus,
@@ -100,7 +101,7 @@ export class SessionManager {
   /** Titre candidat (1er message) en attente de la fin du premier tour. */
   private readonly pendingTitle = new Map<string, string>();
   /** Garde-fous anti-boucle pour la compaction automatique entre deux tours. */
-  private readonly autoCompacting = new Set<string>();
+  private readonly autoCompacting = new Map<string, Promise<void>>();
   private readonly lastAutoCompactSeq = new Map<string, number>();
   /** Tampon de regroupement des `message.delta` pendant le streaming (réduit SQLite + frames WS). */
   private readonly pendingDeltas = new Map<
@@ -804,6 +805,11 @@ export class SessionManager {
         ...(project ? { cwd: project.path, branch: null } : {}),
       });
     }
+    // La suite prévue par l'utilisateur continue chez le nouveau fournisseur.
+    if (src.queue?.length) {
+      this.setQueue(session.id, src.queue);
+      this.setQueue(src.id, []);
+    }
     // Relais en chaîne : la demande reçue est déjà enveloppée, on ne garde que l'originale.
     const request = last.text.split('\n\nDemande à terminer :\n').at(-1)!;
     return {
@@ -1030,6 +1036,16 @@ export class SessionManager {
     await this.close(sessionId);
   }
 
+  /** Attend la fin d'une compaction automatique : un message envoyé pendant serait coupé par le redémarrage du moteur. */
+  async compactionSettled(sessionId: string): Promise<void> {
+    await this.autoCompacting.get(sessionId);
+  }
+
+  /** Remplace la file de messages (voir `MessageQueue`) et prévient les clients. */
+  setQueue(sessionId: string, queue: QueuedMessage[]): void {
+    this.patch(sessionId, { queue });
+  }
+
   rename(sessionId: string, title: string): void {
     this.require(sessionId);
     this.patch(sessionId, { title });
@@ -1181,15 +1197,20 @@ export class SessionManager {
             !this.autoCompacting.has(sessionId) &&
             this.lastAutoCompactSeq.get(sessionId) !== event.seq
           ) {
-            this.autoCompacting.add(sessionId);
             this.lastAutoCompactSeq.set(sessionId, event.seq);
-            setTimeout(() => {
-              void this.compact(sessionId, 'auto')
-                .catch((e: unknown) =>
-                  this.logger.warn('auto-compaction ignorée', { error: errMessage(e) }),
-                )
-                .finally(() => this.autoCompacting.delete(sessionId));
-            }, 0);
+            const done = new Promise<void>((resolve) => {
+              setTimeout(() => {
+                void this.compact(sessionId, 'auto')
+                  .catch((e: unknown) =>
+                    this.logger.warn('auto-compaction ignorée', { error: errMessage(e) }),
+                  )
+                  .finally(() => {
+                    this.autoCompacting.delete(sessionId);
+                    resolve();
+                  });
+              }, 0);
+            });
+            this.autoCompacting.set(sessionId, done);
           }
         }
         break;

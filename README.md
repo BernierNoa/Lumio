@@ -32,6 +32,7 @@ Streaming chat, coding sessions with permissions approved in the UI, isolated Gi
 
 **Code**
 
+- **Message queue** (Chat and Code): write your next messages while the agent works; they are sent one per turn, can be edited or removed, and pause after a stop or an error.
 - Coding sessions on a local folder, in tabs or side by side, several in parallel, with **isolated Git worktrees** and grouped merge proposal when agents finish.
 - **Checkpoints & Rewind**: automatic Git snapshot before every turn with one-click restore (`↺ Rewind here`), plus inline diff comments to ask the agent to explain or edit a specific line.
 - **Every sensitive action goes through the UI**: allow once, always for the session, or deny; Ask / Plan / Auto modes.

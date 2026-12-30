@@ -1,3 +1,4 @@
+import type { QueuedMessage } from '@lumio/protocol';
 import { index, integer, sqliteTable, text, unique, uniqueIndex } from 'drizzle-orm/sqlite-core';
 
 /** Modèle de données — PLAN §5. Les secrets ne sont JAMAIS stockés ici (voir SecretStore). */
@@ -96,6 +97,8 @@ export const sessions = sqliteTable('sessions', {
   worktreeBaseBranch: text('worktree_base_branch'),
   worktreeMergedAt: integer('worktree_merged_at'),
   status: text('status', { enum: ['idle', 'working', 'waiting', 'error'] }).notNull(),
+  /** Messages en attente d'envoi (JSON), dans l'ordre. */
+  queue: text('queue', { mode: 'json' }).$type<QueuedMessage[]>().notNull().default([]),
   createdAt: integer('created_at').notNull(),
   updatedAt: integer('updated_at').notNull(),
 });

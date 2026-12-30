@@ -13,6 +13,7 @@ import {
   Thinking,
   type ConversationIdentity,
 } from '../chat/ConversationView';
+import { MessageQueue } from '../chat/MessageQueue';
 import { useChat, useRuntime } from '../chat/runtime';
 import { buildTranscript, isThinking } from '../chat/transcript';
 import { useStickToBottom } from '../chat/useStickToBottom';
@@ -604,6 +605,21 @@ export function CodeConversation({
         onUploadMedia={(file, name, mediaType) => controller.uploadMedia(file, name, mediaType)}
         onSend={(text, attachments, mediaIds) =>
           void controller.sendCode(session.id, text, attachments, mediaIds)
+        }
+        onQueue={(text, attachments, mediaIds) =>
+          controller.queueMessage(session.id, text, attachments, mediaIds)
+        }
+        queue={
+          <MessageQueue
+            key={session.id}
+            items={session.queue ?? []}
+            working={Boolean(working)}
+            disabled={unavailable || archived}
+            onRun={() => void controller.runQueue(session.id)}
+            onRemove={(id) => void controller.removeQueued(session.id, id)}
+            onUpdate={(id, text) => controller.updateQueued(session.id, id, text)}
+            onHold={(id, held) => void controller.holdQueued(session.id, id, held)}
+          />
         }
         onStop={() => void controller.interrupt(session.id)}
       />

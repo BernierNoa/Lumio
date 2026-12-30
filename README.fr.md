@@ -32,6 +32,7 @@ Chat en streaming, sessions de code avec permissions validées dans l'interface,
 
 **Code**
 
+- **File de messages** (Chat et Code) : écris la suite pendant que l’agent travaille ; un message part à la fin de chaque tour, reste modifiable ou supprimable, et la file se met en pause après un arrêt ou une erreur.
 - Sessions de code sur un dossier local, en onglets ou côte à côte, plusieurs en parallèle, avec **worktrees Git isolés** et proposition de fusion groupée en fin de tour.
 - **Checkpoints & Rewind** : snapshot Git automatique avant chaque tour avec restauration en un clic (`↺ Revenir ici`), et commentaires inline dans le panneau Diff pour demander d'expliquer ou de modifier une ligne.
 - **Chaque action sensible passe par l'interface** : autoriser une fois, toujours pour la session, ou refuser ; modes Demander / Plan / Auto.

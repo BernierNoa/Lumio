@@ -55,7 +55,7 @@ const EMPTY_TOTALS: UsageTotals = {
 };
 
 const MISSING_LIMIT_HINT: Record<Provider, string> = {
-  claude: 'Annoncée par Claude dès qu’un tour s’exécute.',
+  claude: 'Clique sur « Vérifier les quotas » pour interroger Claude Code (/usage).',
   codex: 'Lue depuis les sessions Codex locales (~/.codex/sessions).',
   agy: 'Clique sur « Vérifier les quotas » pour interroger agy (/usage).',
   ollama: 'Modèles locaux sans limite d’abonnement.',
@@ -597,9 +597,8 @@ export function UsageView() {
 
           {summary && summary.limits.length === 0 && (
             <p className="mt-2.5 text-xs text-fg-2" data-testid="usage-no-limits">
-              Aucune limite officielle reçue pour l’instant : Claude les annonce pendant un tour,
-              Codex dans ses sessions locales, Antigravity et OpenCode Go via « Vérifier les quotas
-              ».
+              Aucune limite officielle reçue pour l’instant : Codex les note dans ses sessions
+              locales, Claude, Antigravity et OpenCode Go répondent à « Vérifier les quotas ».
             </p>
           )}
 

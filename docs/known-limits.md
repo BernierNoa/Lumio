@@ -21,7 +21,7 @@
 - Tout le contenu est injecté dans le prompt (pas de recherche RAG comme claude.ai au-delà de la capacité) : capacité ≈ 160 000 tokens estimés (4 caractères/token).
 - Claude : instructions + documents dans le prompt système. Codex / Gemini : placés devant le premier message après chaque démarrage de la session.
 - Une modification du projet s'applique aux conversations au repos dès leur prochain message ; une conversation en plein tour garde l'ancien contexte jusqu'à son redémarrage.
-- Quotas : calculés depuis le journal local (supprimer une session retire sa consommation ; les autres appareils et claude.ai ne sont pas comptés) ; limites de l'abonnement annoncées par Claude seulement (pas Codex ni Gemini), mises à jour pendant un tour ; le coût est l'équivalent API indiqué par le moteur.
+- Quotas : calculés depuis le journal local (supprimer une session retire sa consommation ; les autres appareils et claude.ai ne sont pas comptés) ; les limites d'abonnement viennent, elles, de chaque fournisseur et comptent tout l'usage du compte (docs/providers.md) ; le coût est l'équivalent API indiqué par le moteur.
 - Recherche globale : messages utilisateur et réponses complètes seulement (pas les sorties d'outils) ; jours découpés selon le fuseau de l'interface.
 
 ## Agents

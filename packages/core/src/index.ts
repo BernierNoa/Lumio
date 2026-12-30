@@ -62,6 +62,7 @@ export {
   probeOpencodeQuotas,
   readCodexRolloutLimits,
 } from './quotas';
+export { parseClaudeRateLimits, probeClaudeQuotas } from './claude-quotas';
 export { UsageService, dayKey, totalTokens, type UsageServiceOptions } from './usage';
 export * from './voice';
 export * from './memory';

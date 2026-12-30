@@ -23,6 +23,8 @@ const ALL_PROVIDERS: readonly Provider[] = ['claude', 'codex', 'agy', 'opencode'
 export interface UsageServiceOptions {
   /** Dossier `~/.codex/sessions` (lecture seule des snapshots locaux Codex). Absent en tests isolés. */
   codexSessionsDir?: string;
+  /** Lecture des quotas Claude (`/usage` du SDK officiel, sans envoyer de message). */
+  probeClaude?: () => Promise<UsageLimit[]>;
   /** Sonde manuelle des quotas Antigravity (`agy -p "/usage"`), déclenchée uniquement sur action explicite. */
   probeAgy?: () => Promise<UsageLimit[]>;
   /** Sonde manuelle des quotas OpenCode Go (API officielle avec la clé API du trousseau), sur action explicite. */
@@ -164,6 +166,7 @@ export class UsageService {
 
   private sources(): Map<Provider, () => Promise<UsageLimit[]>> {
     const m = new Map<Provider, () => Promise<UsageLimit[]>>();
+    if (this.options.probeClaude) m.set('claude', this.options.probeClaude);
     if (this.options.probeOpencode) m.set('opencode', this.options.probeOpencode);
     if (this.options.probeAgy) m.set('agy', this.options.probeAgy);
     return m;
@@ -350,7 +353,7 @@ export class UsageService {
     return ALL_PROVIDERS.map((p) => map.get(p)!);
   }
 
-  /** Interroge toutes les sources externes (`agy -p "/usage"`, OpenCode Go) et attend leurs réponses. */
+  /** Interroge toutes les sources externes (Claude `/usage`, `agy -p "/usage"`, OpenCode Go) et attend leurs réponses. */
   async probeLimits(now = Date.now()): Promise<UsageLimit[]> {
     await Promise.all([...this.sources()].map(([provider, run]) => this.probeOne(provider, run)));
     return this.limits(now);

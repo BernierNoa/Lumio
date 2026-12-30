@@ -347,6 +347,10 @@ export const kanbanTasks = sqliteTable(
     maxRetries: integer('max_retries').notNull().default(2),
     source: text('source', { enum: ['manual', 'github_issue'] }).notNull().default('manual'),
     externalRef: text('external_ref'),
+    resumeAt: integer('resume_at'),
+    relayProvider: text('relay_provider', {
+      enum: ['claude', 'codex', 'agy', 'ollama', 'opencode', 'deepseek'],
+    }),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },

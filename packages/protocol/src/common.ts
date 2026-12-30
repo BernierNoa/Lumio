@@ -597,6 +597,11 @@ export const AppSettings = z.object({
   defaultCodeEffort: Effort.nullable().default(null),
   /** Fournisseurs activés dans l'interface. */
   enabledProviders: EnabledProviders,
+  /**
+   * Relais automatique de la file Kanban quand un abonnement est épuisé, dans l'ordre d'essai. Vide (défaut) : la
+   * tâche attend la remise à zéro. Choix explicite, car le code du projet est alors envoyé à un autre fournisseur.
+   */
+  quotaRelayProviders: z.array(Provider).max(6).default([]),
   /** Listes de modèles configurables par fournisseur (utilisées quand la liste est statique). */
   customModels: CustomModelsByProvider,
   /** Catégories de modèles visibles pour OpenCode (Go et gratuits par défaut ; API payante masquée). */
@@ -724,6 +729,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     opencode: true,
     deepseek: true,
   },
+  quotaRelayProviders: [],
   customModels: {
     claude: DEFAULT_MODELS_BY_PROVIDER.claude.map((m) => m.id),
     codex: DEFAULT_MODELS_BY_PROVIDER.codex.map((m) => m.id),

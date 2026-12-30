@@ -38,7 +38,7 @@ export function classifyError(
   }
   // Limite d'usage de l'abonnement : prioritaire (un 429 n'est pas un problème de connexion).
   if (
-    /usage limit|rate[ _-]?limit|\b429\b|quota|too many requests|limit reached|overloaded/i.test(
+    /usage limit|rate[ _-]?limit|\b429\b|quota|too many requests|limit reached|hit your (?:[\w-]+ ){0,3}limit|overloaded/i.test(
       message,
     )
   )

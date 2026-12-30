@@ -6,7 +6,7 @@ import type {
   SessionInfo,
 } from '@lumio/protocol';
 import { useState, type DragEvent } from 'react';
-import { ModelLogo } from '../../app/BrandLogo';
+import { ModelLogo, ProviderLogo } from '../../app/BrandLogo';
 import { PROVIDER_INFO } from '../../app/providers-ui';
 import { ConfirmDialog } from '../../shell/ConfirmDialog';
 import {
@@ -172,6 +172,30 @@ export function KanbanCard({
             />
             {task.provider ? PROVIDER_INFO[task.provider].short : 'Défaut'}
             {task.model ? ` · ${task.model}` : ''}
+          </span>
+        )}
+        {task.relayProvider && (
+          <span
+            data-testid="kanban-relay-badge"
+            title="Le fournisseur demandé était à sa limite : un autre a pris le relais"
+            className="inline-flex items-center gap-1 rounded bg-accent/15 px-1.5 py-0.5 text-accent"
+          >
+            <ProviderLogo provider={task.relayProvider} className="size-3" />
+            Relais {PROVIDER_INFO[task.relayProvider].short}
+          </span>
+        )}
+        {task.column === 'todo' && task.resumeAt && (
+          <span
+            data-testid="kanban-resume-badge"
+            title="Le travail déjà fait est conservé ; la file active reprendra la tâche à partir de cette heure"
+            className="rounded bg-warn/15 px-1.5 py-0.5 text-warn"
+          >
+            En pause · reprise dès{' '}
+            {new Date(task.resumeAt).toLocaleString('fr-FR', {
+              weekday: 'short',
+              hour: '2-digit',
+              minute: '2-digit',
+            })}
           </span>
         )}
         {task.worktreeBranch && (

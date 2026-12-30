@@ -221,6 +221,26 @@ export class ChatController {
     }
   }
 
+  /** Limite d'usage atteinte : continue chez un autre fournisseur, dans une nouvelle session qu'on ouvre aussitôt. */
+  async relaySession(sessionId: string, provider: Provider): Promise<SessionInfo | null> {
+    try {
+      const r = await this.client.request(
+        { type: 'session.relay', sessionId, provider },
+        { timeoutMs: 90_000 },
+      );
+      if (r.command !== 'session.relay') return null;
+      const created = r.data.session;
+      this.store.actions.upsertSession(created);
+      await this.client.loadHistory(created.id);
+      if (created.kind === 'chat') this.store.actions.select(created.id);
+      else this.store.actions.openCodeSession(created.id, 'tab');
+      return created;
+    } catch (e) {
+      this.fail(e);
+      return null;
+    }
+  }
+
   /** Active ou coupe les serveurs MCP, le navigateur intégré, la mémoire et/ou l'orchestrateur pour cette session. */
   async setSessionTools(
     sessionId: string | null,

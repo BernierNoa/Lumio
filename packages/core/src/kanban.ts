@@ -16,6 +16,14 @@ import {
   type SessionInfo,
 } from '@lumio/protocol';
 import { execFile, spawn } from 'node:child_process';
+import {
+  OVERLOADED_RETRY_MS,
+  QUOTA_RESET_MARGIN_MS,
+  QUOTA_UNKNOWN_RETRY_MS,
+  quotaFailureOf,
+  turnUnfinished,
+  type QuotaFailure,
+} from './quota-relay';
 import { killProcessTree, lowerPriority } from './process-utils';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -38,6 +46,20 @@ const VERIFY_TIMEOUT_MS = 5 * 60_000;
 const VERIFY_OUTPUT_MAX_CHARS = 12_000;
 const CI_LOG_MAX_CHARS = 12_000;
 const CLI_TIMEOUT_MS = 120_000;
+/** Essais sans heure de remise à zéro connue avant de rendre la main (message mal compris, compte bloqué…). */
+const MAX_UNKNOWN_QUOTA_PAUSES = 8;
+/** Au-delà, `setTimeout` déborde et se déclenche aussitôt. */
+const MAX_TIMER_MS = 24 * 3600_000;
+
+const PROVIDER_LABEL: Record<Provider, string> = {
+  claude: 'Claude',
+  codex: 'ChatGPT',
+  agy: 'Gemini',
+  ollama: 'Ollama',
+  opencode: 'OpenCode',
+  deepseek: 'DeepSeek',
+};
+export const providerLabel = (p: Provider): string => PROVIDER_LABEL[p];
 
 const PRIORITY_RANK: Record<KanbanPriority, number> = {
   high: 0,
@@ -87,6 +109,12 @@ export interface KanbanServiceOptions {
   notify?: (event: PushEvent) => void;
   logger?: Logger;
   now?: () => number;
+  /** Fournisseur utilisable pour un relais (activé, installé, connecté). Absent : aucun relais. */
+  relayAvailable?: (provider: Provider) => boolean;
+  /** Modèle à utiliser chez le fournisseur qui prend le relais. */
+  relayModel?: (provider: Provider) => string | undefined;
+  /** Dernière remise à zéro annoncée pour un fournisseur à sa limite (hors du tour échoué). */
+  quotaResetAt?: (provider: Provider) => number | null;
   /** Exécuteur de commande de vérification injectable (tests). */
   runVerify?: (
     command: string,
@@ -286,6 +314,11 @@ export class KanbanService {
   private readonly verifyAborts = new Map<string, AbortController>();
   /** Dépilage en cours par projet. */
   private readonly pumpingProjects = new Set<string>();
+  /** Fournisseur + modèle à leur limite → heure du prochain essai. */
+  private readonly blocked = new Map<string, number>();
+  /** Pauses consécutives sans heure de remise à zéro connue, par tâche. */
+  private readonly unknownPauses = new Map<string, number>();
+  private wakeTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     private readonly repo: Repo,
@@ -384,6 +417,8 @@ export class KanbanService {
       maxRetries: input.maxRetries ?? 2,
       source: input.source ?? 'manual',
       externalRef: input.externalRef ?? null,
+      resumeAt: null,
+      relayProvider: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -401,7 +436,11 @@ export class KanbanService {
     if (patch.title !== undefined) set.title = patch.title.trim();
     if (patch.description !== undefined) set.description = patch.description;
     if (patch.priority !== undefined) set.priority = patch.priority;
-    if (patch.provider !== undefined) set.provider = patch.provider;
+    if (patch.provider !== undefined) {
+      set.provider = patch.provider;
+      // Nouveau choix explicite : il l'emporte sur le relais en place.
+      if (patch.provider !== cur.provider) set.relayProvider = null;
+    }
     if (patch.model !== undefined) set.model = patch.model;
     if (patch.effort !== undefined) set.effort = patch.effort;
     if (patch.maxRetries !== undefined) set.maxRetries = patch.maxRetries;
@@ -442,7 +481,12 @@ export class KanbanService {
     }
     nextTarget.forEach((t, pos) => {
       if (t.id === task.id) {
-        this.repo.updateKanbanTask(t.id, { column: targetColumn, position: pos, updatedAt: now });
+        this.repo.updateKanbanTask(t.id, {
+          column: targetColumn,
+          position: pos,
+          ...(targetColumn === task.column ? {} : { resumeAt: null }),
+          updatedAt: now,
+        });
       } else if (t.position !== pos) {
         this.repo.updateKanbanTask(t.id, { position: pos, updatedAt: now });
       }
@@ -571,7 +615,14 @@ export class KanbanService {
 
   // ---------- Exécution isolée & File autonome ----------
 
-  async startTask(taskId: string): Promise<{ task: KanbanTaskInfo; session: SessionInfo }> {
+  /**
+   * `auto` (file autonome) : passe par le relais si le fournisseur est à sa limite. Un lancement manuel essaie
+   * toujours le fournisseur demandé.
+   */
+  async startTask(
+    taskId: string,
+    opts: { auto?: boolean } = {},
+  ): Promise<{ task: KanbanTaskInfo; session: SessionInfo }> {
     const task = this.requireTask(taskId);
     if (this.startingTasks.has(taskId)) {
       throw new ProtocolError('session_busy', 'Cette tâche est déjà en cours de démarrage.');
@@ -594,27 +645,43 @@ export class KanbanService {
     this.startingTasks.add(taskId);
     try {
       const globalSettings = this.options.settings.get();
-      const provider: Provider = task.provider ?? globalSettings.defaultCodeProvider ?? 'claude';
+      const wanted = this.targetOf(task);
+      const relay =
+        opts.auto && this.blockedUntil(wanted.provider, wanted.model) !== null
+          ? this.pickRelay(wanted.provider)
+          : null;
+      const provider: Provider = relay ?? wanted.provider;
       const engine = this.options.engineFor(provider);
-      const model =
-        task.model ??
-        (provider === globalSettings.defaultCodeProvider
-          ? (globalSettings.defaultCodeModel ?? undefined)
-          : undefined);
-      const effort: Effort | undefined =
-        task.effort ?? globalSettings.defaultCodeEffort ?? undefined;
+      const model = relay ? this.options.relayModel?.(relay) : (wanted.model ?? undefined);
+      const effort: Effort | undefined = relay
+        ? undefined
+        : (task.effort ?? globalSettings.defaultCodeEffort ?? undefined);
 
       let session: SessionInfo | undefined;
       let worktreeBranch = task.worktreeBranch;
 
       // Si une session worktree active existe déjà pour cette carte (ex. reprise après arrêt), on la réutilise.
-      if (task.sessionId) {
-        const prev = this.repo.getSession(task.sessionId);
-        if (prev && prev.worktreePath && !prev.worktreeMergedAt && existsSync(prev.worktreePath)) {
+      const prev = this.reusableSession(task);
+      if (prev) {
+        // Travail déjà commencé, à poursuivre chez un autre fournisseur (relais, ou choix modifié sur la carte).
+        if (prev.provider !== provider && this.repo.getLastEventSeq(prev.id) > 0) {
+          const relayed = await this.relaySession(
+            task,
+            prev,
+            provider,
+            relay ? undefined : (task.model ?? undefined),
+            relay,
+          );
+          if (!relayed)
+            throw new ProtocolError('session_busy', 'La tâche a changé pendant le relais.');
+          return { task: this.requireTask(taskId), session: relayed };
+        }
+        if (prev.provider === provider) {
           session = prev;
           worktreeBranch = prev.worktreeBranch ?? worktreeBranch;
         }
       }
+      const resuming = task.resumeAt !== null && session !== undefined;
 
       if (!session) {
         const wtGit = new WorktreeGit(project.path);
@@ -658,13 +725,18 @@ export class KanbanService {
         verifyStatus: 'none',
         verifyOutput: null,
         retryCount: 0,
+        resumeAt: null,
+        relayProvider: session.id === prev?.id ? task.relayProvider : relay,
         updatedAt: this.now(),
       });
       this.emit(project.id);
 
-      const prompt = task.description.trim()
+      const request = task.description.trim()
         ? `${task.title}\n\n${task.description.trim()}`
         : task.title;
+      const prompt = resuming
+        ? `Ton travail sur cette tâche a été interrompu. Regarde l’état du dossier (\`git status\`, \`git diff\`), puis termine sans repartir de zéro.\n\nTâche :\n${request}`
+        : request;
       await Promise.all([
         this.manager.prepareMcp(session.id),
         this.manager.prepareMemory(session.id, prompt),
@@ -690,6 +762,7 @@ export class KanbanService {
     this.repo.updateKanbanTask(taskId, {
       column: 'todo',
       verifyStatus: 'none',
+      resumeAt: null,
       updatedAt: this.now(),
     });
     if (task.sessionId && this.manager.isRunning(task.sessionId)) {
@@ -720,7 +793,9 @@ export class KanbanService {
         if (activeCount >= limit) break;
 
         const next = tasks
-          .filter((t) => t.column === 'todo' && !this.startingTasks.has(t.id))
+          .filter(
+            (t) => t.column === 'todo' && !this.startingTasks.has(t.id) && this.launchable(t),
+          )
           .sort(
             (a, b) =>
               PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] ||
@@ -730,7 +805,7 @@ export class KanbanService {
         if (!next) break;
 
         try {
-          await this.startTask(next.id);
+          await this.startTask(next.id, { auto: true });
           started++;
         } catch (e) {
           if (this.disposed) break;
@@ -752,6 +827,245 @@ export class KanbanService {
       this.pumpingProjects.delete(projectId);
     }
     return started;
+  }
+
+  // ---------- Limites d'usage : relais & reprise ----------
+
+  /** Session de la carte dont le worktree est encore là, donc à poursuivre plutôt qu'à recommencer. */
+  private reusableSession(task: KanbanTaskInfo): SessionInfo | undefined {
+    const s = task.sessionId ? this.repo.getSession(task.sessionId) : undefined;
+    return s?.worktreePath && !s.worktreeMergedAt && existsSync(s.worktreePath) ? s : undefined;
+  }
+
+  /** Fournisseur et modèle que la carte utilisera à son prochain lancement (hors relais automatique). */
+  private targetOf(task: KanbanTaskInfo): { provider: Provider; model: string | null } {
+    const prev = this.reusableSession(task);
+    if (prev && (task.relayProvider || !task.provider || task.provider === prev.provider))
+      return { provider: prev.provider, model: prev.model };
+    const s = this.options.settings.get();
+    const provider = task.provider ?? s.defaultCodeProvider ?? 'claude';
+    return {
+      provider,
+      model:
+        task.model ?? (provider === s.defaultCodeProvider ? (s.defaultCodeModel ?? null) : null),
+    };
+  }
+
+  private blockedUntil(provider: Provider, model: string | null): number | null {
+    const until = this.blocked.get(`${provider}\0${model ?? ''}`);
+    return until !== undefined && until > this.now() ? until : null;
+  }
+
+  private block(provider: Provider, model: string | null, until: number): void {
+    this.blocked.set(`${provider}\0${model ?? ''}`, until);
+    this.scheduleWake();
+  }
+
+  /** Premier fournisseur de la chaîne de relais qui n'est pas lui-même à sa limite. */
+  private pickRelay(from: Provider): Provider | null {
+    const available = this.options.relayAvailable;
+    if (!available) return null;
+    return (
+      this.options.settings
+        .get()
+        .quotaRelayProviders.find(
+          (p) =>
+            p !== from &&
+            available(p) &&
+            // Un seul modèle refusé suffit : la limite touche souvent tout l'abonnement.
+            ![...this.blocked].some(
+              ([key, until]) => key.startsWith(`${p}\0`) && until > this.now(),
+            ),
+        ) ?? null
+    );
+  }
+
+  private launchable(task: KanbanTaskInfo): boolean {
+    const t = this.targetOf(task);
+    return this.blockedUntil(t.provider, t.model) === null || this.pickRelay(t.provider) !== null;
+  }
+
+  private scheduleWake(): void {
+    if (this.wakeTimer) clearTimeout(this.wakeTimer);
+    this.wakeTimer = null;
+    if (this.disposed || this.blocked.size === 0) return;
+    const delay = Math.min(...this.blocked.values()) - this.now();
+    this.wakeTimer = setTimeout(() => void this.wake(), Math.min(MAX_TIMER_MS, Math.max(0, delay)));
+    this.wakeTimer.unref?.();
+  }
+
+  /** Remise à zéro atteinte : les files actives repartent. */
+  async wake(): Promise<void> {
+    if (this.disposed) return;
+    for (const [key, until] of this.blocked) if (until <= this.now()) this.blocked.delete(key);
+    this.scheduleWake();
+    await Promise.all(
+      this.repo
+        .listProjects()
+        .filter((p) => p.queueActive)
+        .map((p) => this.pumpQueue(p.id)),
+    );
+  }
+
+  /**
+   * Au démarrage du cœur : retrouve les limites en cours et remet en file les cartes coupées en plein travail, qui
+   * sinon resteraient « En cours » sans agent en occupant une place.
+   */
+  async recover(): Promise<void> {
+    const now = this.now();
+    for (const project of this.repo.listProjects()) {
+      for (const task of this.repo.listKanbanTasks(project.id)) {
+        const session = task.sessionId ? this.repo.getSession(task.sessionId) : undefined;
+        if (!session) continue;
+        if (task.column === 'todo' && task.resumeAt !== null && task.resumeAt > now)
+          this.block(session.provider, session.model, task.resumeAt);
+        if (task.column !== 'in_progress' || this.manager.isRunning(session.id)) continue;
+        if (turnUnfinished(this.repo.replay(session.id))) this.pause(task, now);
+        else if (task.verifyStatus === 'running') this.handleTurnCompleted(session, 'completed');
+      }
+    }
+    await this.wake();
+  }
+
+  /** Remet la carte en tête de « À faire » en gardant sa session et son worktree. */
+  private pause(task: KanbanTaskInfo, resumeAt: number): void {
+    const todo = this.repo
+      .listKanbanTasks(task.projectId)
+      .filter((t) => t.column === 'todo' && t.id !== task.id);
+    this.repo.updateKanbanTask(task.id, {
+      column: 'todo',
+      position: todo.length ? Math.min(...todo.map((t) => t.position)) - 1 : 0,
+      verifyStatus: 'none',
+      verifyOutput: null,
+      resumeAt,
+      updatedAt: this.now(),
+    });
+    this.emit(task.projectId);
+  }
+
+  /** Limite d'usage atteinte pendant une tâche : relais vers un autre abonnement, sinon attente. */
+  private async handleQuota(
+    task: KanbanTaskInfo,
+    session: SessionInfo,
+    failure: QuotaFailure,
+  ): Promise<void> {
+    const now = this.now();
+    const reset =
+      failure.resetsAt ??
+      (failure.transient ? null : (this.options.quotaResetAt?.(session.provider) ?? null));
+    const until = reset
+      ? reset + QUOTA_RESET_MARGIN_MS
+      : now + (failure.transient ? OVERLOADED_RETRY_MS : QUOTA_UNKNOWN_RETRY_MS);
+    this.block(session.provider, session.model, until);
+
+    const relay = failure.transient ? null : this.pickRelay(session.provider);
+    if (relay) {
+      this.startingTasks.add(task.id);
+      try {
+        await this.relaySession(task, session, relay, undefined, relay);
+        return; // `null` : carte arrêtée ou déplacée entre-temps : décision de l'utilisateur
+      } catch (e) {
+        this.logger.warn('relais kanban impossible', { taskId: task.id, error: errMessage(e) });
+      } finally {
+        this.startingTasks.delete(task.id);
+      }
+    }
+
+    const latest = this.repo.getKanbanTask(task.id);
+    if (!latest || latest.column !== 'in_progress') return;
+    const label = PROVIDER_LABEL[session.provider];
+    if (!reset) {
+      const pauses = (this.unknownPauses.get(task.id) ?? 0) + 1;
+      this.unknownPauses.set(task.id, pauses);
+      if (pauses > MAX_UNKNOWN_QUOTA_PAUSES) {
+        this.unknownPauses.delete(task.id);
+        this.moveToReview(
+          latest,
+          'failed',
+          `${label} refuse toujours la tâche pour limite d’usage après ${MAX_UNKNOWN_QUOTA_PAUSES} essais.`,
+          'Limite d’usage persistante — à vérifier',
+        );
+        return;
+      }
+    }
+    this.pause(latest, until);
+    const at = new Date(until).toLocaleString('fr-FR', {
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    this.options.notify?.({
+      type: 'run_finished',
+      title: `Limite ${label} atteinte`,
+      body: `« ${latest.title} » est en pause ; reprise possible ${at}.`,
+      url: '#/code',
+      dedupKey: `kanban_quota:${session.provider}`,
+    });
+  }
+
+  /**
+   * Poursuit la tâche chez `provider`, dans le même worktree. Renvoie `null` si la carte a été arrêtée ou déplacée
+   * pendant le résumé : rien n'est alors lancé.
+   */
+  private async relaySession(
+    task: KanbanTaskInfo,
+    from: SessionInfo,
+    provider: Provider,
+    model: string | undefined,
+    relayProvider: Provider | null,
+  ): Promise<SessionInfo | null> {
+    const engine = this.options.engineFor(provider);
+    const unchanged = (sessionId: string, column: KanbanColumn) => {
+      const t = this.repo.getKanbanTask(task.id);
+      return !this.disposed && t?.column === column && t.sessionId === sessionId;
+    };
+    const summary = await this.manager.relaySummary(from.id, engine);
+    await this.manager.close(from.id);
+    if (!unchanged(from.id, task.column)) return null;
+    const next = this.manager.createRelay(
+      from.id,
+      {
+        provider,
+        engine,
+        model: model ?? this.options.relayModel?.(provider),
+        label: PROVIDER_LABEL[provider],
+      },
+      summary,
+    );
+    this.repo.updateKanbanTask(task.id, {
+      column: 'in_progress',
+      sessionId: next.session.id,
+      relayProvider,
+      resumeAt: null,
+      verifyStatus: 'none',
+      verifyOutput: null,
+      updatedAt: this.now(),
+    });
+    this.emit(task.projectId);
+    await Promise.all([
+      this.manager.prepareMcp(next.session.id),
+      this.manager.prepareMemory(next.session.id, next.prompt),
+    ]);
+    if (!unchanged(next.session.id, 'in_progress')) return null;
+    this.manager.send(next.session.id, next.prompt, [], next.mediaIds);
+    return this.repo.getSession(next.session.id) ?? next.session;
+  }
+
+  /** Relais demandé depuis la session d'une carte. `null` si la session n'appartient à aucune carte. */
+  async relayFromSession(sessionId: string, provider: Provider): Promise<SessionInfo | null> {
+    const task = this.repo.getKanbanTaskBySession(sessionId);
+    const session = this.repo.getSession(sessionId);
+    if (!task || !session) return null;
+    if (this.startingTasks.has(task.id))
+      throw new ProtocolError('session_busy', 'Cette tâche est déjà en cours de démarrage.');
+    this.startingTasks.add(task.id);
+    try {
+      const next = await this.relaySession(task, session, provider, undefined, provider);
+      if (!next) throw new ProtocolError('session_busy', 'La tâche a changé pendant le relais.');
+      return next;
+    } finally {
+      this.startingTasks.delete(task.id);
+    }
   }
 
   // ---------- Boucle de vérification automatique ----------
@@ -794,6 +1108,12 @@ export class KanbanService {
     const verifyCommand = project.verifyCommand?.trim() || null;
 
     if (reason === 'error') {
+      const quota = quotaFailureOf(this.repo.replay(session.id), this.now());
+      if (quota) {
+        await this.handleQuota(task, session, quota);
+        await this.pumpQueue(task.projectId);
+        return;
+      }
       this.moveToReview(
         task,
         'failed',
@@ -803,6 +1123,8 @@ export class KanbanService {
       await this.pumpQueue(task.projectId);
       return;
     }
+
+    this.unknownPauses.delete(taskId);
 
     if (!verifyCommand) {
       this.moveToReview(task, 'none', null, 'Agent terminé — prêt à relire');
@@ -1304,6 +1626,7 @@ export class KanbanService {
 
   dispose(): void {
     this.disposed = true;
+    if (this.wakeTimer) clearTimeout(this.wakeTimer);
     for (const ac of this.verifyAborts.values()) ac.abort();
     this.verifyAborts.clear();
   }

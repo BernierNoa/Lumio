@@ -12,6 +12,7 @@ import {
 } from './providers-ui';
 import { ProviderSetupPanel } from './ProviderSetupPanel';
 import { useEffect, useState } from 'react';
+import { QuotaRelayEditor } from './QuotaRelay';
 import { useChat, useRuntime } from '../chat/runtime';
 import { modeLabel } from '../code/permissions';
 import type { AppInfo } from '../env';
@@ -399,6 +400,17 @@ export function SettingsView() {
                       onChange={(v) => void app.updateSettings({ defaultCodeModel: v })}
                     />
                   </div>
+                </Row>
+
+                <Row
+                  title="Relais entre abonnements — File Kanban"
+                  hint="Quand un abonnement atteint sa limite, la tâche continue avec le premier disponible, dans l’ordre choisi. Le code du projet lui est alors envoyé. Sans relais, la tâche attend la remise à zéro et reprend seule si la file est active."
+                >
+                  <QuotaRelayEditor
+                    value={settings.quotaRelayProviders}
+                    candidates={visibleProviders}
+                    onChange={(next) => void app.updateSettings({ quotaRelayProviders: next })}
+                  />
                 </Row>
               </div>
 

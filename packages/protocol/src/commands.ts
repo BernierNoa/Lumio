@@ -191,6 +191,8 @@ export const clientCommands = [
   }),
   /** Crée une nouvelle session fraîche pré-remplie avec un résumé concis de la session courante. */
   cmd('session.continueFresh', sessionId),
+  /** Continue le travail chez un autre fournisseur (limite d'usage atteinte) : résumé + dernière demande renvoyée. */
+  cmd('session.relay', { ...sessionId, provider: Provider }),
   cmd('permission.respond', {
     ...sessionId,
     requestId: Id,

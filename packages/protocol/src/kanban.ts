@@ -53,6 +53,10 @@ export const KanbanTaskInfo = z.object({
   maxRetries: z.number().int().min(0).max(10),
   source: KanbanTaskSource,
   externalRef: z.string().nullable(),
+  /** Tâche en pause (quota épuisé, cœur redémarré) : reprise possible à partir de cette heure. */
+  resumeAt: z.number().int().nullable().default(null),
+  /** Fournisseur qui a pris le relais de celui demandé, dont la limite était atteinte. */
+  relayProvider: Provider.nullable().default(null),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
 });

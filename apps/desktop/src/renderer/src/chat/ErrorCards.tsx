@@ -1,6 +1,6 @@
 import type { Provider } from '@lumio/protocol';
 import { Button, Card } from '@lumio/ui';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ProviderLogo } from '../app/BrandLogo';
 import { IconCheck, IconCopy } from '../shell/icons';
 import { PROVIDER_INFO } from '../app/providers-ui';
@@ -33,9 +33,12 @@ export function CopyCommand({ command }: { command: string }) {
 export function ErrorCard({
   item,
   provider = 'claude',
+  relay,
 }: {
   item: Extract<TranscriptItem, { kind: 'error' }>;
   provider?: Provider;
+  /** Actions proposées quand la limite d'usage est atteinte (continuer avec un autre fournisseur). */
+  relay?: ReactNode;
 }) {
   const info = PROVIDER_INFO[provider];
   if (item.code === 'auth_required' && provider === 'deepseek') {
@@ -78,6 +81,7 @@ export function ErrorCard({
           renvoie ton message — tes conversations sont conservées.
         </p>
         <p className="mt-2 text-xs text-fg-2">{item.message}</p>
+        {relay}
       </Card>
     );
   }

@@ -31,6 +31,7 @@ import { DismissibleNotice } from '../shell/Notice';
 import { Composer } from './Composer';
 import { choiceOf, effortControl, groupModels } from './effort';
 import { CompactedDivider, ContextMeter } from './ContextMeter';
+import { RelayActions, relayTargets } from '../app/QuotaRelay';
 import { ErrorCard, PermissionCard } from './ErrorCards';
 import { ArtifactCard } from '../artifacts/ArtifactCard';
 import { Markdown } from './Markdown';
@@ -785,7 +786,22 @@ export function ConversationView({
                   );
                 case 'error':
                   return (
-                    <ErrorCard key={`e-${item.seq}`} item={item} provider={session?.provider} />
+                    <ErrorCard
+                      key={`e-${item.seq}`}
+                      item={item}
+                      provider={session?.provider}
+                      relay={
+                        session &&
+                        !embedded &&
+                        !working &&
+                        item === items.at(-1) && (
+                          <RelayActions
+                            targets={relayTargets(session.provider, settings, providers)}
+                            onRelay={(p) => controller.relaySession(session.id, p)}
+                          />
+                        )
+                      }
+                    />
                   );
                 case 'permission':
                   return (

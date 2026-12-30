@@ -191,6 +191,8 @@ export const clientCommands = [
   }),
   /** Crée une nouvelle session fraîche pré-remplie avec un résumé concis de la session courante. */
   cmd('session.continueFresh', sessionId),
+  /** Continue le travail chez un autre fournisseur (limite d'usage atteinte) : résumé + dernière demande renvoyée. */
+  cmd('session.relay', { ...sessionId, provider: Provider }),
   cmd('permission.respond', {
     ...sessionId,
     requestId: Id,
@@ -577,6 +579,8 @@ export const clientCommands = [
     verifyCommand: z.string().max(1000).nullable().optional(),
     maxConcurrentTasks: z.number().int().min(1).max(4).optional(),
     rotateWebhookSecret: z.boolean().optional(),
+    reviewProvider: Provider.nullable().optional(),
+    reviewModel: z.string().min(1).max(200).nullable().optional(),
   }),
   cmd('kanban.mergeTask', {
     taskId: Id,

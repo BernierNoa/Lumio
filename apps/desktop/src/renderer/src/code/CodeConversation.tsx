@@ -4,6 +4,7 @@ import { choiceOf, effortControl, groupModels } from '../chat/effort';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ConfirmDialog } from '../shell/ConfirmDialog';
 import { useStore } from 'zustand';
+import { RelayActions, relayTargets } from '../app/QuotaRelay';
 import { ErrorCard } from '../chat/ErrorCards';
 import {
   MemoryPill,
@@ -533,7 +534,20 @@ export function CodeConversation({
                     );
                   case 'error':
                     return (
-                      <ErrorCard key={`e-${item.seq}`} item={item} provider={session.provider} />
+                      <ErrorCard
+                        key={`e-${item.seq}`}
+                        item={item}
+                        provider={session.provider}
+                        relay={
+                          !working &&
+                          item === items.at(-1) && (
+                            <RelayActions
+                              targets={relayTargets(session.provider, settings, providers)}
+                              onRelay={(p) => controller.relaySession(session.id, p)}
+                            />
+                          )
+                        }
+                      />
                     );
                   case 'interrupted':
                     return (

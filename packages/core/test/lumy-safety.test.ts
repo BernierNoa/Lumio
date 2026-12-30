@@ -170,6 +170,24 @@ describe('Autonomie appliquée par le code', () => {
     expect(lumy.getTask(t.id).result).toBe(expected);
   });
 
+  it('se décide depuis la notification, sauf si l’action n’y tient pas ou porte un contenu joint', async () => {
+    build(slow(0));
+    const ask = (action: string, payload?: string) => {
+      const { id } = lumy.requestApproval({ title: 'Test', action, ...(payload ? { payload } : {}) });
+      return { id, action: notifications.at(-1)!.action! };
+    };
+    const short = ask('Lancer les tests');
+    expect(short.action.canApprove).toBe(true);
+    short.action.decide('approve');
+    expect(lumy.getApproval(short.id).status).toBe('approved');
+    expect(() => short.action.decide('reject')).toThrow();
+    expect(ask('mot '.repeat(80)).action.canApprove).toBe(false);
+    const joined = ask('Lancer les tests', 'contenu joint');
+    expect(joined.action.canApprove).toBe(false);
+    joined.action.decide('reject');
+    expect(lumy.getApproval(joined.id).status).toBe('rejected');
+  });
+
   it('sans réponse, l’outil est refusé', async () => {
     build(asks('Bash', { command: 'x' }), { approvalTimeoutMs: 40 });
     const t = lumy.createTask({ title: 'T', prompt: 'p' });

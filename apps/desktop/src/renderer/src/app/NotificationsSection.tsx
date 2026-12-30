@@ -149,7 +149,7 @@ export function NotificationsSection() {
 
         <Row
           title="Validation humaine en attente"
-          hint="Un workflow attend ton accord pour continuer."
+          hint="Un agent, Lumy ou un workflow attend ton accord. Sur Android et ordinateur, réponds avec Autoriser ou Refuser ; une demande longue ou risquée s’autorise seulement dans Lumio."
         >
           <Toggle
             checked={prefs.approvalPending}

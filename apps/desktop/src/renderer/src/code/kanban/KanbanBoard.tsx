@@ -74,6 +74,8 @@ export function KanbanBoard({
       maxConcurrentTasks: activeProject?.maxConcurrentTasks ?? 2,
       queueActive: Boolean(activeProject?.queueActive),
       webhookConfigured: Boolean(activeProject?.kanbanWebhookConfigured),
+      reviewProvider: null,
+      reviewModel: null,
     };
   }, [effectiveProjectId, queueByProject, activeProject]);
 

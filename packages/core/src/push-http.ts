@@ -88,6 +88,23 @@ export function createPushHttpHandler(
         opts.push.remove(endpoint);
         return json(res, 200, { ok: true });
       }
+      if (route === 'action' && req.method === 'POST') {
+        let body: { token?: unknown; decision?: unknown };
+        try {
+          body = JSON.parse(await readBody(req)) as typeof body;
+        } catch {
+          return json(res, 400, { error: 'Requête invalide' });
+        }
+        const { token, decision } = body ?? {};
+        if (typeof token !== 'string' || (decision !== 'approve' && decision !== 'reject'))
+          return json(res, 400, { error: 'Requête invalide' });
+        const result = opts.push.actions.consume(token, decision);
+        opts.logger.info('décision depuis une notification', { decision, result });
+        if (result === 'ok') return json(res, 200, { ok: true });
+        return result === 'forbidden'
+          ? json(res, 403, { error: 'À valider dans Lumio' })
+          : json(res, 409, { error: 'Cette demande n’attend plus de réponse' });
+      }
       json(res, 404, { error: 'Introuvable' });
     })();
     return true;

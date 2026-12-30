@@ -87,7 +87,8 @@ import {
 } from './memory-mcp';
 import { WorkflowService } from './workflows';
 import { createWorkflowWebhookHandler } from './workflows-webhook';
-import { KanbanService, type ExecToolResult, type VerifyCommandResult } from './kanban';
+import { latestReset } from './quota-relay';
+import { KanbanService, providerLabel, type ExecToolResult, type VerifyCommandResult } from './kanban';
 import { createKanbanWebhookHandler } from './kanban-webhook';
 import { OrchestratorService } from './orchestrator';
 import {
@@ -96,6 +97,7 @@ import {
   createOrchestratorMcpHandler,
 } from './orchestrator-mcp';
 import { PushService, loadVapidKeys } from './push';
+import { PermissionPush } from './push-actions';
 import { createPushHttpHandler } from './push-http';
 import { createWidgetHandler } from './widget';
 import { WORKFLOWS_MCP_NAME, WORKFLOWS_MCP_PATH, createWorkflowsMcpHandler } from './workflows-mcp';
@@ -984,6 +986,17 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     },
   });
 
+  const relayAvailable = (provider: Provider): boolean => {
+    if (!adapters[provider] || settings.get().enabledProviders[provider] === false) return false;
+    // État inconnu (pas encore sondé) : on tente ; installé mais déconnecté : le relais échouerait à coup sûr.
+    const state = statusValue?.providers.find((p) => p.provider === provider)?.state;
+    return state === undefined || state === 'ok';
+  };
+  const relayModel = (provider: Provider): string | undefined => {
+    const s = settings.get();
+    if (provider === s.defaultCodeProvider && s.defaultCodeModel) return s.defaultCodeModel;
+    return modelsForProvider(provider)[0]?.id;
+  };
   const kanban = new KanbanService(repo, manager, {
     worktreesDir,
     engineFor: (provider) => (adapters[provider] ? provider : 'fake'),
@@ -992,6 +1005,13 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     projects,
     notify: (event) => push.notify(event),
     logger,
+    relayAvailable,
+    relayModel,
+    quotaResetAt: (provider) =>
+      latestReset(
+        usage.limits().filter((l) => l.provider === provider),
+        Date.now(),
+      ),
     ...(options.kanbanRunVerify ? { runVerify: options.kanbanRunVerify } : {}),
     ...(options.kanbanExecTool ? { execTool: options.kanbanExecTool } : {}),
   });
@@ -1255,12 +1275,32 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     const run = change.run;
     const name = workflowNameOf(run.workflowId);
     if (run.status === 'waiting_approval') {
+      const prompt = run.waiting?.prompt ?? 'Une étape attend ta validation';
+      const content = run.waiting?.content.trim() ?? '';
+      const full = [prompt, content].filter(Boolean).join('\n');
       push.notify({
         type: 'approval_pending',
         title: `Validation en attente — « ${name} »`,
-        body: run.waiting?.prompt ?? 'Une étape attend ta validation',
+        body: full.length <= 200 ? full : prompt,
         url: '#/workflows',
-        dedupKey: `approval_pending:${run.workflowId}`,
+        dedupKey: `approval_pending:${run.id}:${run.waiting?.stepId ?? ''}:${run.waiting?.expiresAt ?? ''}`,
+        action: {
+          // Contenu trop long pour la notification : on n'approuve pas ce qu'on n'a pas lu.
+          canApprove: Boolean(run.waiting) && full.length <= 200,
+          decide: (d) => {
+            // La décision vaut pour l'étape affichée, pas pour une validation suivante du même run.
+            const now = workflows.pendingRuns().find((r) => r.id === run.id)?.waiting;
+            if (
+              !now ||
+              now.stepId !== run.waiting?.stepId ||
+              now.expiresAt !== run.waiting.expiresAt ||
+              now.expiresAt <= Date.now()
+            )
+              throw new ProtocolError('unknown_request', 'Cette validation n’est plus en attente');
+            const { done } = workflows.resolveApproval(run.id, { action: d });
+            done.catch(() => undefined);
+          },
+        },
       });
       return;
     }
@@ -1317,7 +1357,16 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         }
       },
     });
+  const permissionPush = new PermissionPush({
+    session: (sid) => repo.getSession(sid),
+    enabled: () => push.vapid !== null && push.countActive() > 0,
+    skip: (sid) => lumy.isLumySession(sid),
+    respond: (sid, requestId, decision) => manager.respondPermission(sid, requestId, decision),
+    notify: (event) => push.notify(event),
+    urlOf: (s) => (agents.ofSession(s.id) ? '#/agents' : s.kind === 'code' ? '#/code' : '#/chat'),
+  });
   const unsubscribeEvents = manager.subscribe((event: AgentEvent) => {
+    permissionPush.onEvent(event);
     for (const ws of wss.clients) send(ws, { type: 'event', event });
     // OpenCode n'annonce pas ses limites : après un tour Go, on relit le quota (une requête HTTP, au plus une par minute).
     if (event.type === 'turn.completed' && event.model?.startsWith('opencode-go/'))
@@ -1901,6 +1950,27 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           command: m.type,
           data: await manager.continueFresh(m.sessionId),
         };
+      case 'session.relay': {
+        const src = manager.get(m.sessionId).session;
+        if (agents.ofSession(src.id) || lumy.isLumySession(src.id))
+          throw new ProtocolError(
+            'unsupported_capability',
+            'Pour un agent ou Lumy, change le fournisseur dans ses réglages.',
+          );
+        if (m.provider === src.provider)
+          throw new ProtocolError('invalid_message', 'Choisis un autre fournisseur');
+        if (!relayAvailable(m.provider))
+          throw new ProtocolError('adapter_error', `${providerLabel(m.provider)} n’est pas disponible`);
+        const session =
+          (await kanban.relayFromSession(src.id, m.provider)) ??
+          (await manager.relay(src.id, {
+            provider: m.provider,
+            engine: m.provider,
+            model: relayModel(m.provider),
+            label: providerLabel(m.provider),
+          }));
+        return { type: 'reply', id: m.id, command: m.type, data: { session } };
+      }
       case 'permission.respond':
         manager.respondPermission(m.sessionId, m.requestId, m.decision, m.message);
         return { type: 'reply', id: m.id, command: m.type, data: {} };
@@ -2814,6 +2884,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
             verifyCommand: m.verifyCommand,
             maxConcurrentTasks: m.maxConcurrentTasks,
             rotateWebhookSecret: m.rotateWebhookSecret,
+            reviewProvider: m.reviewProvider,
+            reviewModel: m.reviewModel,
           }),
         };
       case 'kanban.mergeTask':
@@ -2886,6 +2958,9 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   bound.artifactsUrl = `http://${shownHost}:${port}${ARTIFACTS_MCP_PATH}`;
   // Missions coupées par l'arrêt précédent : à solder avant que les routines ne repartent.
   await lumy.recoverInterrupted();
+  void kanban
+    .recover()
+    .catch((e: unknown) => logger.warn('reprise kanban', { error: String(e) }));
   // Exécutions planifiées des agents (cron, heure locale) ; désactivable pour les tests.
   if (!options.disableAgentScheduler) {
     agents.startScheduler();
@@ -2919,6 +2994,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       unsubscribeRemote();
       await remote?.dispose();
       unsubscribeEvents();
+      permissionPush.dispose();
       unsubscribeSessions();
       unsubscribeProjects();
       unsubscribeMcp();

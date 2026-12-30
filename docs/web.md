@@ -73,6 +73,21 @@ location ^~ /lumio/ {
 }
 ```
 
+## Autoriser ou refuser depuis la notification
+
+Une fois les notifications activées sur l'appareil (Réglages → Notifications), une demande d'accord d'un agent, de Lumy
+ou d'un workflow arrive avec les boutons **Autoriser** et **Refuser**. Pour un agent, elle ne part qu'après 10 secondes
+sans réponse à l'écran.
+
+- **Autoriser** n'apparaît que si la notification montre la demande en entier et qu'elle n'est pas jugée risquée (mêmes
+  règles qu'à la voix). Sinon : **Refuser**, ou toucher la notification pour ouvrir Lumio. Une question ou un plan
+  s'ouvre toujours dans Lumio.
+- Chaque notification porte un jeton aléatoire à usage unique, valable 24 h, transmis dans le contenu chiffré et gardé
+  en mémoire. Il ne suffit pas seul : le cœur exige aussi la session web du navigateur.
+- Si la décision n'a pas pu être transmise (session expirée, serveur injoignable, demande déjà traitée), une
+  notification le dit.
+- iOS n'affiche pas ces boutons : toucher la notification ouvre Lumio.
+
 ## Limites
 
 - Pas de navigateur intégré ni d'Aperçu (vue native d'Electron), pas de mise à jour automatique, pas de gestion

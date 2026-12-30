@@ -47,6 +47,7 @@ import { randomUUID } from 'node:crypto';
 import { silentLogger, type Logger } from './logger';
 import { LumyEvents, type LumyCiSource, type LumyProposal } from './lumy-events';
 import { pickFastModel } from './lumy-fast';
+import type { PushAction } from './push-actions';
 import { LIVE_REFRESH_MS, type LumyLive, type LumyLiveScene } from './lumy-live';
 import {
   needsApproval,
@@ -90,6 +91,8 @@ export interface LumyNotifyEvent {
   title: string;
   body: string;
   url: string;
+  /** Boutons Autoriser / Refuser sur le téléphone. */
+  action?: PushAction;
 }
 
 export interface LumyServiceOptions {
@@ -2248,6 +2251,16 @@ export class LumyService {
       title: `Lumy demande confirmation : ${row.title}`,
       body: clip(row.action, 200),
       url: URL_LUMY,
+      action: {
+        // Même règle qu'à la voix : on n'accorde que ce qui est montré en entier.
+        canApprove: voice.canApprove && row.action.length <= 200,
+        decide: (d) =>
+          void this.decideApproval(
+            row.id,
+            d === 'approve' ? 'approved' : 'rejected',
+            'Décidé depuis la notification',
+          ),
+      },
     });
     this.emit();
     return this.toApproval(row);

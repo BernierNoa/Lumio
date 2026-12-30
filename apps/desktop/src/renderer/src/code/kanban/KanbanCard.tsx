@@ -6,7 +6,7 @@ import type {
   SessionInfo,
 } from '@lumio/protocol';
 import { useState, type DragEvent } from 'react';
-import { ModelLogo } from '../../app/BrandLogo';
+import { ModelLogo, ProviderLogo } from '../../app/BrandLogo';
 import { PROVIDER_INFO } from '../../app/providers-ui';
 import { ConfirmDialog } from '../../shell/ConfirmDialog';
 import {
@@ -37,6 +37,16 @@ const CI_STYLE: Record<KanbanCiResult['status'], string> = {
   failed: 'bg-danger/15 text-danger border-danger/30',
   pending: 'bg-warn/15 text-warn border-warn/30',
   none: 'bg-panel-3 text-fg-2 border-line',
+};
+
+const REVIEW_STYLE: Record<
+  Exclude<KanbanTaskInfo['reviewStatus'], 'none'>,
+  { label: string; cls: string }
+> = {
+  running: { label: '⏳ Relecture…', cls: 'border-accent/30 bg-accent/15 text-accent' },
+  approved: { label: '✓ Relu', cls: 'border-ok/30 bg-ok/15 text-ok' },
+  changes: { label: '✎ Remarques', cls: 'border-warn/30 bg-warn/15 text-warn' },
+  failed: { label: 'Non relu', cls: 'border-line bg-panel-3 text-fg-2' },
 };
 
 export interface KanbanCardProps {
@@ -75,6 +85,7 @@ export function KanbanCard({
   onFixCi,
 }: KanbanCardProps) {
   const [showOutput, setShowOutput] = useState(false);
+  const [showReview, setShowReview] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   const prio = PRIORITY_STYLE[task.priority];
@@ -86,7 +97,8 @@ export function KanbanCard({
     task.column === 'in_progress' &&
     (session?.status === 'working' ||
       session?.status === 'waiting' ||
-      task.verifyStatus === 'running');
+      task.verifyStatus === 'running' ||
+      task.reviewStatus === 'running');
 
   function onDragStart(e: DragEvent<HTMLElement>) {
     e.dataTransfer.setData(KANBAN_DRAG_MIME, task.id);
@@ -123,7 +135,11 @@ export function KanbanCard({
           {isAgentWorking && (
             <span className="flex items-center gap-1.5 rounded-md bg-accent/15 px-1.5 py-0.5 text-[10px] font-medium text-accent">
               <span className="thinking-dot size-1.5 rounded-full bg-accent" />
-              {task.verifyStatus === 'running' ? 'Vérification…' : 'En cours'}
+              {task.verifyStatus === 'running'
+                ? 'Vérification…'
+                : task.reviewStatus === 'running'
+                  ? 'Relecture…'
+                  : 'En cours'}
             </span>
           )}
         </div>
@@ -174,6 +190,30 @@ export function KanbanCard({
             {task.model ? ` · ${task.model}` : ''}
           </span>
         )}
+        {task.relayProvider && (
+          <span
+            data-testid="kanban-relay-badge"
+            title="Le fournisseur demandé était à sa limite : un autre a pris le relais"
+            className="inline-flex items-center gap-1 rounded bg-accent/15 px-1.5 py-0.5 text-accent"
+          >
+            <ProviderLogo provider={task.relayProvider} className="size-3" />
+            Relais {PROVIDER_INFO[task.relayProvider].short}
+          </span>
+        )}
+        {task.column === 'todo' && task.resumeAt && (
+          <span
+            data-testid="kanban-resume-badge"
+            title="Le travail déjà fait est conservé ; la file active reprendra la tâche à partir de cette heure"
+            className="rounded bg-warn/15 px-1.5 py-0.5 text-warn"
+          >
+            En pause · reprise dès{' '}
+            {new Date(task.resumeAt).toLocaleString('fr-FR', {
+              weekday: 'short',
+              hour: '2-digit',
+              minute: '2-digit',
+            })}
+          </span>
+        )}
         {task.worktreeBranch && (
           <span
             className="inline-flex max-w-full items-center gap-1 truncate rounded bg-panel-3 px-1.5 py-0.5 font-mono text-accent"
@@ -215,6 +255,33 @@ export function KanbanCard({
             >
               {task.verifyOutput}
             </pre>
+          )}
+        </div>
+      )}
+
+      {/* Relecture par un autre modèle */}
+      {task.reviewStatus !== 'none' && (
+        <div className="mt-2">
+          <button
+            type="button"
+            aria-expanded={showReview}
+            disabled={!task.reviewOutput}
+            onClick={() => setShowReview((v) => !v)}
+            data-testid="kanban-review-badge"
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[11px] font-medium transition ${REVIEW_STYLE[task.reviewStatus].cls}`}
+          >
+            {REVIEW_STYLE[task.reviewStatus].label}
+            {task.reviewOutput && (
+              <span className="text-[10px] opacity-80">{showReview ? '▲' : '▼'}</span>
+            )}
+          </button>
+          {showReview && task.reviewOutput && (
+            <p
+              data-testid="kanban-review-output"
+              className="mt-1.5 max-h-48 overflow-auto rounded-lg border border-line bg-bg p-2 text-[11px] leading-relaxed whitespace-pre-wrap text-fg-2"
+            >
+              {task.reviewOutput}
+            </p>
           )}
         </div>
       )}

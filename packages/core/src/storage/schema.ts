@@ -20,6 +20,11 @@ export const projects = sqliteTable('projects', {
   queueActive: integer('queue_active', { mode: 'boolean' }).notNull().default(false),
   /** Webhook GitHub Issue : empreinte SHA-256 (hex) du secret ; le secret en clair n'est jamais stocké. */
   kanbanWebhookDigest: text('kanban_webhook_digest'),
+  /** Relecteur des tâches Kanban (autre fournisseur) ; null = pas de relecture. */
+  reviewProvider: text('review_provider', {
+    enum: ['claude', 'codex', 'agy', 'ollama', 'opencode', 'deepseek'],
+  }),
+  reviewModel: text('review_model'),
 });
 
 /** Réglages globaux de l'app : clé → valeur JSON. Jamais de secret ici. */
@@ -347,6 +352,17 @@ export const kanbanTasks = sqliteTable(
     maxRetries: integer('max_retries').notNull().default(2),
     source: text('source', { enum: ['manual', 'github_issue'] }).notNull().default('manual'),
     externalRef: text('external_ref'),
+    resumeAt: integer('resume_at'),
+    relayProvider: text('relay_provider', {
+      enum: ['claude', 'codex', 'agy', 'ollama', 'opencode', 'deepseek'],
+    }),
+    reviewStatus: text('review_status', {
+      enum: ['none', 'running', 'approved', 'changes', 'failed'],
+    })
+      .notNull()
+      .default('none'),
+    reviewOutput: text('review_output'),
+    reviewCount: integer('review_count').notNull().default(0),
     createdAt: integer('created_at').notNull(),
     updatedAt: integer('updated_at').notNull(),
   },

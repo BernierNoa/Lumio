@@ -285,6 +285,14 @@ export class WorktreeGit {
     }
   }
 
+  /** Tout ce que la branche apporte depuis `base`, fichiers non commités et non suivis compris. */
+  async diffSince(base: string): Promise<string> {
+    const snapshot = await this.createSnapshot('relecture');
+    if (!snapshot) return '';
+    const from = (await this.rawOut(['merge-base', base, 'HEAD'])).trim();
+    return this.rawOut(['diff', '--no-color', '--no-ext-diff', from, snapshot]);
+  }
+
   /** Restaure l'arbre de travail exact d'un snapshot créé par `createSnapshot`. */
   async restoreSnapshot(commitSha: string): Promise<void> {
     const parentSha = (await this.rawOut(['rev-parse', `${commitSha}^`])).trim();

@@ -13,7 +13,7 @@ import {
   type SessionStatus,
 } from '@lumio/protocol';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AGENTS_MCP_NAME } from './agents-mcp';
@@ -36,6 +36,7 @@ import {
   formatCompactedContext,
   summarizeConversation,
 } from './summarize';
+import { relayPrompt } from './quota-relay';
 
 export interface CreateSessionParams {
   kind: SessionKind;
@@ -734,6 +735,100 @@ export class SessionManager {
     return { session: this.require(created.id), summary };
   }
 
+  /** Résumé d'une session pour le fournisseur qui prend le relais ; c'est lui qui l'écrit, l'ancien étant à sa limite. */
+  async relaySummary(sessionId: string, engine: Engine): Promise<string> {
+    const src = this.require(sessionId);
+    if (src.status === 'working' || src.status === 'waiting')
+      throw new ProtocolError('session_busy', 'Attends la fin du tour avant de changer de fournisseur');
+    return summarizeConversation(
+      this.adapters[engine],
+      src.cwd,
+      this.repo.replay(sessionId),
+      this.repo.getCompactedSummary(sessionId),
+    );
+  }
+
+  /**
+   * Crée la session qui prend le relais chez un autre fournisseur : mêmes projet, outils et mode, worktree transmis,
+   * résumé injecté. Une nouvelle session (et non un changement sur place) garde justes les quotas par fournisseur.
+   * Renvoie aussi la dernière demande, à envoyer pour lancer le travail.
+   */
+  createRelay(
+    sessionId: string,
+    target: { provider: Provider; engine: Engine; model?: string | undefined; label: string },
+    summary: string,
+  ): { session: SessionInfo; prompt: string; mediaIds: string[] } {
+    const src = this.require(sessionId);
+    if (src.status === 'working' || src.status === 'waiting')
+      throw new ProtocolError('session_busy', 'Attends la fin du tour avant de changer de fournisseur');
+    const last = this.repo
+      .replay(sessionId)
+      .filter((e) => e.type === 'message.user')
+      .at(-1);
+    if (last?.type !== 'message.user')
+      throw new ProtocolError('invalid_message', 'Aucune demande à transmettre');
+    const project = src.projectId ? this.repo.getProject(src.projectId) : undefined;
+    const worktree =
+      src.worktreePath && src.worktreeBranch && !src.worktreeMergedAt && existsSync(src.worktreePath)
+        ? {
+            worktreePath: src.worktreePath,
+            branch: src.worktreeBranch,
+            baseBranch: src.worktreeBaseBranch ?? '',
+          }
+        : undefined;
+    const base = src.title.replace(/ \(relais [^)]*\)$/, '');
+    const session = this.create({
+      kind: src.kind,
+      provider: target.provider,
+      engine: target.engine,
+      cwd: src.cwd,
+      title: `${base.slice(0, 60)} (relais ${target.label})`,
+      projectId: src.projectId ?? undefined,
+      chatProjectId: src.chatProjectId ?? undefined,
+      model: target.model,
+      toolsEnabled: src.toolsEnabled ?? null,
+      browserEnabled: src.browserEnabled ?? null,
+      memoryEnabled: src.memoryEnabled ?? null,
+      orchestratorEnabled: src.orchestratorEnabled ?? null,
+      compactedSummary: summary || null,
+      worktree,
+      permissionMode: src.permissionMode,
+    });
+    if (worktree) {
+      if (!src.worktreeBaseBranch) this.patch(session.id, { worktreeBaseBranch: null });
+      // Une seule session possède le worktree : sinon la fusion groupée proposerait deux fois la même branche.
+      this.patch(src.id, {
+        worktreePath: null,
+        worktreeBranch: null,
+        worktreeBaseBranch: null,
+        ...(project ? { cwd: project.path, branch: null } : {}),
+      });
+    }
+    // Relais en chaîne : la demande reçue est déjà enveloppée, on ne garde que l'originale.
+    const request = last.text.split('\n\nDemande à terminer :\n').at(-1)!;
+    return {
+      session: this.require(session.id),
+      prompt: relayPrompt(src.kind, request),
+      mediaIds: last.media?.map((m) => m.id) ?? [],
+    };
+  }
+
+  /** Relais demandé dans l'interface : résumé, nouvelle session, puis envoi de la dernière demande. */
+  async relay(
+    sessionId: string,
+    target: { provider: Provider; engine: Engine; model?: string | undefined; label: string },
+  ): Promise<SessionInfo> {
+    const summary = await this.relaySummary(sessionId, target.engine);
+    await this.close(sessionId);
+    const next = this.createRelay(sessionId, target, summary);
+    await Promise.all([
+      this.prepareMcp(next.session.id),
+      this.prepareMemory(next.session.id, next.prompt),
+    ]);
+    this.send(next.session.id, next.prompt, [], next.mediaIds);
+    return this.require(next.session.id);
+  }
+
   /** Surcharge par session des outils MCP, du navigateur intégré, de la mémoire et du mode Orchestrateur (`null` = hérite). */
   async setTools(
     sessionId: string,
@@ -1168,7 +1263,13 @@ export class SessionManager {
     if (this.live.get(sessionId) !== live) return;
     this.live.delete(sessionId);
     void live.adapterSession.close().catch(() => undefined);
+    const status = this.repo.getSession(sessionId)?.status;
     this.crashEvent(sessionId, error);
+    // Un moteur planté n'émet pas `turn.completed` : sans ce signal, une carte Kanban resterait « En cours ».
+    if (status === 'working' || status === 'waiting') {
+      const crashed = this.repo.getSession(sessionId);
+      if (crashed) this.options.onTurnCompleted?.(crashed, 'error');
+    }
   }
 
   private crashEvent(sessionId: string, error: unknown): void {

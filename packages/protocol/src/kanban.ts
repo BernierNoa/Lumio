@@ -10,6 +10,10 @@ export type KanbanPriority = z.infer<typeof KanbanPriority>;
 export const KanbanVerifyStatus = z.enum(['none', 'running', 'passed', 'failed']);
 export type KanbanVerifyStatus = z.infer<typeof KanbanVerifyStatus>;
 
+/** Relecture par un autre modèle. `changes` : remarques bloquantes restantes ; `failed` : relecture non faite. */
+export const KanbanReviewStatus = z.enum(['none', 'running', 'approved', 'changes', 'failed']);
+export type KanbanReviewStatus = z.infer<typeof KanbanReviewStatus>;
+
 export const KanbanTaskSource = z.enum(['manual', 'github_issue']);
 export type KanbanTaskSource = z.infer<typeof KanbanTaskSource>;
 
@@ -53,6 +57,15 @@ export const KanbanTaskInfo = z.object({
   maxRetries: z.number().int().min(0).max(10),
   source: KanbanTaskSource,
   externalRef: z.string().nullable(),
+  /** Tâche en pause (quota épuisé, cœur redémarré) : reprise possible à partir de cette heure. */
+  resumeAt: z.number().int().nullable().default(null),
+  /** Fournisseur qui a pris le relais de celui demandé, dont la limite était atteinte. */
+  relayProvider: Provider.nullable().default(null),
+  reviewStatus: KanbanReviewStatus.default('none'),
+  /** Avis du relecteur, ou raison pour laquelle la relecture n'a pas eu lieu. */
+  reviewOutput: z.string().nullable().default(null),
+  /** Relectures déjà faites depuis le lancement de la tâche. */
+  reviewCount: z.number().int().nonnegative().default(0),
   createdAt: z.number().int(),
   updatedAt: z.number().int(),
 });
@@ -79,5 +92,9 @@ export const KanbanQueueConfig = z.object({
   maxConcurrentTasks: z.number().int().min(1).max(4),
   queueActive: z.boolean(),
   webhookConfigured: z.boolean(),
+  /** Fournisseur qui relit chaque tâche avant « À relire » ; null = pas de relecture. */
+  reviewProvider: Provider.nullable().default(null),
+  /** Modèle du relecteur ; null = modèle par défaut du fournisseur. */
+  reviewModel: z.string().nullable().default(null),
 });
 export type KanbanQueueConfig = z.infer<typeof KanbanQueueConfig>;

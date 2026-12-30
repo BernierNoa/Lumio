@@ -38,6 +38,29 @@ L'interface et le cœur s'adaptent aux capacités déclarées par chaque adaptat
 - **Usage personnel uniquement** : chaque CLI est invoqué tel quel, uniquement sur action directe de l'utilisateur dans Lumio (pas de polling autonome, pas de redistribution avec abonnements grand public). Voir le détail des sources dans [docs/spikes-providers.md](spikes-providers.md).
 - **Windows** : la validation réelle de `codex` et `agy` sous Windows reste à effectuer (les tests réels et Playwright de la Phase 8 ont tourné sous Linux).
 
+## Limite d'usage atteinte : relais et reprise
+
+- **Dans une conversation** : la carte d'erreur propose « Continuer avec… » chez un autre fournisseur connecté. Lumio
+  ouvre une nouvelle session avec un résumé (écrit par le nouveau fournisseur) et y renvoie la dernière demande. En Code,
+  le worktree est transmis. Non proposé pour les agents et Lumy, dont le fournisseur se choisit dans leurs réglages.
+- **Dans la file Kanban** : la tâche se met en pause avec son worktree et reprend seule à la remise à zéro si la file est
+  active ; les autres tâches du même fournisseur attendent au lieu d'échouer une par une. Sans heure annoncée, nouvel
+  essai toutes les 30 min (8 au plus) ; service surchargé : 5 min.
+- **Relais automatique** (désactivé par défaut) : Réglages → Fournisseurs, choisis les abonnements à essayer, dans l'ordre.
+  Le code du projet est alors envoyé au fournisseur qui prend le relais.
+- Au redémarrage du cœur, les cartes coupées en plein travail reviennent dans « À faire » et la file active repart.
+
+## Relecture croisée des tâches Kanban
+
+Dans la configuration de la file (Kanban → réglages du projet), choisis un relecteur. Quand l'agent a fini et que la
+commande de vérification passe, ce modèle examine le diff complet (fichiers non commités compris) en lecture seule :
+
+- remarques bloquantes → renvoyées à l'agent, puis nouvelle vérification et nouvelle relecture (2 relectures au plus) ;
+- sinon, ou s'il reste des remarques → « À relire », avec l'avis affiché sur la carte ;
+- relecteur indisponible, à sa limite ou réponse illisible → la carte avance quand même, marquée « Non relu ».
+
+Un diff de plus de 60 000 caractères est tronqué, et les fichiers de verrouillage ou générés sont omis.
+
 ## OpenCode et DeepSeek : installation et connexion depuis Lumio (Réglages → Fournisseurs)
 
 Tout se passe **sur la machine du cœur affiché** : ce PC, ou un serveur distant (l'interface y est branchée, les

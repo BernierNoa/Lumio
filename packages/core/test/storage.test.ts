@@ -95,7 +95,7 @@ describe('SQLite + migrations', () => {
         const n = again.raw.prepare('select count(*) c from __drizzle_migrations').get() as {
           c: number;
         };
-        expect(n.c).toBe(27);
+        expect(n.c).toBe(28);
       } finally {
         again.close();
       }

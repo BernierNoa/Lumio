@@ -185,6 +185,13 @@
       "breakpoints": true
     },
     {
+      "idx": 26,
+      "version": "6",
+      "when": 1798900000000,
+      "tag": "0026_message_queue",
+      "breakpoints": true
+    },
+    {
       "idx": 27,
       "version": "6",
       "when": 1799000000000,

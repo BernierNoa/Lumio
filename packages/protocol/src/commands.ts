@@ -13,6 +13,7 @@ import {
   PermissionDecision,
   PermissionMode,
   Provider,
+  QUEUE_TEXT_MAX_CHARS,
   SessionKind,
 } from './common';
 import { BrowserUrl } from './browser';
@@ -177,6 +178,23 @@ export const clientCommands = [
     /** Indique que le message provient du Chat vocal (permet d'adapter le style de réponse). */
     voiceMode: z.boolean().optional(),
   }),
+  /** File de messages : ajoutés pendant un tour, envoyés par le cœur l'un après l'autre. */
+  cmd('session.queue.add', {
+    ...sessionId,
+    text: z.string().max(QUEUE_TEXT_MAX_CHARS),
+    attachments: z.array(z.string().min(1)).max(20).optional(),
+    media: z.array(MediaId).max(MEDIA_MAX_PER_MESSAGE).optional(),
+  }),
+  cmd('session.queue.update', {
+    ...sessionId,
+    messageId: Id,
+    text: z.string().max(QUEUE_TEXT_MAX_CHARS),
+  }),
+  cmd('session.queue.remove', { ...sessionId, messageId: Id }),
+  /** Retient un message pendant sa modification, pour que l'ancien texte ne parte pas entre-temps. */
+  cmd('session.queue.hold', { ...sessionId, messageId: Id, held: z.boolean() }),
+  /** Relance une file en pause (tour interrompu, erreur, redémarrage du cœur). */
+  cmd('session.queue.run', sessionId),
   cmd('session.interrupt', sessionId),
   cmd('session.setMode', { ...sessionId, mode: PermissionMode }),
   cmd('session.setModel', { ...sessionId, model: z.string().min(1) }),

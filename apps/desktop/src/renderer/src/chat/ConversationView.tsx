@@ -29,6 +29,7 @@ import { useAgentSessionIds } from '../agents/hooks';
 import { useLumySessionIds } from '../lumy/hooks';
 import { DismissibleNotice } from '../shell/Notice';
 import { Composer } from './Composer';
+import { MessageQueue } from './MessageQueue';
 import { choiceOf, effortControl, groupModels } from './effort';
 import { CompactedDivider, ContextMeter } from './ContextMeter';
 import { RelayActions, relayTargets } from '../app/QuotaRelay';
@@ -698,6 +699,24 @@ export function ConversationView({
       onOpenVoiceChat={() => void voice.openVoiceChat({ model, provider, effort })}
       onUploadMedia={(file, name, mediaType) => controller.uploadMedia(file, name, mediaType)}
       onSend={(text, mediaIds) => void controller.send(text, model, provider, effort, mediaIds)}
+      {...(session
+        ? {
+            onQueue: (text: string, mediaIds: string[]) =>
+              controller.queueMessage(session.id, text, [], mediaIds),
+            queue: (
+              <MessageQueue
+            key={session.id}
+            items={session.queue ?? []}
+            working={Boolean(working)}
+            disabled={unavailable}
+            onRun={() => void controller.runQueue(session.id)}
+            onRemove={(id) => void controller.removeQueued(session.id, id)}
+            onUpdate={(id, text) => controller.updateQueued(session.id, id, text)}
+            onHold={(id, held) => void controller.holdQueued(session.id, id, held)}
+          />
+            ),
+          }
+        : {})}
       onStop={() => session && void controller.interrupt(session.id)}
     />
   );

@@ -14,6 +14,8 @@ export interface CaptureOptions {
 
 const BARGE_IN_FACTOR = 2;
 const BARGE_IN_SECONDS = 0.25;
+/** Son gardé avant le seuil : sans lui, la première syllabe est coupée. */
+const PREROLL_SECONDS = 0.3;
 
 /**
  * Capture micro PCM dans le navigateur / Electron (avec annulation d'écho et suppression de bruit),
@@ -35,6 +37,7 @@ export class VoiceRecorder {
   /** Écoute pendant que Lumio parle : seuil plus haut et voix soutenue exigée (écho résiduel). */
   private bargeIn = false;
   private onset: Float32Array[] = [];
+  private preroll: Float32Array[] = [];
   /** Énoncé trop long : ignoré jusqu'au prochain silence. */
   private overflow = false;
   private stopResume: (() => void) | null = null;
@@ -106,6 +109,7 @@ export class VoiceRecorder {
             // L'amorce fait partie de l'énoncé : les premiers mots ne sont pas perdus.
             this.chunks = this.onset;
             this.onset = [];
+            this.preroll = [];
             this.speaking = true;
             this.silenceSince = 0;
             this.opts.onSpeechStart?.();
@@ -113,7 +117,8 @@ export class VoiceRecorder {
           }
           if (!this.speaking) {
             this.speaking = true;
-            this.chunks = [];
+            this.chunks = this.preroll;
+            this.preroll = [];
             this.opts.onSpeechStart?.();
           }
           this.silenceSince = 0;
@@ -130,6 +135,10 @@ export class VoiceRecorder {
           }
         } else {
           this.onset = [];
+          this.preroll.push(copy);
+          if (this.preroll.length * copy.length > this.sampleRate * PREROLL_SECONDS) {
+            this.preroll.shift();
+          }
         }
       } else {
         this.chunks.push(copy);
@@ -175,6 +184,7 @@ export class VoiceRecorder {
     this.paused = paused;
     if (paused) {
       this.onset = [];
+      this.preroll = [];
       this.chunks = [];
       this.speaking = false;
       this.overflow = false;
@@ -215,6 +225,7 @@ export class VoiceRecorder {
     this.stream = null;
     this.bargeIn = false;
     this.onset = [];
+    this.preroll = [];
     this.chunks = [];
     this.speaking = false;
     this.silenceSince = 0;

@@ -23,6 +23,7 @@ import {
   synthesizeElevenLabs,
   synthesizeOpenAi,
   synthesizeOpenAiCompat,
+  whisperArgs,
   type CoreHandle,
 } from '../src/index';
 
@@ -286,5 +287,30 @@ describe('WebSocket voice.* (intégration core)', () => {
         false,
       );
     }
+  });
+});
+
+describe('arguments whisper-cli', () => {
+  const value = (args: string[], flag: string) =>
+    args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
+
+  it('transmet toujours la langue, et le vocabulaire quand elle est connue', () => {
+    const auto = whisperArgs('m', 'f', 32_044, 'auto');
+    expect(value(auto, '-l')).toBe('auto');
+    expect(auto).not.toContain('--prompt');
+    expect(value(whisperArgs('m', 'f', 32_044, 'fr'), '--prompt')).toContain('Kanban');
+  });
+
+  it('adapte la fenêtre audio à la durée sans jamais tronquer', () => {
+    const ac = (seconds: number) => value(whisperArgs('m', 'f', 44 + seconds * 32_000, 'fr'), '-ac');
+    expect(ac(3)).toBe('768');
+    expect(ac(20)).toBe('1128');
+    expect(ac(29)).toBeUndefined();
+    expect(ac(60)).toBeUndefined();
+  });
+
+  it('ignore une sortie faite de ponctuation seule', () => {
+    expect(cleanWhisperOutput(' ...\n')).toBe('');
+    expect(cleanWhisperOutput('Oui.')).toBe('Oui.');
   });
 });

@@ -158,13 +158,38 @@ function findInPath(names: readonly string[]): string | null {
   return null;
 }
 
+/** Vocabulaire d'amorce : sans lui, Whisper écorche les noms et le jargon de l'application. */
+const WHISPER_PROMPTS: Partial<Record<string, string>> = {
+  fr: 'Lumy, Lumio, Kanban, carte, release en brouillon, CI, branche, commit, pull request, quota, session, bug, réglages.',
+  en: 'Lumy, Lumio, Kanban, card, draft release, CI, branch, commit, pull request, quota, session, bug, settings.',
+};
+
+/** Arguments de whisper-cli pour un WAV PCM 16 kHz mono 16 bits. */
+export function whisperArgs(
+  modelPath: string,
+  inFile: string,
+  wavBytes: number,
+  language = 'auto',
+): string[] {
+  // Sans `-l`, whisper-cli suppose que la parole est en anglais.
+  const args = ['-m', modelPath, '-f', inFile, '-nt', '--no-prints', '-l', language];
+  const prompt = WHISPER_PROMPTS[language];
+  if (prompt) args.push('--prompt', prompt);
+  // Whisper encode 30 s (1500 trames) même pour une phrase : la fenêtre suit la durée réelle.
+  const seconds = Math.max(0, wavBytes - 44) / 32_000;
+  const audioCtx = Math.max(768, Math.ceil(seconds * 50) + 128);
+  if (audioCtx < 1500) args.push('-ac', String(audioCtx));
+  return args;
+}
+
 /** Nettoie les marqueurs de silence produits par whisper.cpp. */
 export function cleanWhisperOutput(raw: string): string {
   return raw
     .replace(/\[(?:BLANK_AUDIO|MUSIC|APPLAUSE|SILENCE|INAUDIBLE)\]/gi, '')
     .replace(/\((?:silence|musique|bruit|inaudible|applaudissements)\)/gi, '')
     .replace(/\s+/g, ' ')
-    .trim();
+    .trim()
+    .replace(/^[\s.…,!?-]+$/, '');
 }
 
 const SECRET_KEYS: Record<VoiceApiKeyProvider, string> = {
@@ -604,9 +629,12 @@ export class LocalVoiceService implements VoiceServiceLike {
       );
     }
 
-    const modelId = input.model ?? 'base';
-    const modelPath = this.whisperModelPath(modelId);
-    if (!modelPath || !existsSync(modelPath)) {
+    const modelId = input.model ?? 'small';
+    // Modèle choisi absent (ex. nouveau défaut pas encore téléchargé) : un autre modèle installé sert.
+    const modelPath = [modelId, 'small' as const, 'base' as const, 'tiny' as const]
+      .map((id) => this.whisperModelPath(id))
+      .find((p): p is string => !!p && existsSync(p));
+    if (!modelPath) {
       throw new ProtocolError(
         'voice_unavailable',
         `Modèle Whisper « ${modelId} » non installé. Télécharge-le depuis Réglages → Voix.`,
@@ -620,10 +648,7 @@ export class LocalVoiceService implements VoiceServiceLike {
     const inFile = join(this.tmpDir, `stt-${randomBytes(8).toString('hex')}.wav`);
     writeFileSync(inFile, wav);
 
-    const args = ['-m', modelPath, '-f', inFile, '-nt', '--no-prints'];
-    if (input.language && input.language !== 'auto') {
-      args.push('-l', input.language);
-    }
+    const args = whisperArgs(modelPath, inFile, wav.length, input.language);
 
     try {
       const { stdout } = await execFileAsync(whisperBin, args, {

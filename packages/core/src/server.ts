@@ -65,6 +65,7 @@ import { SessionManager } from './session-manager';
 import { openStorage } from './storage/db';
 import { Repo } from './storage/repo';
 import { SearchService } from './search';
+import { probeClaudeQuotas } from './claude-quotas';
 import { probeAgyQuotas, probeOpencodeQuotas } from './quotas';
 import { UsageService } from './usage';
 import type { RemoteManager } from './remote/manager';
@@ -326,6 +327,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       : {
           codexSessionsDir: join(codexHome, 'sessions'),
           cacheFile: join(options.dataDir, 'quotas-cache.json'),
+          probeClaude: () => probeClaudeQuotas(),
           probeAgy: () => probeAgyQuotas({ strict: true }),
           probeOpencode: async () => {
             await providerSetup.ready();
@@ -1492,6 +1494,13 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     // OpenCode n'annonce pas ses limites : après un tour Go, on relit le quota (une requête HTTP, au plus une par minute).
     if (event.type === 'turn.completed' && event.model?.startsWith('opencode-go/'))
       refreshQuotas(['opencode']);
+    // Limite Claude atteinte : le moteur n'annonce pas toujours la fenêtre en cause ni son heure de remise à zéro.
+    if (
+      event.type === 'error' &&
+      event.code === 'rate_limit' &&
+      repo.getSession(event.sessionId)?.provider === 'claude'
+    )
+      refreshQuotas(['claude']);
   });
 
   const terminals = new TerminalManager(

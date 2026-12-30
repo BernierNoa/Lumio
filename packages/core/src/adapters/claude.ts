@@ -29,7 +29,7 @@ import { SdkEventMapper, engineSessionIdOf } from './claude-mapper';
 import { sanitizeSuggestions } from './permissions';
 import { createInputChannel } from './stream-input';
 
-type QueryFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => Query;
+export type QueryFn = (params: { prompt: AsyncIterable<SDKUserMessage>; options?: Options }) => Query;
 
 export interface ClaudeAdapterOptions {
   /**
@@ -70,7 +70,7 @@ interface PendingPermission {
 
 /** Import différé du SDK ; `preloadClaudeSdk()` le réchauffe en arrière-plan une fois le cœur prêt. */
 let sdk: Promise<{ query: QueryFn }> | undefined;
-const loadQuery = async () => (await (sdk ??= import('@anthropic-ai/claude-agent-sdk'))).query;
+export const loadQuery = async () => (await (sdk ??= import('@anthropic-ai/claude-agent-sdk'))).query;
 export function preloadClaudeSdk(): void {
   void loadQuery().catch(() => undefined);
 }

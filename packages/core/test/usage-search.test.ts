@@ -531,6 +531,35 @@ describe('parseurs de quotas Codex & Antigravity (quotas.ts)', () => {
     expect(usage.probeLimitsBackground({ providers: ['opencode'] })).toBe(false);
   });
 
+  it('Claude : la lecture active et les annonces d’un tour se complètent, la plus récente gagne', async () => {
+    const { repo, usage } = setup({
+      probeClaude: async () => [
+        {
+          provider: 'claude',
+          window: 'five_hour',
+          utilization: 0.33,
+          updatedAt: NOW,
+          expired: false,
+          source: 'cli_probe',
+        },
+      ],
+    });
+    repo.insertSession(session('a'));
+    const announce = (utilization: number, at: number) =>
+      repo.appendEvent(
+        'a',
+        { type: 'rate.limit', status: 'allowed', windows: [{ window: 'five_hour', utilization }] },
+        at,
+      );
+    const used = () => usage.limits(NOW + 2).map((l) => l.utilization);
+    announce(0.1, NOW - 13 * DAY);
+    expect(used()).toEqual([0.1]);
+    await usage.probeLimits(NOW);
+    expect(used()).toEqual([0.33]);
+    announce(0.35, NOW + 1);
+    expect(used()).toEqual([0.35]);
+  });
+
   it('sondes en mode strict : raison lisible', async () => {
     await expect(
       probeAgyQuotas({ strict: true, runner: async () => ({ code: null, stdout: '', error: 'ENOENT' }) }),

@@ -104,8 +104,11 @@ commandes `providers.install` et `providers.setKey` s'exécutent donc là-bas).
 
 ## Quotas
 
-- Claude annonce ses limites pendant un tour, Codex dans ses sessions locales. Antigravity (`agy /usage`) et OpenCode Go
-  (API officielle, avec ta clé) sont interrogés à l'ouverture de l'onglet Quotas, au plus une fois par minute.
+- Claude (`/usage` du SDK officiel), Antigravity (`agy /usage`) et OpenCode Go (API officielle, avec ta clé) sont
+  interrogés à l'ouverture de l'onglet Quotas, au plus une fois par minute. Codex les note dans ses sessions locales.
+- La lecture Claude n'envoie aucun message (aucun quota consommé) et compte aussi l'usage hors de Lumio : claude.ai,
+  terminal, autres appareils. Claude annonce en plus ses limites pendant un tour ; la mesure la plus récente gagne.
+  La méthode du SDK est marquée expérimentale : à revérifier à chaque mise à jour du SDK.
 - Après un tour sur un modèle `opencode-go/…`, le quota Go est relu automatiquement (au plus une fois par minute).
 - Antigravity a deux groupes séparés : Gemini, et Claude et GPT. Les deux sont affichés.
 - Une vérification qui échoue est signalée sur la carte ; les dernières valeurs connues restent affichées avec leur âge.

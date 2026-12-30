@@ -17,6 +17,7 @@ import {
   vapidPublicKeyFromPrivate,
   type VapidKeys,
 } from './push-crypto';
+import { PushActionRegistry, type PushAction } from './push-actions';
 import type { LumioDb } from './storage/db';
 import { notifications, pushSubscriptions } from './storage/schema';
 
@@ -32,6 +33,10 @@ export interface PushEvent {
   body: string;
   url: string;
   dedupKey: string;
+  /** Boutons Autoriser / Refuser sur la notification du téléphone. */
+  action?: PushAction;
+  /** Pas d'affichage dans l'interface, où la demande est déjà visible. */
+  pushOnly?: boolean;
 }
 
 export interface PushServiceOptions {
@@ -102,6 +107,7 @@ export class PushService {
   private readonly doFetch: typeof fetch;
   private readonly listeners = new Set<(n: NotificationInfo) => void>();
   private readonly windowMs: number;
+  readonly actions: PushActionRegistry;
 
   constructor(
     private readonly db: LumioDb,
@@ -109,6 +115,7 @@ export class PushService {
   ) {
     this.logger = options.logger ?? silentLogger;
     this.now = options.now ?? Date.now;
+    this.actions = new PushActionRegistry(this.now);
     this.doFetch = options.fetch ?? fetch;
     this.windowMs = options.windowMs ?? BATCH_WINDOW_MS;
   }
@@ -260,10 +267,10 @@ export class PushService {
         count: 1,
         createdAt: now,
       };
-      void this.send(notification);
+      void this.send(notification, event.action);
     }
     this.prune(now);
-    for (const l of this.listeners) l(notification);
+    if (!event.pushOnly) for (const l of this.listeners) l(notification);
     return notification;
   }
 
@@ -294,7 +301,7 @@ export class PushService {
     for (const r of extra) this.db.delete(notifications).where(eq(notifications.id, r.id)).run();
   }
 
-  private async send(notification: NotificationInfo): Promise<void> {
+  private async send(notification: NotificationInfo, action?: PushAction): Promise<void> {
     const keys = this.vapid;
     if (!keys) return;
     const targets = this.db
@@ -312,6 +319,10 @@ export class PushService {
         url: notification.url,
         count: notification.count,
         createdAt: notification.createdAt,
+        // Le jeton ne voyage que dans ce contenu chiffré : ni en base, ni dans les journaux, ni vers l'interface.
+        ...(action
+          ? { action: { token: this.actions.issue(action), canApprove: action.canApprove } }
+          : {}),
       }),
       'utf8',
     );

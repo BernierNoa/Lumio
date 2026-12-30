@@ -97,6 +97,7 @@ import {
   createOrchestratorMcpHandler,
 } from './orchestrator-mcp';
 import { PushService, loadVapidKeys } from './push';
+import { PermissionPush } from './push-actions';
 import { createPushHttpHandler } from './push-http';
 import { createWidgetHandler } from './widget';
 import { WORKFLOWS_MCP_NAME, WORKFLOWS_MCP_PATH, createWorkflowsMcpHandler } from './workflows-mcp';
@@ -1274,12 +1275,32 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     const run = change.run;
     const name = workflowNameOf(run.workflowId);
     if (run.status === 'waiting_approval') {
+      const prompt = run.waiting?.prompt ?? 'Une étape attend ta validation';
+      const content = run.waiting?.content.trim() ?? '';
+      const full = [prompt, content].filter(Boolean).join('\n');
       push.notify({
         type: 'approval_pending',
         title: `Validation en attente — « ${name} »`,
-        body: run.waiting?.prompt ?? 'Une étape attend ta validation',
+        body: full.length <= 200 ? full : prompt,
         url: '#/workflows',
-        dedupKey: `approval_pending:${run.workflowId}`,
+        dedupKey: `approval_pending:${run.id}:${run.waiting?.stepId ?? ''}:${run.waiting?.expiresAt ?? ''}`,
+        action: {
+          // Contenu trop long pour la notification : on n'approuve pas ce qu'on n'a pas lu.
+          canApprove: Boolean(run.waiting) && full.length <= 200,
+          decide: (d) => {
+            // La décision vaut pour l'étape affichée, pas pour une validation suivante du même run.
+            const now = workflows.pendingRuns().find((r) => r.id === run.id)?.waiting;
+            if (
+              !now ||
+              now.stepId !== run.waiting?.stepId ||
+              now.expiresAt !== run.waiting.expiresAt ||
+              now.expiresAt <= Date.now()
+            )
+              throw new ProtocolError('unknown_request', 'Cette validation n’est plus en attente');
+            const { done } = workflows.resolveApproval(run.id, { action: d });
+            done.catch(() => undefined);
+          },
+        },
       });
       return;
     }
@@ -1336,7 +1357,16 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         }
       },
     });
+  const permissionPush = new PermissionPush({
+    session: (sid) => repo.getSession(sid),
+    enabled: () => push.vapid !== null && push.countActive() > 0,
+    skip: (sid) => lumy.isLumySession(sid),
+    respond: (sid, requestId, decision) => manager.respondPermission(sid, requestId, decision),
+    notify: (event) => push.notify(event),
+    urlOf: (s) => (agents.ofSession(s.id) ? '#/agents' : s.kind === 'code' ? '#/code' : '#/chat'),
+  });
   const unsubscribeEvents = manager.subscribe((event: AgentEvent) => {
+    permissionPush.onEvent(event);
     for (const ws of wss.clients) send(ws, { type: 'event', event });
     // OpenCode n'annonce pas ses limites : après un tour Go, on relit le quota (une requête HTTP, au plus une par minute).
     if (event.type === 'turn.completed' && event.model?.startsWith('opencode-go/'))
@@ -2964,6 +2994,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       unsubscribeRemote();
       await remote?.dispose();
       unsubscribeEvents();
+      permissionPush.dispose();
       unsubscribeSessions();
       unsubscribeProjects();
       unsubscribeMcp();

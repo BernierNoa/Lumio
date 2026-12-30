@@ -226,6 +226,8 @@ export class KanbanController {
       verifyCommand?: string | null;
       maxConcurrentTasks?: number;
       rotateWebhookSecret?: boolean;
+      reviewProvider?: Provider | null;
+      reviewModel?: string | null;
     },
   ): Promise<{ webhookSecret?: string } | null> {
     try {

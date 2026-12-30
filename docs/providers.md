@@ -50,6 +50,17 @@ L'interface et le cœur s'adaptent aux capacités déclarées par chaque adaptat
   Le code du projet est alors envoyé au fournisseur qui prend le relais.
 - Au redémarrage du cœur, les cartes coupées en plein travail reviennent dans « À faire » et la file active repart.
 
+## Relecture croisée des tâches Kanban
+
+Dans la configuration de la file (Kanban → réglages du projet), choisis un relecteur. Quand l'agent a fini et que la
+commande de vérification passe, ce modèle examine le diff complet (fichiers non commités compris) en lecture seule :
+
+- remarques bloquantes → renvoyées à l'agent, puis nouvelle vérification et nouvelle relecture (2 relectures au plus) ;
+- sinon, ou s'il reste des remarques → « À relire », avec l'avis affiché sur la carte ;
+- relecteur indisponible, à sa limite ou réponse illisible → la carte avance quand même, marquée « Non relu ».
+
+Un diff de plus de 60 000 caractères est tronqué, et les fichiers de verrouillage ou générés sont omis.
+
 ## OpenCode et DeepSeek : installation et connexion depuis Lumio (Réglages → Fournisseurs)
 
 Tout se passe **sur la machine du cœur affiché** : ce PC, ou un serveur distant (l'interface y est branchée, les

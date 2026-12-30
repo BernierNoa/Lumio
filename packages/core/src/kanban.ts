@@ -33,6 +33,7 @@ import { simpleGit } from 'simple-git';
 import type { AgentAdapter } from './adapter';
 import { suggestPrSummary } from './commit-message';
 import { WorktreeGit } from './git-worktree';
+import { reviewChanges, type ReviewResult } from './kanban-review';
 import { silentLogger, type Logger } from './logger';
 import type { ProjectService } from './project-service';
 import type { PushEvent } from './push';
@@ -46,6 +47,8 @@ const VERIFY_TIMEOUT_MS = 5 * 60_000;
 const VERIFY_OUTPUT_MAX_CHARS = 12_000;
 const CI_LOG_MAX_CHARS = 12_000;
 const CLI_TIMEOUT_MS = 120_000;
+/** Relectures par lancement : au-delà, les remarques restantes sont pour l'utilisateur (pas de boucle entre IA). */
+const MAX_REVIEWS = 2;
 /** Essais sans heure de remise à zéro connue avant de rendre la main (message mal compris, compte bloqué…). */
 const MAX_UNKNOWN_QUOTA_PAUSES = 8;
 /** Au-delà, `setTimeout` déborde et se déclenche aussitôt. */
@@ -310,6 +313,8 @@ export class KanbanService {
   private readonly startingTasks = new Set<string>();
   /** Tâches en cours de vérification (empêche la ré-entrance). */
   private readonly verifyingTasks = new Set<string>();
+  /** Tour terminé pendant que le précédent est encore traité : repris juste après, sinon la carte resterait bloquée. */
+  private readonly pendingTurns = new Map<string, { sessionId: string; reason: string }>();
   /** Contrôleurs d'annulation des commandes de vérification actives. */
   private readonly verifyAborts = new Map<string, AbortController>();
   /** Dépilage en cours par projet. */
@@ -372,6 +377,8 @@ export class KanbanService {
       maxConcurrentTasks: Math.min(4, Math.max(1, project.maxConcurrentTasks ?? 2)),
       queueActive: Boolean(project.queueActive),
       webhookConfigured: Boolean(project.kanbanWebhookDigest),
+      reviewProvider: project.reviewProvider ?? null,
+      reviewModel: project.reviewModel ?? null,
     };
   }
 
@@ -419,6 +426,9 @@ export class KanbanService {
       externalRef: input.externalRef ?? null,
       resumeAt: null,
       relayProvider: null,
+      reviewStatus: 'none',
+      reviewOutput: null,
+      reviewCount: 0,
       createdAt: now,
       updatedAt: now,
     };
@@ -520,6 +530,8 @@ export class KanbanService {
       verifyCommand?: string | null | undefined;
       maxConcurrentTasks?: number | undefined;
       rotateWebhookSecret?: boolean | undefined;
+      reviewProvider?: Provider | null | undefined;
+      reviewModel?: string | null | undefined;
     },
   ): { queue: KanbanQueueConfig; project: ProjectInfo; webhookSecret?: string } {
     const existing = this.requireProject(projectId);
@@ -532,6 +544,12 @@ export class KanbanService {
     if (patch.maxConcurrentTasks !== undefined) {
       set.maxConcurrentTasks = Math.min(4, Math.max(1, Math.round(patch.maxConcurrentTasks)));
     }
+    if (patch.reviewProvider !== undefined) {
+      set.reviewProvider = patch.reviewProvider;
+      // Le modèle appartient à son fournisseur : il ne survit pas à un changement.
+      if (patch.reviewProvider !== existing.reviewProvider) set.reviewModel = null;
+    }
+    if (patch.reviewModel !== undefined) set.reviewModel = patch.reviewModel;
     let webhookSecret: string | undefined;
     if (patch.rotateWebhookSecret) {
       webhookSecret = randomBytes(24).toString('base64url');
@@ -725,6 +743,9 @@ export class KanbanService {
         verifyStatus: 'none',
         verifyOutput: null,
         retryCount: 0,
+        reviewStatus: 'none',
+        reviewOutput: null,
+        reviewCount: 0,
         resumeAt: null,
         relayProvider: session.id === prev?.id ? task.relayProvider : relay,
         updatedAt: this.now(),
@@ -921,7 +942,8 @@ export class KanbanService {
           this.block(session.provider, session.model, task.resumeAt);
         if (task.column !== 'in_progress' || this.manager.isRunning(session.id)) continue;
         if (turnUnfinished(this.repo.replay(session.id))) this.pause(task, now);
-        else if (task.verifyStatus === 'running') this.handleTurnCompleted(session, 'completed');
+        else if (task.verifyStatus === 'running' || task.reviewStatus === 'running')
+          this.handleTurnCompleted(session, 'completed');
       }
     }
     await this.wake();
@@ -1079,7 +1101,10 @@ export class KanbanService {
     if (!task) return false;
     if (task.column !== 'in_progress') return true;
     if (reason === 'interrupted') return true;
-    if (this.verifyingTasks.has(task.id)) return true;
+    if (this.verifyingTasks.has(task.id)) {
+      this.pendingTurns.set(task.id, { sessionId: session.id, reason });
+      return true;
+    }
 
     this.verifyingTasks.add(task.id);
     void this.verifyAndAdvance(task.id, session, reason)
@@ -1091,6 +1116,11 @@ export class KanbanService {
       })
       .finally(() => {
         this.verifyingTasks.delete(task.id);
+        const pending = this.pendingTurns.get(task.id);
+        this.pendingTurns.delete(task.id);
+        const next = pending && !this.disposed ? this.repo.getSession(pending.sessionId) : undefined;
+        if (next && next.status !== 'working' && next.status !== 'waiting')
+          this.handleTurnCompleted(next, pending!.reason);
       });
     return true;
   }
@@ -1127,7 +1157,7 @@ export class KanbanService {
     this.unknownPauses.delete(taskId);
 
     if (!verifyCommand) {
-      this.moveToReview(task, 'none', null, 'Agent terminé — prêt à relire');
+      await this.reviewAndAdvance(task, session, 'none', null, 'Agent terminé — prêt à relire');
       await this.pumpQueue(task.projectId);
       return;
     }
@@ -1155,8 +1185,9 @@ export class KanbanService {
     if (!latest || latest.column !== 'in_progress' || ac.signal.aborted) return;
 
     if (result.ok) {
-      this.moveToReview(
+      await this.reviewAndAdvance(
         latest,
+        session,
         'passed',
         result.output || 'Vérification réussie.',
         'Vérification réussie ✓',
@@ -1219,6 +1250,104 @@ export class KanbanService {
       `Vérification en échec (${latest.retryCount}/${latest.maxRetries})`,
     );
     await this.pumpQueue(latest.projectId);
+  }
+
+  /**
+   * Relecture par un autre modèle avant de rendre la main. Remarques bloquantes : renvoyées à l'agent, puis nouvelle
+   * vérification et nouvelle relecture. Une relecture impossible ne bloque jamais la carte, mais se voit.
+   */
+  private async reviewAndAdvance(
+    task: KanbanTaskInfo,
+    session: SessionInfo,
+    verifyStatus: KanbanTaskInfo['verifyStatus'],
+    verifyOutput: string | null,
+    pushBody: string,
+  ): Promise<void> {
+    const project = this.repo.getProject(task.projectId);
+    const reviewer = project?.reviewProvider;
+    if (!project || !reviewer || !session.worktreePath)
+      return this.moveToReview(task, verifyStatus, verifyOutput, pushBody);
+
+    this.repo.updateKanbanTask(task.id, {
+      verifyStatus,
+      verifyOutput,
+      reviewStatus: 'running',
+      updatedAt: this.now(),
+    });
+    this.emit(task.projectId);
+    const ac = new AbortController();
+    this.verifyAborts.set(task.id, ac);
+    let result: ReviewResult | null = null;
+    let failure = '';
+    try {
+      const git = new WorktreeGit(session.worktreePath);
+      const diff = await git.diffSince(
+        session.worktreeBaseBranch || (await new WorktreeGit(project.path).defaultBaseBranch()),
+      );
+      if (!diff.trim()) failure = 'Aucune modification à relire.';
+      else {
+        if (this.options.relayAvailable?.(reviewer) === false)
+          throw new Error(`${PROVIDER_LABEL[reviewer]} n’est pas disponible.`);
+        const adapter = this.options.adapterFor?.(this.options.engineFor(reviewer));
+        if (!adapter) throw new Error('Moteur de relecture indisponible.');
+        result = await reviewChanges(adapter, {
+          cwd: session.worktreePath,
+          model: project.reviewModel ?? this.options.relayModel?.(reviewer),
+          title: task.title,
+          description: task.description,
+          diff,
+          previous: task.reviewOutput,
+          signal: ac.signal,
+        });
+      }
+    } catch (e) {
+      failure = `Relecture non effectuée : ${errMessage(e)}`;
+      if (!ac.signal.aborted)
+        this.logger.warn('relecture kanban', { taskId: task.id, error: errMessage(e) });
+    } finally {
+      if (this.verifyAborts.get(task.id) === ac) this.verifyAborts.delete(task.id);
+    }
+
+    if (this.disposed) return; // cœur arrêté : `recover` relancera la relecture
+    const latest = this.repo.getKanbanTask(task.id);
+    if (!latest) return;
+    if (ac.signal.aborted || latest.column !== 'in_progress' || latest.sessionId !== session.id) {
+      if (latest.reviewStatus === 'running') {
+        this.repo.updateKanbanTask(task.id, { reviewStatus: 'none', updatedAt: this.now() });
+        this.emit(task.projectId);
+      }
+      return;
+    }
+    const reviewCount = latest.reviewCount + (result ? 1 : 0);
+    this.repo.updateKanbanTask(task.id, {
+      reviewStatus: result ? (result.approved ? 'approved' : 'changes') : 'failed',
+      reviewOutput: result?.text ?? failure,
+      reviewCount,
+      updatedAt: this.now(),
+    });
+    const label = PROVIDER_LABEL[reviewer];
+    if (result && !result.approved && reviewCount < MAX_REVIEWS) {
+      this.emit(task.projectId);
+      const prompt = `Un autre modèle (${label}) a relu ton travail. Corrige les points « À corriger » qui sont fondés ; si l’un d’eux est faux, explique brièvement pourquoi au lieu de le suivre.\n\n${result.text}`;
+      try {
+        await Promise.all([
+          this.manager.prepareMcp(session.id),
+          this.manager.prepareMemory(session.id, prompt),
+        ]);
+        const current = this.repo.getKanbanTask(task.id);
+        if (current?.column !== 'in_progress' || current.sessionId !== session.id) return;
+        this.manager.send(session.id, prompt);
+        return;
+      } catch (e) {
+        this.logger.warn('remarques de relecture non transmises', { error: errMessage(e) });
+      }
+    }
+    const note = result
+      ? result.approved
+        ? `relu par ${label} ✓`
+        : `remarques de ${label} à examiner`
+      : 'relecture non effectuée';
+    this.moveToReview(latest, verifyStatus, verifyOutput, `${pushBody} · ${note}`);
   }
 
   private moveToReview(
@@ -1611,6 +1740,9 @@ export class KanbanService {
       verifyStatus: 'none',
       verifyOutput: null,
       retryCount: 0,
+      reviewStatus: 'none',
+      reviewOutput: null,
+      reviewCount: 0,
       updatedAt: this.now(),
     });
     this.emit(task.projectId);

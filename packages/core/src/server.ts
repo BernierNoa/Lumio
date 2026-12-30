@@ -2854,6 +2854,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
             verifyCommand: m.verifyCommand,
             maxConcurrentTasks: m.maxConcurrentTasks,
             rotateWebhookSecret: m.rotateWebhookSecret,
+            reviewProvider: m.reviewProvider,
+            reviewModel: m.reviewModel,
           }),
         };
       case 'kanban.mergeTask':

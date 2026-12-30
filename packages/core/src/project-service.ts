@@ -95,6 +95,8 @@ export class ProjectService {
       useClaudeSettingsOverride: null,
       includeConnectorsOverride: null,
       verifyCommand: null,
+      reviewProvider: null,
+      reviewModel: null,
       maxConcurrentTasks: 2,
       queueActive: false,
       kanbanWebhookDigest: null,

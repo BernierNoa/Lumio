@@ -1,8 +1,14 @@
-import { Button, Input } from '@lumio/ui';
-import type { KanbanQueueConfig } from '@lumio/protocol';
+import { Button, Input, Select } from '@lumio/ui';
+import type { KanbanQueueConfig, Provider } from '@lumio/protocol';
 import { useState, type FormEvent } from 'react';
 import { useStore } from 'zustand';
-import { useRuntime } from '../../chat/runtime';
+import {
+  enabledProviderList,
+  modelSelectOptions,
+  modelsForProvider,
+  providerSelectOptions,
+} from '../../app/providers-ui';
+import { useChat, useRuntime } from '../../chat/runtime';
 import { IconCheck, IconClose, IconCopy } from '../../shell/icons';
 
 export function KanbanConfigPopover({
@@ -20,6 +26,10 @@ export function KanbanConfigPopover({
   const revealedSecret = useStore(kanban.store, (s) => s.webhookSecrets[projectId]);
   const [verifyCommand, setVerifyCommand] = useState(queue.verifyCommand ?? '');
   const [maxConcurrent, setMaxConcurrent] = useState(queue.maxConcurrentTasks);
+  const settings = useChat((s) => s.settings);
+  const providers = useChat((s) => s.providers);
+  const [reviewProvider, setReviewProvider] = useState<Provider | ''>(queue.reviewProvider ?? '');
+  const [reviewModel, setReviewModel] = useState(queue.reviewModel ?? '');
   const [saving, setSaving] = useState(false);
   const [rotating, setRotating] = useState(false);
   const [copied, setCopied] = useState<'url' | 'secret' | null>(null);
@@ -33,6 +43,8 @@ export function KanbanConfigPopover({
       await kanban.setQueue(projectId, {
         verifyCommand: verifyCommand.trim() || null,
         maxConcurrentTasks: maxConcurrent,
+        reviewProvider: reviewProvider || null,
+        reviewModel: (reviewProvider && reviewModel) || null,
       });
       onClose();
     } finally {
@@ -130,6 +142,48 @@ export function KanbanConfigPopover({
                   {n}
                 </button>
               ))}
+            </div>
+          </div>
+
+          <div>
+            <span className="block text-xs font-medium text-fg">Relecture par un autre modèle</span>
+            <p className="mt-0.5 text-[11px] leading-relaxed text-fg-2">
+              Avant « À relire », ce modèle examine le diff en lecture seule. Ses remarques bloquantes
+              sont renvoyées à l’agent (2 relectures au plus par lancement). Le diff lui est envoyé et
+              consomme son quota.
+            </p>
+            <div className="mt-2 grid grid-cols-2 gap-2 max-md:grid-cols-1">
+              <Select
+                ariaLabel="Relecteur"
+                testId="kanban-review-provider"
+                value={reviewProvider}
+                options={[
+                  { value: '', label: 'Aucune relecture' },
+                  ...providerSelectOptions(enabledProviderList(settings, providers)),
+                ]}
+                onChange={(v) => {
+                  setReviewProvider(v as Provider | '');
+                  setReviewModel('');
+                }}
+                className="h-9 w-full justify-between"
+              />
+              <Select
+                ariaLabel="Modèle du relecteur"
+                testId="kanban-review-model"
+                value={reviewModel}
+                disabled={!reviewProvider}
+                options={[
+                  { value: '', label: 'Modèle par défaut' },
+                  ...modelSelectOptions(
+                    reviewProvider ? modelsForProvider(reviewProvider, providers, settings) : [],
+                    reviewProvider || undefined,
+                    reviewModel,
+                  ),
+                ]}
+                searchPlaceholder="Rechercher un modèle…"
+                onChange={setReviewModel}
+                className="h-9 w-full justify-between"
+              />
             </div>
           </div>
 

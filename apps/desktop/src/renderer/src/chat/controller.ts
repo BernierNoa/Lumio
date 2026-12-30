@@ -131,6 +131,50 @@ export class ChatController {
     }
   }
 
+  // ---------- file de messages (l'état revient par `session.updated`) ----------
+
+  /** Renvoie false si le message n'a pas été mis en attente (la cause est déjà affichée). */
+  async queueMessage(
+    sessionId: string,
+    text: string,
+    attachments: string[] = [],
+    mediaIds: string[] = [],
+  ): Promise<boolean> {
+    return this.attempt({
+      type: 'session.queue.add',
+      sessionId,
+      text: text.trim(),
+      ...(attachments.length ? { attachments } : {}),
+      ...(mediaIds.length ? { media: mediaIds } : {}),
+    });
+  }
+
+  updateQueued(sessionId: string, messageId: string, text: string): Promise<boolean> {
+    return this.attempt({ type: 'session.queue.update', sessionId, messageId, text });
+  }
+
+  removeQueued(sessionId: string, messageId: string): Promise<boolean> {
+    return this.attempt({ type: 'session.queue.remove', sessionId, messageId });
+  }
+
+  holdQueued(sessionId: string, messageId: string, held: boolean): Promise<boolean> {
+    return this.attempt({ type: 'session.queue.hold', sessionId, messageId, held });
+  }
+
+  runQueue(sessionId: string): Promise<boolean> {
+    return this.attempt({ type: 'session.queue.run', sessionId });
+  }
+
+  private async attempt(command: Parameters<CoreClient['request']>[0]): Promise<boolean> {
+    try {
+      await this.client.request(command);
+      return true;
+    } catch (e) {
+      this.fail(e);
+      return false;
+    }
+  }
+
   async interrupt(sessionId: string): Promise<void> {
     try {
       await this.client.request({ type: 'session.interrupt', sessionId });

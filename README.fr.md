@@ -3,7 +3,7 @@
 **Français** · [English](README.md)
 
 [![CI](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml/badge.svg)](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.16.0-8B7CF6)
+![Version](https://img.shields.io/badge/version-0.17.0-8B7CF6)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-22c55e)](LICENSE)
 ![Electron](https://img.shields.io/badge/Electron-45-47848F)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB)
@@ -32,6 +32,7 @@ Chat en streaming, sessions de code avec permissions validées dans l'interface,
 
 **Code**
 
+- **File de messages** (Chat et Code) : écris la suite pendant que l’agent travaille ; un message part à la fin de chaque tour, reste modifiable ou supprimable, et la file se met en pause après un arrêt ou une erreur.
 - Sessions de code sur un dossier local, en onglets ou côte à côte, plusieurs en parallèle, avec **worktrees Git isolés** et proposition de fusion groupée en fin de tour.
 - **Checkpoints & Rewind** : snapshot Git automatique avant chaque tour avec restauration en un clic (`↺ Revenir ici`), et commentaires inline dans le panneau Diff pour demander d'expliquer ou de modifier une ligne.
 - **Chaque action sensible passe par l'interface** : autoriser une fois, toujours pour la session, ou refuser ; modes Demander / Plan / Auto.
@@ -171,4 +172,4 @@ Voir [CONTRIBUTING.md](CONTRIBUTING.md). Vulnérabilité : [SECURITY.md](SECURIT
 
 ## Documentation
 
-[Fournisseurs](docs/providers.md) · [Workflows](docs/workflows.md) · [Sécurité](docs/security.md) · [Serveurs distants](docs/remote.md) · [Interface web](docs/web.md) · [Voix](docs/voice.md) · [Navigateur](docs/browser.md) · [Secrets MCP](docs/mcp-secrets.md) · [Skills et tokens](docs/skills-et-tokens.md) · [Mises à jour](docs/updates.md) · [Limites connues](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Spikes fournisseurs](docs/spikes-providers.md) · [Checklist MVP](docs/mvp-checklist.md) · Notes de version : [v0.16.0](docs/release-notes-v0.16.0.md) · [Contribuer](CONTRIBUTING.md) · [Sécurité](SECURITY.md) · Licence : [MIT](LICENSE)
+[Fournisseurs](docs/providers.md) · [Workflows](docs/workflows.md) · [Sécurité](docs/security.md) · [Serveurs distants](docs/remote.md) · [Interface web](docs/web.md) · [Voix](docs/voice.md) · [Navigateur](docs/browser.md) · [Secrets MCP](docs/mcp-secrets.md) · [Skills et tokens](docs/skills-et-tokens.md) · [Mises à jour](docs/updates.md) · [Limites connues](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Spikes fournisseurs](docs/spikes-providers.md) · [Checklist MVP](docs/mvp-checklist.md) · Notes de version : [v0.17.0](docs/release-notes-v0.17.0.md) · [Contribuer](CONTRIBUTING.md) · [Sécurité](SECURITY.md) · Licence : [MIT](LICENSE)

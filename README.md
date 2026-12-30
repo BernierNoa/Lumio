@@ -1,7 +1,7 @@
 # Lumio
 
 [![CI](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml/badge.svg)](https://github.com/BernierNoa/Lumio/actions/workflows/ci.yml)
-![Version](https://img.shields.io/badge/version-0.16.0-8B7CF6)
+![Version](https://img.shields.io/badge/version-0.17.0-8B7CF6)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](LICENSE)
 ![Electron](https://img.shields.io/badge/Electron-45-47848F)
 ![React 19](https://img.shields.io/badge/React-19-61DAFB)
@@ -32,6 +32,7 @@ Streaming chat, coding sessions with permissions approved in the UI, isolated Gi
 
 **Code**
 
+- **Message queue** (Chat and Code): write your next messages while the agent works; they are sent one per turn, can be edited or removed, and pause after a stop or an error.
 - Coding sessions on a local folder, in tabs or side by side, several in parallel, with **isolated Git worktrees** and grouped merge proposal when agents finish.
 - **Checkpoints & Rewind**: automatic Git snapshot before every turn with one-click restore (`↺ Rewind here`), plus inline diff comments to ask the agent to explain or edit a specific line.
 - **Every sensitive action goes through the UI**: allow once, always for the session, or deny; Ask / Plan / Auto modes.
@@ -173,4 +174,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). For a vulnerability: [SECURITY.md](SECUR
 
 Most documents are written in French.
 
-[Providers](docs/providers.md) · [Workflows](docs/workflows.md) · [Security](docs/security.md) · [Remote servers](docs/remote.md) · [Web interface](docs/web.md) · [Voice](docs/voice.md) · [Browser](docs/browser.md) · [MCP secrets](docs/mcp-secrets.md) · [Skills and tokens](docs/skills-et-tokens.md) · [Updates](docs/updates.md) · [Known limitations](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Provider spikes](docs/spikes-providers.md) · [MVP checklist](docs/mvp-checklist.md) · Release notes: [v0.16.0](docs/release-notes-v0.16.0.md) · License: [MIT](LICENSE)
+[Providers](docs/providers.md) · [Workflows](docs/workflows.md) · [Security](docs/security.md) · [Remote servers](docs/remote.md) · [Web interface](docs/web.md) · [Voice](docs/voice.md) · [Browser](docs/browser.md) · [MCP secrets](docs/mcp-secrets.md) · [Skills and tokens](docs/skills-et-tokens.md) · [Updates](docs/updates.md) · [Known limitations](docs/known-limits.md) · [Spikes](docs/spikes.md) · [Provider spikes](docs/spikes-providers.md) · [MVP checklist](docs/mvp-checklist.md) · Release notes: [v0.17.0](docs/release-notes-v0.17.0.md) · License: [MIT](LICENSE)

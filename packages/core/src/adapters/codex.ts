@@ -53,6 +53,9 @@ class CodexSession implements AdapterSession {
   private effort: Effort | null;
   private fast: boolean;
   private activeChild: ChildProcess | null = null;
+  /** `turn.completed` émis pour le tour courant ; le processus Codex peut encore mettre un instant à sortir. */
+  private turnDone = false;
+  private queued: Parameters<AdapterSession['send']> | null = null;
   private interrupted = false;
   private closed = false;
 
@@ -130,7 +133,13 @@ class CodexSession implements AdapterSession {
   }
 
   send(text: string, media?: readonly AdapterMedia[], opts?: AdapterSendOptions): void {
-    if (this.closed || this.activeChild) return;
+    if (this.closed) return;
+    if (this.activeChild) {
+      // Tour déjà clos côté interface, processus pas encore sorti : on envoie dès qu'il l'est.
+      if (this.turnDone) this.queued = [text, media, opts];
+      return;
+    }
+    this.turnDone = false;
     this.interrupted = false;
     this.mapper.resetTurn();
     const binary = this.opts.binary ?? process.env['LUMIO_CODEX_BIN'] ?? 'codex';
@@ -198,7 +207,12 @@ class CodexSession implements AdapterSession {
           this.sink.setEngineSessionId(tid);
         }
         for (const draft of this.mapper.map(parsed)) {
-          if (draft.type === 'turn.completed') turnCompleted = true;
+          if (draft.type === 'turn.completed') {
+            // Ligne lue après la sortie du processus : la fin du tour a déjà été annoncée.
+            if (turnCompleted) continue;
+            turnCompleted = true;
+            this.turnDone = true;
+          }
           this.sink.emit(draft);
         }
       });
@@ -215,6 +229,8 @@ class CodexSession implements AdapterSession {
       if (this.activeChild === child) this.activeChild = null;
       if (this.closed) return;
       if (!turnCompleted) {
+        turnCompleted = true;
+        this.turnDone = true;
         if (this.interrupted) {
           this.sink.emit({ type: 'turn.completed', reason: 'interrupted', durationMs: 0 });
         } else if (code !== 0) {
@@ -228,10 +244,23 @@ class CodexSession implements AdapterSession {
           this.sink.emit({ type: 'turn.completed', reason: 'completed', durationMs: 0 });
         }
       }
+      this.sendQueued();
     });
   }
 
+  private sendQueued(): void {
+    const next = this.queued;
+    this.queued = null;
+    if (next && !this.closed) this.send(...next);
+  }
+
   async interrupt(): Promise<void> {
+    if (this.queued) {
+      // Message pas encore transmis : il n'y a aucun processus à arrêter pour lui.
+      this.queued = null;
+      this.sink.emit({ type: 'turn.completed', reason: 'interrupted', durationMs: 0 });
+      return;
+    }
     if (!this.activeChild) return;
     this.interrupted = true;
     this.mapper.markInterrupted();

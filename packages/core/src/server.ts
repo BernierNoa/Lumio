@@ -47,6 +47,7 @@ import { extractPdf } from './pdf';
 import { BROWSER_MCP_NAME, BROWSER_MCP_PATH, createBrowserMcpHandler } from './browser/mcp-server';
 import { NoBrowser, type BrowserBackend, type BrowserCall } from './browser/remote-browser';
 import { createLogger, type Logger } from './logger';
+import { MessageQueue } from './message-queue';
 import { MemorySecretStore, type SecretStore } from './secrets';
 import { suggestCommitMessage } from './commit-message';
 import { ProjectGit } from './git';
@@ -477,7 +478,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
         Record<Engine, AgentAdapter>
       >)
     : rawAdapters;
-  const manager = new SessionManager(repo, adapters, logger, {
+  const manager: SessionManager = new SessionManager(repo, adapters, logger, {
     ...(chatsDir ? { chatsDir } : {}),
     mcp: { resolveSession: (session) => withBrowser(session, ref.mcp!.resolveSession(session)) },
     claude: (projectId) => settings.effective(projectId ? repo.getProject(projectId) : undefined),
@@ -532,35 +533,54 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     idleCloseMs: isFakeOnly || process.env['VITEST'] ? 0 : 5 * 60_000,
     onTurnCompleted: (finished, reason) => {
       scheduleAutoExtract(finished.id);
-      if (ref.kanban?.handleTurnCompleted(finished, reason)) {
-        return;
-      }
-      if (
-        finished.kind !== 'code' ||
-        !finished.projectId ||
-        !finished.worktreePath ||
-        finished.worktreeMergedAt
-      ) {
-        return;
-      }
-      const projectId = finished.projectId;
-      void (async () => {
-        const wtSessions = repo.listActiveWorktreeSessions(projectId);
-        if (wtSessions.length === 0) return;
-        // Si au moins un autre agent worktree travaille encore (ou attend une permission), on attend le dernier.
-        if (wtSessions.some((s) => s.status === 'working' || s.status === 'waiting')) return;
-        const prompt = await buildWorktreePrompt(projectId);
-        if (prompt.branches.some((b) => b.aheadCount > 0 || b.dirtyCount > 0)) {
-          for (const ws of wss.clients) {
-            send(ws, { type: 'worktree.mergePrompt', prompt });
-          }
-        }
-      })().catch((e: unknown) => {
-        logger.warn('vérification merge worktree ignorée', {
-          error: e instanceof Error ? e.message : String(e),
-        });
-      });
+      // Un message en attente prolonge le travail : ni vérification Kanban ni fusion avant la fin de la file.
+      if (queue.handleTurnCompleted(finished, reason)) return;
+      afterTurn(finished, reason);
     },
+  });
+  /** Suite d'un tour quand la session n'a plus rien en attente. */
+  const afterTurn = (finished: SessionInfo, reason: string): void => {
+    if (ref.kanban?.handleTurnCompleted(finished, reason)) {
+      return;
+    }
+    if (
+      finished.kind !== 'code' ||
+      !finished.projectId ||
+      !finished.worktreePath ||
+      finished.worktreeMergedAt
+    ) {
+      return;
+    }
+    const projectId = finished.projectId;
+    void (async () => {
+      const wtSessions = repo.listActiveWorktreeSessions(projectId);
+      if (wtSessions.length === 0) return;
+      // Si au moins un autre agent worktree travaille encore (ou attend une permission), on attend le dernier.
+      if (wtSessions.some((s) => s.status === 'working' || s.status === 'waiting')) return;
+      const prompt = await buildWorktreePrompt(projectId);
+      if (prompt.branches.some((b) => b.aheadCount > 0 || b.dirtyCount > 0)) {
+        for (const ws of wss.clients) {
+          send(ws, { type: 'worktree.mergePrompt', prompt });
+        }
+      }
+    })().catch((e: unknown) => {
+      logger.warn('vérification merge worktree ignorée', {
+        error: e instanceof Error ? e.message : String(e),
+      });
+    });
+  };
+  const queue: MessageQueue = new MessageQueue({
+    manager,
+    media,
+    logger,
+    deliver: (sessionId, m) =>
+      sendUserMessage({
+        sessionId,
+        text: m.text,
+        attachments: m.attachments,
+        media: m.media.map((x) => x.id),
+      }),
+    onDrained: (session) => afterTurn(session, 'completed'),
   });
   /** Le contexte d'un projet du Chat a changé : ses conversations au repos repartent avec le nouveau. */
   const refreshChatProject = (id: string) =>
@@ -1172,6 +1192,84 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       const err = new ProtocolError('internal_error', 'Message serveur invalide');
       ws.send(JSON.stringify({ type: 'error', error: err.toWire() }));
     }
+  };
+
+  /** Envoi d'un message de l'utilisateur (direct ou depuis la file) : préparation, checkpoint, modèle de Lumy, envoi. */
+  const sendUserMessage = async (m: {
+    sessionId: string;
+    text: string;
+    attachments?: string[] | undefined;
+    media?: string[] | undefined;
+    voiceMode?: boolean | undefined;
+  }): Promise<void> => {
+    await Promise.all([
+      manager.prepareMcp(m.sessionId),
+      manager.prepareMemory(m.sessionId, m.text),
+    ]);
+    const sess = repo.getSession(m.sessionId);
+    if (
+      sess &&
+      sess.kind === 'code' &&
+      existsSync(sess.cwd) &&
+      !lumy.isLumySession(m.sessionId)
+    ) {
+      const seqBefore = repo.getLastEventSeq(m.sessionId);
+      const snap = await new WorktreeGit(sess.cwd)
+        .createSnapshot(m.text.slice(0, 60))
+        .catch(() => null);
+      if (snap) {
+        repo.insertCheckpoint({
+          id: randomUUID(),
+          sessionId: m.sessionId,
+          projectId: sess.projectId,
+          eventSeq: seqBefore,
+          gitRef: snap,
+          label: m.text.trim().slice(0, 60) || 'Tour',
+          createdAt: Date.now(),
+        });
+        const checkpoints = repo.listCheckpoints(m.sessionId);
+        for (const ws of wss.clients) {
+          send(ws, { type: 'checkpoint.updated', sessionId: m.sessionId, checkpoints });
+        }
+      }
+    }
+    let sendOpts: { voiceMode?: boolean; adapterOpts?: AdapterSendOptions } | undefined =
+      m.voiceMode ? { voiceMode: true } : undefined;
+    if (sess && lumy.isMainSession(m.sessionId)) {
+      const profile = lumy.getProfile();
+      if (profile.fastMode) {
+        const tier = classifyLumyTurn(m.text, {
+          hasMedia: Boolean(m.media?.length),
+          hasAttachments: Boolean(m.attachments?.length),
+          voiceMode: Boolean(m.voiceMode),
+        });
+        const isSimple = tier !== 'complex';
+        const available = modelsForProvider(sess.provider);
+        const fastModel = pickFastModel(sess.provider, available, profile.fastModel);
+        const targetModel = isSimple && fastModel ? fastModel : profile.model;
+        const targetFast = isSimple && (!profile.effort || profile.effort === 'low');
+        await manager.applyTurnOverrides(
+          m.sessionId,
+          { fast: targetFast, ...(fastModel ? { model: targetModel } : {}) },
+          m.text,
+        );
+        const adapterOpts: AdapterSendOptions = {
+          mcpScope:
+            tier === 'simple_chat'
+              ? 'none'
+              : tier === 'simple_action'
+                ? 'lumy_only'
+                : 'all',
+          fastVariant:
+            targetFast &&
+            modelSupportsEffort(sess.provider, targetModel ?? fastModel, 'low', available)
+              ? 'low'
+              : null,
+        };
+        sendOpts = { ...(m.voiceMode ? { voiceMode: true } : {}), adapterOpts };
+      }
+    }
+    manager.send(m.sessionId, m.text, m.attachments, m.media, sendOpts);
   };
 
   const unsubscribeSessions = manager.subscribeSessions((change) => {
@@ -1788,76 +1886,24 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
           data: manager.get(m.sessionId, m.afterSeq),
         };
       case 'session.send': {
-        await Promise.all([
-          manager.prepareMcp(m.sessionId),
-          manager.prepareMemory(m.sessionId, m.text),
-        ]);
-        const sess = repo.getSession(m.sessionId);
-        if (
-          sess &&
-          sess.kind === 'code' &&
-          existsSync(sess.cwd) &&
-          !lumy.isLumySession(m.sessionId)
-        ) {
-          const seqBefore = repo.getLastEventSeq(m.sessionId);
-          const snap = await new WorktreeGit(sess.cwd)
-            .createSnapshot(m.text.slice(0, 60))
-            .catch(() => null);
-          if (snap) {
-            repo.insertCheckpoint({
-              id: randomUUID(),
-              sessionId: m.sessionId,
-              projectId: sess.projectId,
-              eventSeq: seqBefore,
-              gitRef: snap,
-              label: m.text.trim().slice(0, 60) || 'Tour',
-              createdAt: Date.now(),
-            });
-            const checkpoints = repo.listCheckpoints(m.sessionId);
-            for (const ws of wss.clients) {
-              send(ws, { type: 'checkpoint.updated', sessionId: m.sessionId, checkpoints });
-            }
-          }
-        }
-        let sendOpts: { voiceMode?: boolean; adapterOpts?: AdapterSendOptions } | undefined =
-          m.voiceMode ? { voiceMode: true } : undefined;
-        if (sess && lumy.isMainSession(m.sessionId)) {
-          const profile = lumy.getProfile();
-          if (profile.fastMode) {
-            const tier = classifyLumyTurn(m.text, {
-              hasMedia: Boolean(m.media?.length),
-              hasAttachments: Boolean(m.attachments?.length),
-              voiceMode: Boolean(m.voiceMode),
-            });
-            const isSimple = tier !== 'complex';
-            const available = modelsForProvider(sess.provider);
-            const fastModel = pickFastModel(sess.provider, available, profile.fastModel);
-            const targetModel = isSimple && fastModel ? fastModel : profile.model;
-            const targetFast = isSimple && (!profile.effort || profile.effort === 'low');
-            await manager.applyTurnOverrides(
-              m.sessionId,
-              { fast: targetFast, ...(fastModel ? { model: targetModel } : {}) },
-              m.text,
-            );
-            const adapterOpts: AdapterSendOptions = {
-              mcpScope:
-                tier === 'simple_chat'
-                  ? 'none'
-                  : tier === 'simple_action'
-                    ? 'lumy_only'
-                    : 'all',
-              fastVariant:
-                targetFast &&
-                modelSupportsEffort(sess.provider, targetModel ?? fastModel, 'low', available)
-                  ? 'low'
-                  : null,
-            };
-            sendOpts = { ...(m.voiceMode ? { voiceMode: true } : {}), adapterOpts };
-          }
-        }
-        manager.send(m.sessionId, m.text, m.attachments, m.media, sendOpts);
+        await sendUserMessage(m);
         return { type: 'reply', id: m.id, command: m.type, data: {} };
       }
+      case 'session.queue.add':
+        queue.add(m.sessionId, m.text, m.attachments, m.media);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'session.queue.update':
+        queue.update(m.sessionId, m.messageId, m.text);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'session.queue.remove':
+        queue.remove(m.sessionId, m.messageId);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'session.queue.hold':
+        queue.hold(m.sessionId, m.messageId, m.held);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
+      case 'session.queue.run':
+        queue.run(m.sessionId);
+        return { type: 'reply', id: m.id, command: m.type, data: {} };
       case 'session.interrupt':
         await manager.interrupt(m.sessionId);
         return { type: 'reply', id: m.id, command: m.type, data: {} };
@@ -3006,6 +3052,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
       unsubscribeWorkflows();
       unsubscribeArtifacts();
       unsubscribeKanban();
+      queue.dispose();
       kanban.dispose();
       unsubscribeOrchestrator();
       await orchestrator.dispose();

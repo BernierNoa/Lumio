@@ -32,6 +32,7 @@ import { promisify } from 'node:util';
 import { simpleGit } from 'simple-git';
 import type { AgentAdapter } from './adapter';
 import { suggestPrSummary } from './commit-message';
+import { ProjectGit } from './git';
 import { WorktreeGit } from './git-worktree';
 import { reviewChanges, type ReviewResult } from './kanban-review';
 import { silentLogger, type Logger } from './logger';
@@ -103,6 +104,13 @@ export interface KanbanCreateInput {
   externalRef?: string | null | undefined;
 }
 
+/** Fournisseur, modèle et effort choisis par Lumy pour un lancement. */
+export interface KanbanTarget {
+  provider: Provider;
+  model: string | null;
+  effort: Effort | null;
+}
+
 export interface KanbanServiceOptions {
   worktreesDir: string;
   engineFor: (provider: Provider) => Engine;
@@ -114,6 +122,10 @@ export interface KanbanServiceOptions {
   now?: () => number;
   /** Fournisseur utilisable pour un relais (activé, installé, connecté). Absent : aucun relais. */
   relayAvailable?: (provider: Provider) => boolean;
+  /** Veto supplémentaire sur un relais automatique (réserve de quota tenue par Lumy). */
+  relayAllowed?: (provider: Provider) => boolean;
+  /** Lumy supervise : elle seule lance les tâches, la file par projet est ignorée. */
+  supervised?: () => boolean;
   /** Modèle à utiliser chez le fournisseur qui prend le relais. */
   relayModel?: (provider: Provider) => string | undefined;
   /** Dernière remise à zéro annoncée pour un fournisseur à sa limite (hors du tour échoué). */
@@ -429,6 +441,10 @@ export class KanbanService {
       reviewStatus: 'none',
       reviewOutput: null,
       reviewCount: 0,
+      complexity: null,
+      brief: null,
+      lumyNote: null,
+      held: false,
       createdAt: now,
       updatedAt: now,
     };
@@ -456,6 +472,20 @@ export class KanbanService {
     if (patch.maxRetries !== undefined) set.maxRetries = patch.maxRetries;
     if (patch.prUrl !== undefined) set.prUrl = patch.prUrl;
     if (patch.externalRef !== undefined) set.externalRef = patch.externalRef;
+    const requestChanged =
+      (set.title !== undefined && set.title !== cur.title) ||
+      (set.description !== undefined && set.description !== cur.description);
+    if (requestChanged && !cur.sessionId && (cur.column === 'idea' || cur.column === 'todo')) {
+      // La demande a changé : l'ancien cadrage ne vaut plus, et c'est la réponse à une éventuelle question de Lumy.
+      set.complexity = null;
+      set.brief = null;
+      if (cur.lumyNote !== null) set.held = false;
+      set.lumyNote = null;
+    }
+    if (patch.held !== undefined) {
+      set.held = patch.held;
+      if (!patch.held) set.lumyNote = null;
+    }
     if (Object.keys(set).length) {
       this.repo.updateKanbanTask(taskId, { ...set, updatedAt: this.now() });
     }
@@ -494,7 +524,15 @@ export class KanbanService {
         this.repo.updateKanbanTask(t.id, {
           column: targetColumn,
           position: pos,
-          ...(targetColumn === task.column ? {} : { resumeAt: null }),
+          ...(targetColumn === task.column
+            ? {}
+            : {
+                resumeAt: null,
+                lumyNote: null,
+                // Carte ramenée en arrière à la main : Lumy ne doit pas la relancer aussitôt.
+                held:
+                  targetColumn === 'idea' || (targetColumn === 'todo' && task.column !== 'idea'),
+              }),
           updatedAt: now,
         });
       } else if (t.position !== pos) {
@@ -639,7 +677,7 @@ export class KanbanService {
    */
   async startTask(
     taskId: string,
-    opts: { auto?: boolean } = {},
+    opts: { auto?: boolean; target?: KanbanTarget } = {},
   ): Promise<{ task: KanbanTaskInfo; session: SessionInfo }> {
     const task = this.requireTask(taskId);
     if (this.startingTasks.has(taskId)) {
@@ -663,7 +701,8 @@ export class KanbanService {
     this.startingTasks.add(taskId);
     try {
       const globalSettings = this.options.settings.get();
-      const wanted = this.targetOf(task);
+      const wanted: { provider: Provider; model: string | null } =
+        opts.target ?? this.targetOf(task);
       const relay =
         opts.auto && this.blockedUntil(wanted.provider, wanted.model) !== null
           ? this.pickRelay(wanted.provider)
@@ -673,7 +712,7 @@ export class KanbanService {
       const model = relay ? this.options.relayModel?.(relay) : (wanted.model ?? undefined);
       const effort: Effort | undefined = relay
         ? undefined
-        : (task.effort ?? globalSettings.defaultCodeEffort ?? undefined);
+        : (task.effort ?? (opts.target ? opts.target.effort : globalSettings.defaultCodeEffort) ?? undefined);
 
       let session: SessionInfo | undefined;
       let worktreeBranch = task.worktreeBranch;
@@ -687,8 +726,8 @@ export class KanbanService {
             task,
             prev,
             provider,
-            relay ? undefined : (task.model ?? undefined),
-            relay,
+            relay ? undefined : (opts.target?.model ?? task.model ?? undefined),
+            relay ?? (opts.target && task.provider !== provider ? provider : null),
           );
           if (!relayed)
             throw new ProtocolError('session_busy', 'La tâche a changé pendant le relais.');
@@ -747,14 +786,22 @@ export class KanbanService {
         reviewOutput: null,
         reviewCount: 0,
         resumeAt: null,
+        held: false,
+        lumyNote: null,
         relayProvider: session.id === prev?.id ? task.relayProvider : relay,
         updatedAt: this.now(),
       });
       this.emit(project.id);
 
-      const request = task.description.trim()
-        ? `${task.title}\n\n${task.description.trim()}`
-        : task.title;
+      const request = [
+        task.title,
+        task.description.trim(),
+        task.brief
+          ? `Cadrage proposé après lecture du projet (en cas de contradiction, la demande ci-dessus prime) :\n${task.brief}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
       const prompt = resuming
         ? `Ton travail sur cette tâche a été interrompu. Regarde l’état du dossier (\`git status\`, \`git diff\`), puis termine sans repartir de zéro.\n\nTâche :\n${request}`
         : request;
@@ -784,6 +831,7 @@ export class KanbanService {
       column: 'todo',
       verifyStatus: 'none',
       resumeAt: null,
+      held: true,
       updatedAt: this.now(),
     });
     if (task.sessionId && this.manager.isRunning(task.sessionId)) {
@@ -800,7 +848,7 @@ export class KanbanService {
 
   /** Dépile automatiquement les tâches `todo` jusqu'à `maxConcurrentTasks` quand `queueActive` est vrai. */
   async pumpQueue(projectId: string): Promise<number> {
-    if (this.disposed || this.pumpingProjects.has(projectId)) return 0;
+    if (this.disposed || this.options.supervised?.() || this.pumpingProjects.has(projectId)) return 0;
     this.pumpingProjects.add(projectId);
     let started = 0;
     try {
@@ -815,7 +863,11 @@ export class KanbanService {
 
         const next = tasks
           .filter(
-            (t) => t.column === 'todo' && !this.startingTasks.has(t.id) && this.launchable(t),
+            (t) =>
+              t.column === 'todo' &&
+              !t.held &&
+              !this.startingTasks.has(t.id) &&
+              this.launchable(t),
           )
           .sort(
             (a, b) =>
@@ -835,19 +887,101 @@ export class KanbanService {
             error: errMessage(e),
           });
           // Évite une boucle infinie sur une tâche impossible à démarrer : on note l'erreur et on passe en revue.
-          this.repo.updateKanbanTask(next.id, {
-            column: 'review',
-            verifyStatus: 'failed',
-            verifyOutput: `Impossible de démarrer la tâche : ${errMessage(e)}`,
-            updatedAt: this.now(),
-          });
-          this.emit(projectId);
+          this.startFailed(next, e);
         }
       }
     } finally {
       this.pumpingProjects.delete(projectId);
     }
     return started;
+  }
+
+  /** Lancement impossible : la carte passe « À relire » avec la raison, au lieu d'être retentée en boucle. */
+  startFailed(task: KanbanTaskInfo, e: unknown): void {
+    this.repo.updateKanbanTask(task.id, {
+      column: 'review',
+      verifyStatus: 'failed',
+      verifyOutput: `Impossible de démarrer la tâche : ${errMessage(e)}`,
+      updatedAt: this.now(),
+    });
+    this.emit(task.projectId);
+  }
+
+  // ---------- Supervision par Lumy ----------
+
+  /** Tous les tableaux, dans l'ordre des projets. */
+  boards(): Array<{ tasks: KanbanTaskInfo[]; queue: KanbanQueueConfig }> {
+    return this.repo.listProjects().map((p) => this.list(p.id));
+  }
+
+  /** Écrit les champs tenus par Lumy ; ne diffuse rien si rien ne change. */
+  annotate(
+    taskId: string,
+    set: Partial<Pick<KanbanTaskInfo, 'complexity' | 'brief' | 'lumyNote' | 'held' | 'column'>>,
+  ): void {
+    const cur = this.repo.getKanbanTask(taskId);
+    if (!cur) return;
+    const keys = Object.keys(set) as Array<keyof typeof set>;
+    if (keys.every((k) => cur[k] === set[k])) return;
+    const patch: Partial<Omit<KanbanTaskInfo, 'id' | 'projectId'>> = { ...set };
+    if (set.column && set.column !== cur.column) {
+      const last = this.repo
+        .listKanbanTasks(cur.projectId)
+        .filter((t) => t.column === set.column)
+        .map((t) => t.position);
+      patch.position = last.length ? Math.max(...last) + 1 : 0;
+    }
+    this.repo.updateKanbanTask(taskId, { ...patch, updatedAt: this.now() });
+    this.emit(cur.projectId);
+  }
+
+  /** Session déjà commencée que la carte poursuivrait. */
+  resumableSession(task: KanbanTaskInfo): SessionInfo | undefined {
+    return this.reusableSession(task);
+  }
+
+  isStarting(taskId: string): boolean {
+    return this.startingTasks.has(taskId);
+  }
+
+  /** Limite refusée par le fournisseur, quel que soit le modèle : elle touche souvent tout l'abonnement. */
+  providerBlockedUntil(provider: Provider): number | null {
+    const untils = [...this.blocked]
+      .filter(([key, until]) => key.startsWith(`${provider}\0`) && until > this.now())
+      .map(([, until]) => until);
+    return untils.length ? Math.max(...untils) : null;
+  }
+
+  /**
+   * Ce qui empêche une fusion sans l'utilisateur, ou `null`. `retry` : l'obstacle peut disparaître seul (dépôt
+   * occupé) ; sinon la carte attend une décision.
+   */
+  async mergeObstacle(taskId: string): Promise<{ text: string; retry: boolean } | null> {
+    const task = this.requireTask(taskId);
+    const project = this.requireProject(task.projectId);
+    const session = this.reusableSession(task);
+    if (!session?.worktreePath)
+      return { text: 'Pas de worktree à fusionner pour cette tâche.', retry: false };
+    const git = new WorktreeGit(project.path);
+    const target = session.worktreeBaseBranch || (await git.defaultBaseBranch());
+    if (!(await new WorktreeGit(session.worktreePath).diffSince(target)).trim())
+      return {
+        text: 'L’agent n’a rien modifié : lis sa réponse avant de classer la tâche.',
+        retry: false,
+      };
+    const st = await new ProjectGit(project.path).status();
+    if (st.state !== 'repo') return { text: 'Le projet n’est pas un dépôt Git.', retry: false };
+    if (st.operation || st.files.length > 0)
+      return {
+        text: `Prête à fusionner dans ${target} ; j’attends que le dossier du projet n’ait plus de modification en cours.`,
+        retry: true,
+      };
+    if (st.branch !== target)
+      return {
+        text: `Prête à fusionner ; j’attends que le dossier du projet revienne sur ${target}.`,
+        retry: true,
+      };
+    return null;
   }
 
   // ---------- Limites d'usage : relais & reprise ----------
@@ -893,6 +1027,7 @@ export class KanbanService {
           (p) =>
             p !== from &&
             available(p) &&
+            (this.options.relayAllowed?.(p) ?? true) &&
             // Un seul modèle refusé suffit : la limite touche souvent tout l'abonnement.
             ![...this.blocked].some(
               ([key, until]) => key.startsWith(`${p}\0`) && until > this.now(),
@@ -1020,7 +1155,7 @@ export class KanbanService {
       type: 'run_finished',
       title: `Limite ${label} atteinte`,
       body: `« ${latest.title} » est en pause ; reprise possible ${at}.`,
-      url: '#/code',
+      url: '#/kanban',
       dedupKey: `kanban_quota:${session.provider}`,
     });
   }
@@ -1374,7 +1509,7 @@ export class KanbanService {
       type: 'run_finished',
       title: `Prêt à relire : ${task.title}`,
       body: pushBody,
-      url: '#/code',
+      url: '#/kanban',
       dedupKey: `kanban_review:${task.id}`,
     });
   }

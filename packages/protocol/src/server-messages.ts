@@ -17,7 +17,12 @@ import {
 import { MediaRef } from './media';
 import { VoiceAudioMime, VoiceDownloadProgress, VoiceStatus } from './voice';
 import { NotificationInfo } from './push';
-import { KanbanCiResult, KanbanQueueConfig, KanbanTaskInfo } from './kanban';
+import {
+  KanbanCiResult,
+  KanbanQueueConfig,
+  KanbanSupervisorState,
+  KanbanTaskInfo,
+} from './kanban';
 import { OrchestratorSessionState } from './orchestrator';
 import {
   LumyApproval,
@@ -346,6 +351,13 @@ export const ReplySchema = z.discriminatedUnion('command', [
     }),
   ),
   reply('kanban.list', z.object({ tasks: z.array(KanbanTaskInfo), queue: KanbanQueueConfig })),
+  reply(
+    'kanban.overview',
+    z.object({
+      boards: z.array(z.object({ tasks: z.array(KanbanTaskInfo), queue: KanbanQueueConfig })),
+      supervisor: KanbanSupervisorState,
+    }),
+  ),
   reply('kanban.create', z.object({ task: KanbanTaskInfo })),
   reply('kanban.update', z.object({ task: KanbanTaskInfo })),
   reply('kanban.move', z.object({ task: KanbanTaskInfo })),
@@ -457,6 +469,7 @@ export const ServerMessageSchema = z.union([
     tasks: z.array(KanbanTaskInfo),
     queue: KanbanQueueConfig,
   }),
+  z.object({ type: z.literal('kanban.supervisor'), supervisor: KanbanSupervisorState }),
   z.object({
     type: z.literal('orchestrator.updated'),
     state: OrchestratorSessionState,
@@ -494,6 +507,7 @@ export type ServerMessage =
   | { type: 'providers.setup'; progress: ProviderSetupProgress }
   | { type: 'providers.updated'; providers: ProviderStatus[] }
   | { type: 'usage.limitsUpdated'; limits: UsageLimit[] }
+  | { type: 'kanban.supervisor'; supervisor: KanbanSupervisorState }
   | { type: 'notification'; notification: NotificationInfo }
   | { type: 'worktree.mergePrompt'; prompt: WorktreeMergePrompt }
   | { type: 'checkpoint.updated'; sessionId: string; checkpoints: CheckpointInfo[] }

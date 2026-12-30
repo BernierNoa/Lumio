@@ -18,6 +18,7 @@ import {
   IconFolder,
   IconGauge,
   IconGlobe,
+  IconKanban,
   IconLumy,
   IconPlug,
   IconServer,
@@ -29,6 +30,7 @@ export const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> 
   { id: 'chat', label: 'Chat', icon: <IconChat /> },
   { id: 'projects', label: 'Projets', icon: <IconFolder /> },
   { id: 'code', label: 'Code', icon: <IconCode /> },
+  { id: 'kanban', label: 'Kanban', icon: <IconKanban /> },
   { id: 'lumy', label: 'Lumy', icon: <IconLumy /> },
   { id: 'agents', label: 'Agents', icon: <IconBot /> },
   { id: 'workflows', label: 'Workflows', icon: <IconFlow /> },
@@ -42,7 +44,7 @@ export const ACTIVE: Array<{ id: Route; label: string; icon: React.ReactNode }> 
 ];
 
 const WORKSPACE_IDS = new Set<Route>(['chat', 'code', 'projects']);
-const AUTONOMY_IDS = new Set<Route>(['lumy', 'agents', 'workflows']);
+const AUTONOMY_IDS = new Set<Route>(['kanban', 'lumy', 'agents', 'workflows']);
 const LIBRARY_IDS = new Set<Route>(['artifacts', 'memory', 'tools', 'browser']);
 const SYSTEM_IDS = new Set<Route>(['usage', 'servers', 'settings']);
 

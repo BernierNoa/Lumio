@@ -21,6 +21,7 @@ import { text } from './agents-mcp';
 import type { ChatProjectService } from './chat-projects';
 import type { ProjectGit } from './git';
 import type { KanbanService } from './kanban';
+import type { KanbanSupervisor } from './kanban-supervisor';
 import type { LumyService } from './lumy';
 import { settingsPatchKind, type LumyGuardRequest } from './lumy-policy';
 import type { McpRegistry } from './mcp/registry';
@@ -38,6 +39,7 @@ export interface LumyPlatformDeps {
   projects: ProjectService;
   gitOf: (projectId: string) => ProjectGit;
   kanban: KanbanService;
+  kanbanSupervisor: KanbanSupervisor;
   terminals: () => TerminalManager;
   manager: SessionManager;
   search: SearchService;
@@ -567,9 +569,29 @@ export function registerLumyPlatformTools(
   );
 
   server.registerTool(
+    'lumio_kanban_supervisor',
+    {
+      description:
+        'État de ta supervision du Kanban (tous projets) : réglages, quotas restants par abonnement, ce que tu attends et tes dernières décisions. À lire avant d’expliquer pourquoi une tâche est lancée ou non.',
+      inputSchema: {},
+    },
+    () => {
+      try {
+        return json({
+          settings: deps.settings.get().lumyKanban,
+          ...deps.kanbanSupervisor.state(),
+        });
+      } catch (e) {
+        return errText(e);
+      }
+    },
+  );
+
+  server.registerTool(
     'lumio_kanban_create',
     {
-      description: 'Crée une tâche dans le Kanban d’un projet Lumio.',
+      description:
+        'Crée une carte dans le Kanban d’un projet Lumio. Colonne « idea » pour une idée à cadrer (choix habituel), « todo » si la demande est déjà précise.',
       inputSchema: {
         projectId: z.string().min(1),
         title: z.string().trim().min(1).max(200),
@@ -599,7 +621,7 @@ export function registerLumyPlatformTools(
   server.registerTool(
     'lumio_kanban_move',
     {
-      description: 'Déplace une tâche Kanban vers une autre colonne (todo, in_progress, review, done).',
+      description: 'Déplace une tâche Kanban vers une autre colonne (idea, todo, in_progress, review, done).',
       inputSchema: {
         taskId: z.string().min(1),
         column: KanbanColumn,
@@ -1150,6 +1172,9 @@ export function registerLumyPlatformTools(
         // Coupe-circuit de l'utilisateur : Lumy ne le change jamais, même en mode autonome.
         if (patch.lumyPcControl !== undefined)
           return text('Seul l’utilisateur peut changer le contrôle du PC (Lumy → Réglages).', true);
+        // Quotas gardés en réserve et lancements autonomes : c'est ce qui borne Lumy, elle ne s'en affranchit pas.
+        if (patch.lumyKanban !== undefined)
+          return text('Seul l’utilisateur peut changer la supervision du Kanban (page Kanban).', true);
         const no = await refused({
           kind: settingsPatchKind(patch),
           title: 'Modifier les réglages de Lumio',
@@ -1169,7 +1194,7 @@ export function registerLumyPlatformTools(
     'lumio_navigate',
     {
       description:
-        'Navigue directement dans l’interface de Lumio vers un espace précis (`chat`, `code`, `projects`, `agents`, `workflows`, `artifacts`, `memory`, `tools`, `browser`, `usage`, `servers`, `settings`, `lumy`), avec session ou projet optionnel.',
+        'Navigue directement dans l’interface de Lumio vers un espace précis (`chat`, `code`, `projects`, `kanban`, `agents`, `workflows`, `artifacts`, `memory`, `tools`, `browser`, `usage`, `servers`, `settings`, `lumy`), avec session ou projet optionnel.',
       inputSchema: {
         route: LumyRoute.describe('Vue cible dans Lumio'),
         sessionId: z.string().min(1).optional(),

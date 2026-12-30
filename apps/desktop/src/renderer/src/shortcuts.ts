@@ -42,6 +42,11 @@ export const NAV_PAGES: ReadonlyArray<{ route: Route; label: string; keywords?: 
     keywords: 'souvenirs faits préférences contexte export import',
   },
   {
+    route: 'kanban',
+    label: 'Kanban',
+    keywords: 'idées tâches tableau file autonome supervision',
+  },
+  {
     route: 'lumy',
     label: 'Lumy',
     keywords: 'compagnon agent persistant proactif missions routines approbations espaces heartbeat',

@@ -6,6 +6,7 @@ export type Route =
   | 'lumy'
   | 'agents'
   | 'code'
+  | 'kanban'
   | 'browser'
   | 'tools'
   | 'usage'
@@ -22,6 +23,7 @@ const ROUTES: Route[] = [
   'lumy',
   'agents',
   'code',
+  'kanban',
   'browser',
   'tools',
   'usage',

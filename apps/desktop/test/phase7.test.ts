@@ -312,10 +312,11 @@ describe('navigation ergonomique', () => {
   it('Ctrl+1…9 suivent l’ordre du rail ; chaque page a son raccourci', async () => {
     const { NAV_PAGES, keysOfRoute } = await import('../src/renderer/src/shortcuts');
     NAV_PAGES.slice(0, 9).forEach((p, i) => expect(keysOfRoute(p.route)).toBe(`Ctrl+${i + 1}`));
-    // Pages au-delà de Ctrl+9 : Artéfacts, Mémoire et Lumy (sans raccourci numérique) ; Réglages garde Ctrl+,.
+    // Pages au-delà de Ctrl+9 : Artéfacts, Mémoire, Kanban et Lumy (sans raccourci numérique) ; Réglages garde Ctrl+,.
     expect(NAV_PAGES.map((p) => p.route).slice(9)).toEqual([
       'artifacts',
       'memory',
+      'kanban',
       'lumy',
       'settings',
     ]);

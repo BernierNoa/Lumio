@@ -22,7 +22,7 @@ import { ACTIVE, WEB_HIDDEN } from './Sidebar';
 import { toggleTopBar, useTopBarCollapsed } from './topbar-state';
 
 /** Les 5 espaces principaux directement accessibles dans le dock de navigation supérieur. */
-const PRIMARY_ROUTES: Route[] = ['chat', 'projects', 'code', 'lumy', 'agents'];
+const PRIMARY_ROUTES: Route[] = ['chat', 'projects', 'code', 'kanban', 'lumy', 'agents'];
 
 /** Outils et vues secondaires accessibles depuis le lanceur Bento « Outils ». */
 const TOOL_META: Partial<Record<Route, string>> = {
@@ -344,7 +344,8 @@ export function TitleBar({ route }: { route: Route }) {
                 <span aria-hidden className={active ? 'text-accent' : 'text-fg-2'}>
                   {it.icon}
                 </span>
-                <span>{it.label}</span>
+                {/* Fenêtre étroite : icônes seules, sinon la barre recouvre le sélecteur de machine. */}
+                <span className={active ? undefined : 'max-[1360px]:sr-only'}>{it.label}</span>
                 {waiting > 0 ? (
                   <span
                     data-testid={`rail-waiting-${it.id}`}

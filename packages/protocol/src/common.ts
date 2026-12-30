@@ -598,6 +598,34 @@ export const DEFAULT_LUMY_PRESENCE: LumyPresenceSettings = {
   autoListen: false,
 };
 
+/** Réglages du superviseur (globaux, dans `AppSettings.lumyKanban`). */
+export const LumyKanbanSettings = z.object({
+  /** Lumy cadre les idées et lance les tâches d'elle-même. */
+  enabled: z.boolean(),
+  /** Abonnements que Lumy peut utiliser : le code du projet leur est envoyé. */
+  providers: z.array(Provider).max(6),
+  /** Quota hebdomadaire (ou mensuel) gardé pour l'utilisateur, en % : à ce niveau, plus rien de nouveau. */
+  weeklyReserve: z.number().int().min(0).max(90),
+  /** Même garde-fou sur la fenêtre de 5 heures. */
+  sessionReserve: z.number().int().min(0).max(90),
+  /** Agents lancés en même temps, tous projets confondus. */
+  maxParallel: z.number().int().min(1).max(4),
+  /** Fusionne dans la branche de base les tâches vérifiées ; sinon elles attendent dans « À relire ». */
+  autoMerge: z.boolean(),
+  /** Projets où Lumy ne lance rien. */
+  pausedProjects: z.array(Id).max(500),
+});
+export type LumyKanbanSettings = z.infer<typeof LumyKanbanSettings>;
+export const DEFAULT_LUMY_KANBAN: LumyKanbanSettings = {
+  enabled: false,
+  providers: ['claude', 'codex', 'agy'],
+  weeklyReserve: 20,
+  sessionReserve: 15,
+  maxParallel: 2,
+  autoMerge: false,
+  pausedProjects: [],
+};
+
 export const AppSettings = z.object({
   defaultModel: z.string(),
   defaultPermissionMode: PermissionMode,
@@ -703,6 +731,8 @@ export const AppSettings = z.object({
   lumyPresence: LumyPresenceSettings.default(DEFAULT_LUMY_PRESENCE),
   /** Lumy peut agir sur le PC Windows où tourne le cœur (applications, son, fenêtres…), selon son autonomie. */
   lumyPcControl: z.boolean().default(true),
+  /** Supervision du Kanban par Lumy : quotas gardés en réserve, abonnements utilisables, fusion automatique. */
+  lumyKanban: LumyKanbanSettings.default(DEFAULT_LUMY_KANBAN),
   /** Mode Orchestrateur : pool de modèles ouvriers, parallélisme et permissions des sous-agents. */
   orchestrator: OrchestratorConfig.default(DEFAULT_ORCHESTRATOR_CONFIG),
 });
@@ -795,6 +825,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   notifications: DEFAULT_PUSH_PREFERENCES,
   lumyPresence: DEFAULT_LUMY_PRESENCE,
   lumyPcControl: true,
+  lumyKanban: DEFAULT_LUMY_KANBAN,
   orchestrator: DEFAULT_ORCHESTRATOR_CONFIG,
 };
 

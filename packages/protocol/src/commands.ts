@@ -569,6 +569,8 @@ export const clientCommands = [
   cmd('checkpoint.rewind', { ...sessionId, checkpointId: Id }),
   /** Tableau Kanban & File autonome (« Overnight Queue ») par projet. */
   cmd('kanban.list', projectRef),
+  /** Tous les projets d'un coup, avec l'état du superviseur. */
+  cmd('kanban.overview', {}),
   cmd('kanban.create', {
     ...projectRef,
     title: z.string().trim().min(1).max(300),

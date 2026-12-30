@@ -344,7 +344,8 @@ export function TitleBar({ route }: { route: Route }) {
                 <span aria-hidden className={active ? 'text-accent' : 'text-fg-2'}>
                   {it.icon}
                 </span>
-                <span>{it.label}</span>
+                {/* Fenêtre étroite : icônes seules, sinon la barre recouvre le sélecteur de machine. */}
+                <span className={active ? undefined : 'max-[1360px]:sr-only'}>{it.label}</span>
                 {waiting > 0 ? (
                   <span
                     data-testid={`rail-waiting-${it.id}`}

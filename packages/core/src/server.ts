@@ -1032,6 +1032,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     relayAvailable,
     relayAllowed: (provider) => ref.kanbanSupervisor?.allows(provider) ?? true,
     supervised: () => settings.get().lumyKanban.enabled,
+    pickReviewer: (task) => ref.kanbanSupervisor?.pickReviewer(task) ?? null,
     relayModel,
     quotaResetAt: (provider) =>
       latestReset(
@@ -1052,6 +1053,8 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     providerLabel,
     refreshLimits: () => void refreshQuotas(),
     notify: (event) => push.notify(event),
+    decline: (sid, requestId, message) =>
+      manager.respondPermission(sid, requestId, 'deny', message),
     logger,
   });
   ref.kanbanSupervisor = kanbanSupervisor;
@@ -1489,6 +1492,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
   });
   const unsubscribeEvents = manager.subscribe((event: AgentEvent) => {
     permissionPush.onEvent(event);
+    kanbanSupervisor.onEvent(event);
     for (const ws of wss.clients) send(ws, { type: 'event', event });
     if (event.type === 'rate.limit') kanbanSupervisor.schedule();
     // OpenCode n'annonce pas ses limites : après un tour Go, on relit le quota (une requête HTTP, au plus une par minute).

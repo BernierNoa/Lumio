@@ -610,7 +610,7 @@ export const LumyKanbanSettings = z.object({
   sessionReserve: z.number().int().min(0).max(90),
   /** Agents lancés en même temps, tous projets confondus. */
   maxParallel: z.number().int().min(1).max(4),
-  /** Fusionne dans la branche de base les tâches vérifiées ; sinon elles attendent dans « À relire ». */
+  /** Lumy décide seule et fusionne les tâches contrôlées dans la branche de base ; sinon elles attendent dans « À relire ». */
   autoMerge: z.boolean(),
   /** Projets où Lumy ne lance rien. */
   pausedProjects: z.array(Id).max(500),

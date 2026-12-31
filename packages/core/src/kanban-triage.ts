@@ -32,6 +32,8 @@ export interface TriageInput {
   projectName: string;
   title: string;
   description: string;
+  /** L'utilisateur délègue ses décisions : seule une grosse tâche justifie encore une question. */
+  decideAlone?: boolean;
   signal: AbortSignal;
 }
 
@@ -56,7 +58,11 @@ export function triagePrompt(input: Omit<TriageInput, 'signal' | 'cwd'>): string
       'aucune fonctionnalité. Quelques lignes suffisent.',
     '`complexity` : `small` = changement localisé et sans risque ; `medium` = plusieurs fichiers ou logique à concevoir ; ' +
       '`large` = architecture, migration, sécurité ou plusieurs modules.',
-    '`question` : seulement si deux lectures de la demande mèneraient à des résultats vraiment différents, ou s’il ' +
+    input.decideAlone
+      ? '`question` : seulement pour une tâche `large` dont deux lectures mèneraient à des résultats vraiment ' +
+        'différents. Sinon, décide à la place de l’utilisateur : prends l’option la plus simple et réversible, et ' +
+        'note ton choix dans `brief`.'
+      : '`question` : seulement si deux lectures de la demande mèneraient à des résultats vraiment différents, ou s’il ' +
       'manque une information que le code ne donne pas. Pour un détail, choisis et note-le dans `brief`.',
     `Idée : ${input.title}${input.description.trim() ? `\n${input.description.trim().slice(0, 12_000)}` : ''}`,
   ]

@@ -6,7 +6,14 @@ import {
   type UsageLimit,
 } from '@lumio/protocol';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -170,10 +177,19 @@ let projectId: string;
 let limits: UsageLimit[];
 let triage: string;
 let triagePrompts: string[];
+/** Avis successifs du relecteur ; `null` : Lumy n'est pas branchée comme relectrice. */
+let reviews: string[] | null;
+let reviewers: Provider[];
+/** Résultats successifs de la vérification du projet (réussie par défaut). */
+let checks: boolean[];
+let declined: string[];
 let runs: Array<{ provider: Provider; model: string | null | undefined; prompt: string; end: () => void }>;
 
 const reply = (complexity: string, question = '') =>
   JSON.stringify({ complexity, brief: 'BRIEF', question });
+const APPROVED = '{"summary":"Bien.","remarks":[]}';
+const REMARKS =
+  '{"summary":"Non.","remarks":[{"severity":"blocking","comment":"division par zéro"}]}';
 
 const adapterOf = (provider: Provider) =>
   ({
@@ -190,6 +206,26 @@ const adapterOf = (provider: Provider) =>
           });
           return;
         }
+        if (prompt.startsWith('Tu relis')) {
+          reviewers.push(provider);
+          const text = reviews!.shift();
+          queueMicrotask(() => {
+            if (text === undefined) sink.emit({ type: 'error', code: 'x', message: 'panne' });
+            else {
+              sink.emit({ type: 'message.completed', messageId: 'm', text });
+              end();
+            }
+          });
+          return;
+        }
+        if (prompt.includes('avec question'))
+          sink.emit({
+            type: 'permission.request',
+            requestId: 'q',
+            tool: 'AskUserQuestion',
+            input: {},
+            suggestions: [],
+          });
         if (!prompt.includes('sans rien faire'))
           writeFileSync(path.join(o.cwd, `fait-${runs.length}.txt`), 'x\n');
         runs.push({ provider, model: o.model, prompt, end });
@@ -200,6 +236,7 @@ const adapterOf = (provider: Provider) =>
           20,
         );
       },
+      respondPermission: (_id: string, d: string, m?: string) => void declined.push(`${d} ${m}`),
       close: async () => {},
     }),
   }) as unknown as AgentAdapter;
@@ -239,6 +276,10 @@ beforeEach(() => {
   triage = reply('medium');
   triagePrompts = [];
   runs = [];
+  reviews = null;
+  reviewers = [];
+  checks = [];
+  declined = [];
 
   storage = openStorage(':memory:');
   const repo = new Repo(storage.db);
@@ -255,7 +296,12 @@ beforeEach(() => {
     settings,
     projects,
     supervised: () => settings.get().lumyKanban.enabled,
-    runVerify: async () => ({ ok: true, exitCode: 0, output: 'ok' }),
+    adapterFor: (e) => adapters[e as 'claude' | 'codex'],
+    pickReviewer: (t) => (reviews ? supervisor.pickReviewer(t) : null),
+    runVerify: async () =>
+      (checks.shift() ?? true)
+        ? { ok: true, exitCode: 0, output: 'ok' }
+        : { ok: false, exitCode: 1, output: 'TEST ROUGE' },
     now: () => NOW,
   });
   ref.kanban = kanban;
@@ -267,8 +313,11 @@ beforeEach(() => {
     engineFor: (p) => p,
     adapterFor: (e) => adapters[e as 'claude' | 'codex'],
     providerLabel: (p) => p,
+    decline: (sid, requestId, message) =>
+      manager.respondPermission(sid, requestId, 'deny', message),
     now: () => NOW,
   });
+  manager.subscribe((e) => supervisor.onEvent(e));
   projectId = projects.add(repoDir, 'Demo').id;
   configure({ enabled: true });
 });
@@ -392,5 +441,163 @@ describe('supervision du Kanban par Lumy', () => {
     expect(kanban.getTask(t.id).lumyNote).toContain('pas réussi');
     await supervisor.tick();
     expect(triagePrompts).toHaveLength(1);
+  });
+});
+
+describe('autonomie jusqu’à la fusion (autoMerge)', () => {
+  const column = (id: string) => kanban.getTask(id).column;
+
+  it('sans test ni relecteur, fait relire par un autre abonnement puis fusionne', async () => {
+    configure({ autoMerge: true });
+    reviews = [APPROVED];
+    const t = idea();
+    await until(() => runs.length === 1);
+    runs[0]!.end();
+    await until(() => column(t.id) === 'done');
+    expect(runs[0]!.provider).toBe('claude');
+    expect(reviewers).toEqual(['codex']);
+    expect(kanban.getTask(t.id)).toMatchObject({ reviewStatus: 'approved', lumyNote: null });
+    expect(existsSync(path.join(repoDir, 'fait-0.txt'))).toBe(true);
+  });
+
+  it('sans autoMerge, ne fait rien relire et laisse la carte « À relire »', async () => {
+    reviews = [APPROVED];
+    const t = idea();
+    await until(() => runs.length === 1);
+    runs[0]!.end();
+    await until(() => column(t.id) === 'review');
+    await supervisor.tick();
+    expect(reviewers).toEqual([]);
+    expect(kanban.getTask(t.id)).toMatchObject({ column: 'review', held: false, lumyNote: null });
+    // L'autorisation donnée après coup vaut pour les cartes déjà terminées.
+    configure({ autoMerge: true });
+    await until(() => column(t.id) === 'done');
+    expect(reviewers).toEqual(['codex']);
+  });
+
+  it('attend le quota pour faire relire, sans rendre la carte', async () => {
+    configure({ autoMerge: true });
+    reviews = [APPROVED];
+    const t = idea();
+    await until(() => runs.length === 1);
+    limits = [limit('claude', 'seven_day', 20), limit('codex', 'seven_day', 12)];
+    runs[0]!.end();
+    await until(() => kanban.getTask(t.id).lumyNote !== null);
+    expect(kanban.getTask(t.id)).toMatchObject({ column: 'review', held: false });
+    expect(kanban.getTask(t.id).lumyNote).toContain('quota');
+    expect(reviewers).toEqual([]);
+    limits = [limit('claude', 'seven_day', 90), limit('codex', 'seven_day', 12)];
+    await until(() => column(t.id) === 'done');
+    expect(reviewers).toEqual(['claude']); // faute d'un autre abonnement, celui de l'auteur
+  });
+
+  it('une relecture en panne est retentée une fois, puis la carte revient sans être fusionnée', async () => {
+    configure({ autoMerge: true });
+    reviews = [];
+    const t = idea();
+    await until(() => runs.length === 1);
+    runs[0]!.end();
+    await until(() => kanban.getTask(t.id).held);
+    expect(kanban.getTask(t.id)).toMatchObject({ column: 'review', reviewStatus: 'failed' });
+    expect(kanban.getTask(t.id).lumyNote).toContain('panne');
+    expect(reviewers).toHaveLength(2);
+    expect(existsSync(path.join(repoDir, 'fait-0.txt'))).toBe(false);
+    // « Rendre à Lumy » redonne un essai.
+    reviews = [APPROVED];
+    kanban.update(t.id, { held: false });
+    await until(() => column(t.id) === 'done');
+  });
+
+  it('relance une fois une vérification en échec avec sa sortie, puis fusionne', async () => {
+    configure({ autoMerge: true });
+    kanban.setQueue(projectId, { verifyCommand: 'test' });
+    checks = [false];
+    const t = idea('Idée', { maxRetries: 0 });
+    await until(() => runs.length === 1);
+    runs[0]!.end();
+    await until(() => runs.length === 2);
+    expect(runs[1]!.prompt).toContain('TEST ROUGE');
+    expect(runs[1]!.prompt).toContain('sans repartir de zéro');
+    runs[1]!.end();
+    await until(() => column(t.id) === 'done');
+  });
+
+  it('ne fusionne jamais malgré des contrôles négatifs : un seul nouvel essai, puis la main', async () => {
+    configure({ autoMerge: true });
+    kanban.setQueue(projectId, { verifyCommand: 'test' });
+    checks = [false, false];
+    const a = idea('Tests rouges', { maxRetries: 0 });
+    await until(() => runs.length === 1);
+    runs[0]!.end();
+    await until(() => runs.length === 2);
+    runs[1]!.end();
+    await until(() => kanban.getTask(a.id).held);
+    expect(kanban.getTask(a.id)).toMatchObject({ column: 'review', verifyStatus: 'failed' });
+
+    kanban.setQueue(projectId, { verifyCommand: null });
+    reviews = Array.from({ length: 4 }, () => REMARKS);
+    const b = idea('Remarques');
+    // Deux relectures par lancement, deux lancements.
+    for (let n = 3; n <= 6; n++) {
+      await until(() => runs.length === n);
+      runs[n - 1]!.end();
+    }
+    await until(() => kanban.getTask(b.id).held);
+    expect(runs[4]!.prompt).toContain('division par zéro');
+    expect(kanban.getTask(b.id)).toMatchObject({ column: 'review', reviewStatus: 'changes' });
+    expect(existsSync(path.join(repoDir, 'fait-0.txt'))).toBe(false);
+    expect(existsSync(path.join(repoDir, 'fait-2.txt'))).toBe(false);
+  });
+
+  it('un conflit est signalé sur la carte, sans fusion forcée', async () => {
+    configure({ autoMerge: true });
+    kanban.setQueue(projectId, { verifyCommand: 'test' });
+    const t = idea();
+    await until(() => runs.length === 1);
+    writeFileSync(path.join(repoDir, 'fait-0.txt'), 'autre version\n');
+    execFileSync('git', ['add', '.'], { cwd: repoDir });
+    execFileSync('git', ['commit', '-q', '-m', 'autre'], { cwd: repoDir });
+    runs[0]!.end();
+    await until(() => kanban.getTask(t.id).held);
+    expect(kanban.getTask(t.id).column).toBe('review');
+    expect(kanban.getTask(t.id).lumyNote).toContain('Fusion impossible');
+    expect(readFileSync(path.join(repoDir, 'fait-0.txt'), 'utf8')).toBe('autre version\n');
+    expect(execFileSync('git', ['status', '--porcelain'], { cwd: repoDir }).toString()).toBe('');
+  });
+
+  it('tranche une question sur une tâche simple, la pose encore pour une grosse', async () => {
+    configure({ autoMerge: true });
+    triage = reply('small', 'Quel format ?');
+    const t = idea();
+    await until(() => runs.length === 1);
+    expect(triagePrompts[0]).toContain('décide à la place de l’utilisateur');
+    expect(runs[0]!.prompt).toContain('Quel format ?');
+    expect(runs[0]!.prompt).toContain('laisse décider');
+    expect(kanban.getTask(t.id)).toMatchObject({ held: false, lumyNote: null });
+    triage = reply('large', 'Quelle base ?');
+    const big = idea('Grosse');
+    await until(() => kanban.getTask(big.id).held);
+    expect(kanban.getTask(big.id)).toMatchObject({ column: 'idea', lumyNote: 'Quelle base ?' });
+  });
+
+  it('répond à l’agent qui pose une question en cours de tâche, seulement si l’autonomie est active', async () => {
+    const a = idea('avec question');
+    await until(() => runs.length === 1);
+    await supervisor.tick();
+    expect(declined).toEqual([]);
+    await kanban.stopTask(a.id);
+    configure({ autoMerge: true });
+    idea('Autre avec question');
+    await until(() => runs.length === 2);
+    await until(() => declined.length === 1);
+    expect(declined[0]).toMatch(/^deny .*laisse décider/);
+  });
+
+  it('un cadrage raté n’arrête pas la carte', async () => {
+    configure({ autoMerge: true });
+    triage = 'désolé';
+    const t = idea();
+    await until(() => runs.length === 1);
+    expect(kanban.getTask(t.id)).toMatchObject({ complexity: 'medium', held: false });
   });
 });

@@ -46,6 +46,8 @@ export interface KanbanSupervisorOptions {
   /** Demande une relecture des quotas que les CLI n'annoncent pas d'eux-mêmes. */
   refreshLimits?: () => void;
   notify?: (event: PushEvent) => void;
+  /** Approuve une demande de permission de l'agent (mode champ libre). */
+  approve?: (sessionId: string, requestId: string) => void;
   /** Refuse une demande de l'agent en lui expliquant quoi faire à la place. */
   decline?: (sessionId: string, requestId: string, message: string) => void;
   logger?: Logger;
@@ -79,8 +81,8 @@ export class KanbanSupervisor {
   private debounce: ReturnType<typeof setTimeout> | null = null;
   private poll: ReturnType<typeof setInterval> | null = null;
   private lastSent = '';
-  /** Second essai déjà accordé (`review:` relecture, `fix:` correction) : au-delà, la carte revient à l'utilisateur. */
-  private readonly retried = new Set<string>();
+  /** Nouveaux essais déjà accordés (`review:` relecture, `fix:` correction) : au-delà, la carte revient à l'utilisateur. */
+  private readonly retries = new Map<string, number>();
   private disposed = false;
 
   constructor(
@@ -207,35 +209,58 @@ export class KanbanSupervisor {
       .flatMap((p) => this.repo.listKanbanTasks(p.id));
   }
 
+  private get canAutoMerge(): boolean {
+    return this.config.autoMerge || this.config.fullAutonomy;
+  }
+
   private hasPendingWork(): boolean {
     return this.tasks().some(
       (t) =>
         !t.held &&
         (t.column === 'idea' ||
           t.column === 'todo' ||
-          (this.config.autoMerge && t.column === 'review' && !t.prUrl)),
+          (this.canAutoMerge && t.column === 'review' && !t.prUrl)),
     );
+  }
+
+  /** Carte sur laquelle Lumy a champ libre complet (comme si c'était l'utilisateur). */
+  private fullAutonomyOn(task: KanbanTaskInfo): boolean {
+    const { enabled, fullAutonomy, pausedProjects } = this.config;
+    return enabled && fullAutonomy && !task.held && !pausedProjects.includes(task.projectId);
   }
 
   /** Carte que Lumy mène seule jusqu'à la fusion. */
   private autonomousOn(task: KanbanTaskInfo): boolean {
-    const { enabled, autoMerge, pausedProjects } = this.config;
-    return enabled && autoMerge && !task.held && !pausedProjects.includes(task.projectId);
+    const { enabled, pausedProjects } = this.config;
+    return enabled && this.canAutoMerge && !task.held && !pausedProjects.includes(task.projectId);
   }
 
-  /** Une question d'agent bloquerait la carte jusqu'au retour de l'utilisateur : Lumy lui demande de trancher. */
+  /** Une question ou validation d'agent bloquerait la carte : Lumy répond selon ses droits. */
   onEvent(event: AgentEvent): void {
-    if (event.type !== 'permission.request' || event.tool !== 'AskUserQuestion') return;
-    const { sessionId, requestId } = event;
+    if (event.type !== 'permission.request') return;
+    const { sessionId, requestId, tool } = event;
     const task = this.repo.getKanbanTaskBySession(sessionId);
-    if (task?.column !== 'in_progress' || task.complexity === 'large' || !this.autonomousOn(task))
+    if (task?.column !== 'in_progress') return;
+    const full = this.fullAutonomyOn(task);
+    if (tool === 'AskUserQuestion') {
+      if (!full && (task.complexity === 'large' || !this.autonomousOn(task))) return;
+      // La session n'enregistre la demande qu'après avoir diffusé l'événement.
+      queueMicrotask(() => {
+        try {
+          this.options.decline?.(sessionId, requestId, full ? DECIDE_FULL_AUTONOMY : DECIDE_ALONE);
+        } catch (e) {
+          this.logger.warn('question d’agent kanban', { taskId: task.id, error: errMessage(e) });
+        }
+      });
       return;
-    // La session n'enregistre la demande qu'après avoir diffusé l'événement.
+    }
+    if (!full) return;
+    // En champ libre, toute autre validation (ExitPlanMode, outil externe…) est approuvée d'office.
     queueMicrotask(() => {
       try {
-        this.options.decline?.(sessionId, requestId, DECIDE_ALONE);
+        this.options.approve?.(sessionId, requestId);
       } catch (e) {
-        this.logger.warn('question d’agent kanban', { taskId: task.id, error: errMessage(e) });
+        this.logger.warn('approbation d’agent kanban', { taskId: task.id, error: errMessage(e) });
       }
     });
   }
@@ -296,7 +321,7 @@ export class KanbanSupervisor {
       this.emit();
       return;
     }
-    if (this.config.autoMerge) await this.mergeReady();
+    if (this.canAutoMerge) await this.mergeReady();
     this.startTriage();
     await this.launchReady();
     this.emit();
@@ -325,6 +350,8 @@ export class KanbanSupervisor {
     const ac = new AbortController();
     this.triage = { taskId: task.id, ac };
     const decideAlone = this.autonomousOn(task);
+    const fullAutonomy = this.fullAutonomyOn(task);
+    const instructions = this.config.instructions.trim() || undefined;
     const current = () => {
       const t = this.repo.getKanbanTask(task.id);
       return t &&
@@ -342,15 +369,23 @@ export class KanbanSupervisor {
       title: task.title,
       description: task.description,
       decideAlone,
+      fullAutonomy,
+      ...(instructions ? { instructions } : {}),
       signal: ac.signal,
     })
       .then((r) => {
         const t = current();
         if (this.disposed || !t) return;
-        // Question posée malgré la consigne sur une tâche simple : l'agent tranchera.
-        const settled = r.question !== null && decideAlone && r.complexity !== 'large';
+        // Question posée malgré la consigne : en champ libre on tranche toujours ; en autonome sur tâche simple.
+        const settled =
+          r.question !== null && (fullAutonomy || (decideAlone && r.complexity !== 'large'));
         const brief = settled
-          ? [r.brief, `Point laissé ouvert : ${r.question}\n${DECIDE_ALONE}`].filter(Boolean).join('\n\n')
+          ? [
+              r.brief,
+              `Point laissé ouvert : ${r.question}\n${fullAutonomy ? DECIDE_FULL_AUTONOMY : DECIDE_ALONE}`,
+            ]
+              .filter(Boolean)
+              .join('\n\n')
           : r.brief;
         const sized = { complexity: r.complexity, brief: brief || null };
         // Déjà « Prête » : l'utilisateur a tranché, une question ne la fait pas reculer.
@@ -440,7 +475,13 @@ export class KanbanSupervisor {
         continue;
       }
       try {
-        await this.kanban.startTask(task.id, { target });
+        const instructions = config.instructions.trim() || undefined;
+        const fullAutonomy = this.fullAutonomyOn(task);
+        await this.kanban.startTask(task.id, {
+          target,
+          ...(instructions ? { instructions } : {}),
+          ...(fullAutonomy ? { fullAutonomy: true } : {}),
+        });
         const label = this.options.providerLabel(target.provider);
         this.decide(
           'launched',
@@ -497,7 +538,8 @@ export class KanbanSupervisor {
           minute: '2-digit',
         })}`
       : '';
-    return `réserve de quota atteinte (${names})${at}`;
+    const reason = this.config.useAllQuota ? 'quota épuisé' : 'réserve de quota atteinte';
+    return `${reason} (${names})${at}`;
   }
 
   // ---------- Contrôle & fusion ----------
@@ -521,20 +563,23 @@ export class KanbanSupervisor {
     return pick(providers.filter((p) => p !== author)) ?? pick(providers);
   }
 
-  /** Second essai épuisé, ou obstacle que Lumy ne lève pas : la carte attend l'utilisateur. */
+  /** Essais épuisés, ou obstacle que Lumy ne lève pas : la carte attend l'utilisateur. */
   private giveUp(task: KanbanTaskInfo, text: string): void {
-    // « Rendre à Lumy » redonne droit à un essai.
-    this.retried.delete(`review:${task.id}`);
-    this.retried.delete(`fix:${task.id}`);
+    // « Rendre à Lumy » redonne droit aux essais.
+    this.retries.delete(`review:${task.id}`);
+    this.retries.delete(`fix:${task.id}`);
     this.decide('problem', `« ${task.title} » — ${text}`, task);
     this.kanban.annotate(task.id, { lumyNote: text, held: true });
     this.notify(`À régler : ${task.title}`, text, task);
   }
 
-  /** Contrôles en échec : l'agent reprend une fois avec ce qui reste à corriger. */
+  /** Contrôles en échec : l'agent reprend avec ce qui reste à corriger (1 fois, ou 3 en champ libre). */
   private fixOnce(task: KanbanTaskInfo): void {
     const tests = task.verifyStatus === 'failed';
-    if (this.retried.has(`fix:${task.id}`)) {
+    const key = `fix:${task.id}`;
+    const count = this.retries.get(key) ?? 0;
+    const limit = this.fullAutonomyOn(task) ? 3 : 1;
+    if (count >= limit) {
       return this.giveUp(
         task,
         tests
@@ -542,8 +587,8 @@ export class KanbanSupervisor {
           : 'Le relecteur a encore des remarques bloquantes après un nouvel essai : à toi de trancher.',
       );
     }
-    this.retried.add(`fix:${task.id}`);
-    this.retried.delete(`review:${task.id}`); // le travail va changer : nouvelle relecture, nouvel essai
+    this.retries.set(key, count + 1);
+    this.retries.delete(`review:${task.id}`); // le travail va changer : nouvelle relecture, nouvel essai
     this.decide(
       'problem',
       `« ${task.title} » : ${tests ? 'vérification en échec' : 'remarques bloquantes du relecteur'}, je la relance.`,
@@ -562,14 +607,17 @@ export class KanbanSupervisor {
       return;
     }
     if (!this.hasSlot(task.projectId, this.active())) return; // la fin d'une autre tâche redéclenche un passage
-    if (this.retried.has(`review:${task.id}`)) {
+    const key = `review:${task.id}`;
+    const count = this.retries.get(key) ?? 0;
+    const limit = this.fullAutonomyOn(task) ? 2 : 1;
+    if (count >= limit) {
       const why = (task.reviewStatus === 'failed' && task.reviewOutput) || 'Relecture impossible';
       return this.giveUp(
         task,
         `${why.replace(/\.$/, '')}. Fusionne toi-même, ou ajoute une commande de vérification au projet.`,
       );
     }
-    this.retried.add(`review:${task.id}`);
+    this.retries.set(key, count + 1);
     this.decide('launched', `Contrôle de « ${task.title} » avant fusion.`, task);
     this.kanban.recheck(task.id);
   }
@@ -591,7 +639,7 @@ export class KanbanSupervisor {
       try {
         const obstacle = await this.kanban.mergeObstacle(task.id);
         const latest = this.repo.getKanbanTask(task.id);
-        if (this.disposed || !this.config.enabled || !this.config.autoMerge) return;
+        if (this.disposed || !this.config.enabled || !this.canAutoMerge) return;
         if (latest?.column !== 'review' || latest.held) continue;
         if (!controlled && (!obstacle || obstacle.retry)) {
           this.controlOnce(latest);
@@ -607,8 +655,8 @@ export class KanbanSupervisor {
         const { targetBranch } = await this.kanban.mergeTask(task.id);
         this.decide('merged', `« ${task.title} » fusionnée dans ${targetBranch}.`, task);
         this.kanban.annotate(task.id, { lumyNote: null });
-        this.retried.delete(`review:${task.id}`);
-        this.retried.delete(`fix:${task.id}`);
+        this.retries.delete(`review:${task.id}`);
+        this.retries.delete(`fix:${task.id}`);
         this.notify(`Fusionnée : ${task.title}`, `Sur ${targetBranch}, après vérification.`, task);
       } catch (e) {
         this.giveUp(task, `Fusion impossible : ${errMessage(e)}`);
@@ -622,3 +670,7 @@ const SIZE_LABEL = { small: 'petite', medium: 'moyenne', large: 'grosse' } as co
 /** Consigne donnée à l'agent à la place d'une réponse de l'utilisateur. */
 const DECIDE_ALONE =
   'L’utilisateur te laisse décider : prends l’option la plus simple et réversible, continue, et indique ton choix dans ta réponse finale.';
+
+/** Consigne donnée en mode champ libre : carte blanche totale comme si l'agent agissait pour l'utilisateur. */
+const DECIDE_FULL_AUTONOMY =
+  'L’utilisateur t’a donné champ libre comme si tu agissais à sa place : tranche toi-même sans attendre, choisis la meilleure approche et mène la tâche jusqu’au bout.';

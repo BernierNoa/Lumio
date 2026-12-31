@@ -608,10 +608,16 @@ export const LumyKanbanSettings = z.object({
   weeklyReserve: z.number().int().min(0).max(90),
   /** Même garde-fou sur la fenêtre de 5 heures. */
   sessionReserve: z.number().int().min(0).max(90),
+  /** Utiliser jusqu'à 100 % des quotas disponibles (aucune réserve ni marge par taille). */
+  useAllQuota: z.boolean().default(false),
   /** Agents lancés en même temps, tous projets confondus. */
   maxParallel: z.number().int().min(1).max(4),
   /** Lumy décide seule et fusionne les tâches contrôlées dans la branche de base ; sinon elles attendent dans « À relire ». */
   autoMerge: z.boolean(),
+  /** Champ libre : Lumy agit comme l'utilisateur (tranche même les grosses tâches, approuve plans/permissions, relance plus et fusionne). */
+  fullAutonomy: z.boolean().default(false),
+  /** Instructions libres données par l'utilisateur à Lumy (cadrage, agents et relecture). */
+  instructions: z.string().max(4_000).default(''),
   /** Projets où Lumy ne lance rien. */
   pausedProjects: z.array(Id).max(500),
 });
@@ -621,8 +627,11 @@ export const DEFAULT_LUMY_KANBAN: LumyKanbanSettings = {
   providers: ['claude', 'codex', 'agy'],
   weeklyReserve: 20,
   sessionReserve: 15,
+  useAllQuota: false,
   maxParallel: 2,
   autoMerge: false,
+  fullAutonomy: false,
+  instructions: '',
   pausedProjects: [],
 };
 

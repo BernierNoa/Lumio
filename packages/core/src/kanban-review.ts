@@ -43,6 +43,8 @@ export interface ReviewInput {
   diff: string;
   /** Remarques du passage précédent, dont le relecteur doit vérifier la prise en compte. */
   previous?: string | null | undefined;
+  /** Consignes libres données par l'utilisateur à la supervision Lumy. */
+  instructions?: string | undefined;
   signal: AbortSignal;
   timeoutMs?: number;
 }
@@ -86,6 +88,9 @@ export function reviewPrompt(input: Omit<ReviewInput, 'signal' | 'cwd'>): string
     `Demande d’origine : ${input.title}${input.description.trim() ? `\n${input.description.trim().slice(0, 8_000)}` : ''}`,
     input.previous
       ? `Remarques de ta relecture précédente, à vérifier en priorité :\n${input.previous}`
+      : '',
+    input.instructions?.trim()
+      ? `Consignes supplémentaires de l’utilisateur :\n${input.instructions.trim().slice(0, 4_000)}`
       : '',
     `Diff complet de la tâche :\n${compactStagedDiff(input.diff, REVIEW_DIFF_MAX_CHARS)}`,
   ]

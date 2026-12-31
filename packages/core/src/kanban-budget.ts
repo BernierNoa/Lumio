@@ -94,8 +94,10 @@ export function budgetOf(
     if (!worst[kind] || left < worst[kind].left) worst[kind] = { left, resetsAt: l.resetsAt ?? null };
   }
   const { weekly, session } = worst;
-  const weeklyOut = weekly !== null && weekly.left <= input.config.weeklyReserve;
-  const sessionOut = session !== null && session.left <= input.config.sessionReserve;
+  const weeklyReserve = input.config.useAllQuota ? 0 : input.config.weeklyReserve;
+  const sessionReserve = input.config.useAllQuota ? 0 : input.config.sessionReserve;
+  const weeklyOut = weekly !== null && weekly.left <= weeklyReserve;
+  const sessionOut = session !== null && session.left <= sessionReserve;
   return {
     provider,
     // La semaine seule compte pour dire « connu » : une fenêtre de 5 h pleine ne dit rien du reste.
@@ -118,11 +120,13 @@ function affordable(
   running: readonly RunningTask[],
   config: LumyKanbanSettings,
 ): boolean {
-  const mine = running.filter((r) => r.provider === budget.provider);
   if (budget.state === 'unlimited') return true;
+  if (budget.state !== 'ok' && budget.state !== 'unknown') return false;
+  // 100 % des quotas autorisés : aucune réserve ni marge par taille, on lance tant qu'il reste du quota.
+  if (config.useAllQuota) return true;
+  const mine = running.filter((r) => r.provider === budget.provider);
   // Quota inconnu : une seule tâche, qui le révélera.
   if (budget.state === 'unknown' && mine.length > 0) return false;
-  if (budget.state !== 'ok' && budget.state !== 'unknown') return false;
   const need = (k: WindowKind) =>
     [complexity, ...mine.map((r) => r.complexity ?? 'medium')].reduce(
       (sum, c) => sum + COMPLEXITY_MARGIN[c][k],
@@ -210,7 +214,9 @@ export function pickTarget(input: PickInput): Pick | null {
         rank: PREFERENCE[complexity].indexOf(strength),
         // Quota inconnu en dernier ; sans abonnement à ménager, au milieu.
         headroom:
-          budget.state === 'unlimited' ? 50 : (budget.weeklyRemaining ?? config.weeklyReserve),
+          budget.state === 'unlimited'
+            ? 50
+            : (budget.weeklyRemaining ?? (config.useAllQuota ? 0 : config.weeklyReserve)),
       });
     }
   }

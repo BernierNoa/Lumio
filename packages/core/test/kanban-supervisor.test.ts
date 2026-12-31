@@ -156,6 +156,48 @@ describe('quotas et choix du modèle', () => {
     expect(pickTarget(input([], { config: oc }))?.model).toBe('opencode/gratuit-flash');
   });
 
+  it('100 % des quotas : ignore réserve, marges par taille et limite sur quota inconnu, mais s’arrête à 0 % ou bloqué', () => {
+    const all = { ...DEFAULT_LUMY_KANBAN, enabled: true, providers: ['claude', 'codex'] as Provider[], useAllQuota: true };
+    const low = [
+      limit('claude', 'seven_day', 2),
+      limit('claude', 'five_hour', 4),
+      limit('codex', 'seven_day', 0),
+    ];
+    expect(budgetOf('claude', input(low, { config: all }))).toMatchObject({
+      state: 'ok',
+      weeklyRemaining: 2,
+    });
+    expect(budgetOf('codex', input(low, { config: all })).state).toBe('reserve');
+    expect(
+      pickTarget(
+        input(low, {
+          config: all,
+          complexity: 'large',
+          running: [{ provider: 'claude', complexity: 'large' }],
+        }),
+      ),
+    ).toMatchObject({ provider: 'claude', model: 'claude-opus-5-5' });
+    // Quota inconnu avec tâches déjà en cours : autorisé en mode 100 %.
+    expect(
+      pickTarget(
+        input([], {
+          config: all,
+          running: [
+            { provider: 'claude', complexity: 'large' },
+            { provider: 'codex', complexity: 'large' },
+          ],
+        }),
+      ),
+    ).not.toBeNull();
+    // 0 % ou refusé : toujours bloqué.
+    expect(
+      pickTarget(input([limit('claude', 'seven_day', 0), limit('codex', 'seven_day', 50, { status: 'rejected' })], { config: all })),
+    ).toBeNull();
+    expect(
+      pickTarget(input(low, { config: all, blockedUntil: () => NOW + HOUR })),
+    ).toBeNull();
+  });
+
   it('refuse un cadrage inexploitable', () => {
     expect(parseTriage('{"complexity":"small","brief":" b ","question":""}')).toEqual({
       complexity: 'small',
@@ -179,6 +221,7 @@ let triage: string;
 let triagePrompts: string[];
 /** Avis successifs du relecteur ; `null` : Lumy n'est pas branchée comme relectrice. */
 let reviews: string[] | null;
+let reviewPrompts: string[];
 let reviewers: Provider[];
 /** Résultats successifs de la vérification du projet (réussie par défaut). */
 let checks: boolean[];
@@ -208,6 +251,7 @@ const adapterOf = (provider: Provider) =>
         }
         if (prompt.startsWith('Tu relis')) {
           reviewers.push(provider);
+          reviewPrompts.push(prompt);
           const text = reviews!.shift();
           queueMicrotask(() => {
             if (text === undefined) sink.emit({ type: 'error', code: 'x', message: 'panne' });
@@ -223,6 +267,14 @@ const adapterOf = (provider: Provider) =>
             type: 'permission.request',
             requestId: 'q',
             tool: 'AskUserQuestion',
+            input: {},
+            suggestions: [],
+          });
+        if (prompt.includes('avec plan'))
+          sink.emit({
+            type: 'permission.request',
+            requestId: 'p',
+            tool: 'ExitPlanMode',
             input: {},
             suggestions: [],
           });
@@ -277,6 +329,7 @@ beforeEach(() => {
   triagePrompts = [];
   runs = [];
   reviews = null;
+  reviewPrompts = [];
   reviewers = [];
   checks = [];
   declined = [];
@@ -313,6 +366,7 @@ beforeEach(() => {
     engineFor: (p) => p,
     adapterFor: (e) => adapters[e as 'claude' | 'codex'],
     providerLabel: (p) => p,
+    approve: (sid, requestId) => manager.respondPermission(sid, requestId, 'allow'),
     decline: (sid, requestId, message) =>
       manager.respondPermission(sid, requestId, 'deny', message),
     now: () => NOW,
@@ -601,5 +655,91 @@ describe('autonomie jusqu’à la fusion (autoMerge)', () => {
     const t = idea();
     await until(() => runs.length === 1);
     expect(kanban.getTask(t.id)).toMatchObject({ complexity: 'medium', held: false });
+  });
+});
+
+describe('champ libre, 100 % des quotas et consignes', () => {
+  const column = (id: string) => kanban.getTask(id).column;
+
+  it('champ libre : tranche même les grosses tâches, approuve les plans et relaye le mandat aux agents', async () => {
+    configure({ fullAutonomy: true });
+    kanban.setQueue(projectId, { verifyCommand: 'test' });
+    triage = reply('large', 'Quelle architecture ?');
+    const t = idea('Grosse avec question et avec plan');
+    await until(() => runs.length === 1);
+    expect(triagePrompts[0]).toContain('champ libre');
+    expect(runs[0]!.prompt).toContain('champ libre');
+    expect(runs[0]!.prompt).toContain('Quelle architecture ?');
+    expect(kanban.getTask(t.id)).toMatchObject({ column: 'in_progress', held: false });
+    await until(() => declined.length === 2);
+    expect(declined).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^deny .*champ libre/),
+        'allow undefined',
+      ]),
+    );
+    runs[0]!.end();
+    await until(() => column(t.id) === 'done');
+    expect(existsSync(path.join(repoDir, 'fait-0.txt'))).toBe(true);
+  });
+
+  it('champ libre : relance jusqu’à 3 fois en cas d’échec avant de rendre la main', async () => {
+    configure({ fullAutonomy: true });
+    kanban.setQueue(projectId, { verifyCommand: 'test' });
+    checks = [false, false, false, true];
+    const t = idea('Coriace', { maxRetries: 0 });
+    for (let n = 1; n <= 4; n++) {
+      await until(() => runs.length === n);
+      runs[n - 1]!.end();
+    }
+    await until(() => column(t.id) === 'done');
+    expect(runs).toHaveLength(4);
+  });
+
+  it('100 % des quotas : lance même sous la réserve habituelle et signale « quota épuisé » à 0 %', async () => {
+    configure({ useAllQuota: true });
+    limits = [limit('claude', 'seven_day', 5), limit('codex', 'seven_day', 0)];
+    const t = idea('Dernière goutte');
+    await until(() => runs.length === 1);
+    expect(runs[0]!.provider).toBe('claude');
+    expect(kanban.getTask(t.id).column).toBe('in_progress');
+    limits = [limit('claude', 'seven_day', 0), limit('codex', 'seven_day', 0)];
+    idea('Plus de quota');
+    await supervisor.tick();
+    expect(supervisor.state().status).toContain('quota épuisé (claude, codex)');
+    expect(supervisor.allows('claude')).toBe(false);
+  });
+
+  it('transmet les consignes libres au cadrage, à l’agent de code et au relecteur', async () => {
+    configure({ autoMerge: true, instructions: 'Ne touche pas aux migrations SQL.' });
+    reviews = [APPROVED];
+    const t = idea('Nettoyage');
+    await until(() => runs.length === 1);
+    expect(triagePrompts[0]).toContain('Ne touche pas aux migrations SQL.');
+    expect(runs[0]!.prompt).toContain('Ne touche pas aux migrations SQL.');
+    runs[0]!.end();
+    await until(() => column(t.id) === 'done');
+    expect(reviewPrompts[0]).toContain('Ne touche pas aux migrations SQL.');
+  });
+
+  it('les anciens réglages lumyKanban sans les nouveaux champs restent valides', () => {
+    const repo = new Repo(storage.db);
+    repo.setSetting('lumyKanban', {
+      enabled: true,
+      providers: ['claude'],
+      weeklyReserve: 25,
+      sessionReserve: 10,
+      maxParallel: 3,
+      autoMerge: true,
+      pausedProjects: [],
+    });
+    const fresh = new SettingsService(repo).get().lumyKanban;
+    expect(fresh).toMatchObject({
+      enabled: true,
+      weeklyReserve: 25,
+      useAllQuota: false,
+      fullAutonomy: false,
+      instructions: '',
+    });
   });
 });

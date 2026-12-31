@@ -4,7 +4,7 @@ import { ProviderLogo } from '../app/BrandLogo';
 import { PROVIDER_INFO } from '../app/providers-ui';
 import { useLumy } from '../lumy/hooks';
 import { LumyOrb } from '../lumy/LumyOrb';
-import { LumySwitch } from '../lumy/lumy-shared';
+import { Badge, LumySwitch } from '../lumy/lumy-shared';
 import { IconSettings } from '../shell/icons';
 
 const when = (ts: number) =>
@@ -14,9 +14,11 @@ const when = (ts: number) =>
 export function BudgetGauge({
   budget,
   reserve,
+  useAllQuota = false,
 }: {
   budget: KanbanProviderBudget;
   reserve: number;
+  useAllQuota?: boolean;
 }) {
   const { state, weeklyRemaining: week, sessionRemaining: session } = budget;
   const label =
@@ -30,9 +32,15 @@ export function BudgetGauge({
             : 'quota inconnu'
           : `${Math.round(week)} %`;
   const detail = [
-    week !== null ? `Semaine : ${Math.round(week)} % restants (réserve ${reserve} %)` : null,
+    week !== null
+      ? `Semaine : ${Math.round(week)} % restants (${useAllQuota ? '100 % autorisé' : `réserve ${reserve} %`})`
+      : null,
     session !== null ? `5 heures : ${Math.round(session)} % restants` : null,
-    state === 'unknown' ? 'Quota pas encore annoncé : une seule tâche à la fois' : null,
+    state === 'unknown'
+      ? useAllQuota
+        ? 'Quota pas encore annoncé (100 % autorisé)'
+        : 'Quota pas encore annoncé : une seule tâche à la fois'
+      : null,
     budget.resetsAt ? `Remise à zéro ${when(budget.resetsAt)}` : null,
   ]
     .filter(Boolean)
@@ -52,7 +60,9 @@ export function BudgetGauge({
             className={`absolute inset-y-0 left-0 rounded-full ${state === 'reserve' ? 'bg-warn' : 'bg-ok'}`}
             style={{ width: `${Math.min(100, week)}%` }}
           />
-          <span className="absolute inset-y-0 w-px bg-fg" style={{ left: `${reserve}%` }} />
+          {!useAllQuota && reserve > 0 && (
+            <span className="absolute inset-y-0 w-px bg-fg" style={{ left: `${reserve}%` }} />
+          )}
         </span>
       )}
       <span className={`tabular-nums ${state === 'reserve' ? 'text-warn' : ''}`}>{label}</span>
@@ -77,6 +87,11 @@ export function LumySupervisorBar({
   const orbStyle = useLumy((s) => s.snapshot?.profile.orbStyle) ?? 'orb';
   const [journal, setJournal] = useState(false);
   const { decisions } = supervisor;
+  const instructions = config.instructions.trim();
+  const hasBadges =
+    config.enabled &&
+    (config.fullAutonomy || config.autoMerge || config.useAllQuota || Boolean(instructions));
+
   return (
     <section
       aria-label="Supervision par Lumy"
@@ -94,7 +109,7 @@ export function LumySupervisorBar({
           <p aria-live="polite" data-testid="kanban-supervisor-status" className="text-sm text-fg">
             {config.enabled
               ? supervisor.status
-              : 'Lumy est en pause. Active-la : elle cadre tes idées, choisit le modèle et lance les tâches selon tes quotas.'}
+              : 'Lumy est en pause. Active-la pour définir ses droits, ses quotas et tes consignes avant qu’elle ne démarre.'}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -114,7 +129,7 @@ export function LumySupervisorBar({
             disabled={disabled}
             onClick={onSettings}
             aria-label="Régler la supervision de Lumy"
-            title="Réserve de quota, abonnements, fusion automatique"
+            title="Droits, quotas, consignes et abonnements"
             data-testid="kanban-supervisor-settings"
             className="flex size-8 items-center justify-center rounded-lg text-fg-2 transition hover:bg-panel-3 hover:text-fg disabled:opacity-40 max-md:size-10"
           >
@@ -130,10 +145,44 @@ export function LumySupervisorBar({
           />
         </div>
       </div>
-      <div className="mt-1.5 flex flex-wrap gap-x-5 gap-y-1.5">
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-5 gap-y-1.5">
         {supervisor.budgets.map((b) => (
-          <BudgetGauge key={b.provider} budget={b} reserve={config.weeklyReserve} />
+          <BudgetGauge
+            key={b.provider}
+            budget={b}
+            reserve={config.useAllQuota ? 0 : config.weeklyReserve}
+            useAllQuota={config.useAllQuota}
+          />
         ))}
+        {hasBadges && (
+          <div className="ml-auto flex flex-wrap items-center gap-1.5">
+            {config.fullAutonomy ? (
+              <Badge tone="warn" testId="kanban-badge-rights">
+                Champ libre
+              </Badge>
+            ) : config.autoMerge ? (
+              <Badge tone="accent" testId="kanban-badge-rights">
+                Autonome
+              </Badge>
+            ) : null}
+            {config.useAllQuota && (
+              <Badge tone="warn" testId="kanban-badge-quota">
+                100 % quotas
+              </Badge>
+            )}
+            {instructions && (
+              <button
+                type="button"
+                onClick={onSettings}
+                title={instructions}
+                data-testid="kanban-badge-instructions"
+                className="cursor-pointer rounded-md border border-line bg-panel-2 px-1.5 py-px text-[11px] font-medium text-fg-2 transition hover:border-line-strong hover:text-fg"
+              >
+                Consignes actives
+              </button>
+            )}
+          </div>
+        )}
       </div>
       {journal && (
         <ol

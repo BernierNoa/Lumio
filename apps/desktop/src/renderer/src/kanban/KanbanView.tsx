@@ -4,12 +4,14 @@ import { useEffect, useMemo, useState, type DragEvent, type FormEvent } from 're
 import { useStore } from 'zustand';
 import { enabledProviderList } from '../app/providers-ui';
 import { useChat, useRuntime } from '../chat/runtime';
+import { useLumy } from '../lumy/hooks';
 import { navigate } from '../router';
 import { IconPause, IconPlay, IconPlus, IconSettings } from '../shell/icons';
 import { openMobileDetail, useIsMobile } from '../shell/mobile';
 import { KANBAN_DRAG_MIME, KanbanCard } from './KanbanCard';
 import { KanbanConfigPopover } from './KanbanConfigPopover';
 import { KanbanTaskModal, type KanbanTaskFormValues } from './KanbanTaskModal';
+import { LumyActivationModal } from './LumyActivationModal';
 import { LumySupervisorBar } from './LumySupervisorBar';
 import { LumySupervisorSettings } from './LumySupervisorSettings';
 
@@ -30,6 +32,7 @@ export function KanbanView() {
   const providers = useChat((s) => s.providers);
   const offline = useChat((s) => s.link) !== 'open';
   const filter = useChat((s) => s.kanbanProjectId);
+  const orbStyle = useLumy((s) => s.snapshot?.profile.orbStyle) ?? 'orb';
   const mobile = useIsMobile();
 
   const tasksByProject = useStore(kanban.store, (s) => s.tasksByProject);
@@ -53,6 +56,7 @@ export function KanbanView() {
   const [editingTask, setEditingTask] = useState<KanbanTaskInfo | 'new' | null>(null);
   const [configOpen, setConfigOpen] = useState(false);
   const [lumyOpen, setLumyOpen] = useState(false);
+  const [activateOpen, setActivateOpen] = useState(false);
 
   useEffect(() => {
     if (!offline) void kanban.load();
@@ -237,7 +241,10 @@ export function KanbanView() {
           config={config}
           supervisor={supervisor}
           disabled={offline}
-          onToggle={(enabled) => configure({ enabled })}
+          onToggle={(enabled) => {
+            if (enabled) setActivateOpen(true);
+            else configure({ enabled: false });
+          }}
           onSettings={() => setLumyOpen(true)}
         />
       )}
@@ -352,6 +359,17 @@ export function KanbanView() {
           projects={projectList}
           onChange={configure}
           onClose={() => setLumyOpen(false)}
+        />
+      )}
+      {activateOpen && (
+        <LumyActivationModal
+          config={config}
+          orbStyle={orbStyle}
+          onCancel={() => setActivateOpen(false)}
+          onConfirm={(patch) => {
+            configure(patch);
+            setActivateOpen(false);
+          }}
         />
       )}
     </div>

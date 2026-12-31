@@ -1053,6 +1053,7 @@ export async function startCore(options: CoreOptions): Promise<CoreHandle> {
     providerLabel,
     refreshLimits: () => void refreshQuotas(),
     notify: (event) => push.notify(event),
+    approve: (sid, requestId) => manager.respondPermission(sid, requestId, 'allow'),
     decline: (sid, requestId, message) =>
       manager.respondPermission(sid, requestId, 'deny', message),
     logger,

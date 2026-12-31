@@ -34,6 +34,10 @@ export interface TriageInput {
   description: string;
   /** L'utilisateur délègue ses décisions : seule une grosse tâche justifie encore une question. */
   decideAlone?: boolean;
+  /** Champ libre complet : Lumy tranche tout, même les grosses tâches, comme si elle était l'utilisateur. */
+  fullAutonomy?: boolean;
+  /** Instructions libres données par l'utilisateur lors de l'activation ou dans les réglages. */
+  instructions?: string | undefined;
   signal: AbortSignal;
 }
 
@@ -51,6 +55,7 @@ export function parseTriage(raw: string): TriageResult {
 }
 
 export function triagePrompt(input: Omit<TriageInput, 'signal' | 'cwd'>): string {
+  const instructions = input.instructions?.trim().slice(0, 4_000);
   return [
     `Tu es Lumy, qui supervise le Kanban du projet « ${input.projectName} ». Voici une idée de l’utilisateur. Prépare-la ` +
       'pour l’agent de code qui la réalisera. Tu es en lecture seule ; ouvre seulement les quelques fichiers utiles.',
@@ -58,14 +63,22 @@ export function triagePrompt(input: Omit<TriageInput, 'signal' | 'cwd'>): string
       'aucune fonctionnalité. Quelques lignes suffisent.',
     '`complexity` : `small` = changement localisé et sans risque ; `medium` = plusieurs fichiers ou logique à concevoir ; ' +
       '`large` = architecture, migration, sécurité ou plusieurs modules.',
-    input.decideAlone
-      ? '`question` : seulement pour une tâche `large` dont deux lectures mèneraient à des résultats vraiment ' +
-        'différents. Sinon, décide à la place de l’utilisateur : prends l’option la plus simple et réversible, et ' +
-        'note ton choix dans `brief`.'
-      : '`question` : seulement si deux lectures de la demande mèneraient à des résultats vraiment différents, ou s’il ' +
-      'manque une information que le code ne donne pas. Pour un détail, choisis et note-le dans `brief`.',
+    input.fullAutonomy
+      ? '`question` : renvoie toujours une chaîne vide. L’utilisateur te donne champ libre comme si tu agissais à sa ' +
+        'place : tranche toi-même toutes les ambiguïtés, même pour une tâche `large`, choisis la meilleure approche et ' +
+        'note tes décisions dans `brief`.'
+      : input.decideAlone
+        ? '`question` : seulement pour une tâche `large` dont deux lectures mèneraient à des résultats vraiment ' +
+          'différents. Sinon, décide à la place de l’utilisateur : prends l’option la plus simple et réversible, et ' +
+          'note ton choix dans `brief`.'
+        : '`question` : seulement si deux lectures de la demande mèneraient à des résultats vraiment différents, ou s’il ' +
+          'manque une information que le code ne donne pas. Pour un détail, choisis et note-le dans `brief`.',
+    instructions
+      ? `Consignes de l’utilisateur pour cette supervision (à respecter et relayer dans \`brief\` si pertinent) :\n${instructions}`
+      : '',
     `Idée : ${input.title}${input.description.trim() ? `\n${input.description.trim().slice(0, 12_000)}` : ''}`,
   ]
+    .filter(Boolean)
     .join('\n\n')
     .concat(schemaInstruction(SCHEMA));
 }

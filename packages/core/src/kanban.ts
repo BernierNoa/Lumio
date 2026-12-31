@@ -679,7 +679,12 @@ export class KanbanService {
    */
   async startTask(
     taskId: string,
-    opts: { auto?: boolean; target?: KanbanTarget } = {},
+    opts: {
+      auto?: boolean;
+      target?: KanbanTarget;
+      instructions?: string;
+      fullAutonomy?: boolean;
+    } = {},
   ): Promise<{ task: KanbanTaskInfo; session: SessionInfo }> {
     const task = this.requireTask(taskId);
     if (this.startingTasks.has(taskId)) {
@@ -795,12 +800,23 @@ export class KanbanService {
       });
       this.emit(project.id);
 
+      const guidance = [
+        opts.fullAutonomy
+          ? 'Droits accordés par l’utilisateur : tu as champ libre, comme si tu agissais à sa place. Tranche toutes les décisions techniques et produit sans attendre de validation, exécute les commandes et modifications nécessaires et mène la tâche jusqu’au bout proprement.'
+          : '',
+        opts.instructions?.trim()
+          ? `Consignes de l’utilisateur pour cette supervision :\n${opts.instructions.trim().slice(0, 4_000)}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
       const request = [
         task.title,
         task.description.trim(),
         task.brief
           ? `Cadrage proposé après lecture du projet (en cas de contradiction, la demande ci-dessus prime) :\n${task.brief}`
           : '',
+        guidance,
       ]
         .filter(Boolean)
         .join('\n\n');
@@ -1475,6 +1491,9 @@ export class KanbanService {
           throw new Error(`${PROVIDER_LABEL[reviewer]} n’est pas disponible.`);
         const adapter = this.options.adapterFor?.(this.options.engineFor(reviewer));
         if (!adapter) throw new Error('Moteur de relecture indisponible.');
+        const lumyInstructions = this.options.supervised?.()
+          ? this.options.settings.get().lumyKanban.instructions.trim() || undefined
+          : undefined;
         result = await reviewChanges(adapter, {
           cwd: session.worktreePath,
           model:
@@ -1483,6 +1502,7 @@ export class KanbanService {
           description: task.description,
           diff,
           previous: task.reviewOutput,
+          ...(lumyInstructions ? { instructions: lumyInstructions } : {}),
           signal: ac.signal,
         });
       }

@@ -561,7 +561,9 @@ describe('autonomie jusqu’à la fusion (autoMerge)', () => {
     await until(() => kanban.getTask(t.id).held);
     expect(kanban.getTask(t.id).column).toBe('review');
     expect(kanban.getTask(t.id).lumyNote).toContain('Fusion impossible');
-    expect(readFileSync(path.join(repoDir, 'fait-0.txt'), 'utf8')).toBe('autre version\n');
+    expect(readFileSync(path.join(repoDir, 'fait-0.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe(
+      'autre version\n',
+    );
     expect(execFileSync('git', ['status', '--porcelain'], { cwd: repoDir }).toString()).toBe('');
   });
 

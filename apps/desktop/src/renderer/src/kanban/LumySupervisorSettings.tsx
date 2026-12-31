@@ -172,8 +172,8 @@ export function LumySupervisorSettings({
           <LumySwitch
             checked={config.autoMerge}
             onChange={(autoMerge) => onChange({ autoMerge })}
-            label="Fusionner sans me demander"
-            hint="Seulement si les tests passent ou si le relecteur approuve, et jamais par-dessus des modifications en cours. Sinon, les tâches t’attendent dans « À relire »."
+            label="Décider et fusionner sans me demander"
+            hint="Lumy tranche les questions des tâches simples, relance une fois ce qui échoue et fusionne dans main. Seulement si les tests passent ou si un relecteur approuve (elle en choisit un si le projet n’a ni l’un ni l’autre), et jamais par-dessus des modifications en cours."
             testId="kanban-auto-merge"
           />
 

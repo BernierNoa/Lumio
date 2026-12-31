@@ -6,7 +6,7 @@ Page **Kanban** de la barre principale. Elle réunit les cartes de tous les proj
 
 | Colonne  | Ce qui s'y passe |
 | -------- | ---------------- |
-| Idées    | Tu écris une phrase. Lumy lit le projet (lecture seule), rédige un cadrage et estime la taille. Si la demande est ambiguë, elle pose sa question sur la carte et attend ta réponse dans la description. |
+| Idées    | Tu écris une phrase. Lumy lit le projet (lecture seule), rédige un cadrage et estime la taille. Si la demande est ambiguë, elle pose sa question sur la carte et attend ta réponse dans la description (sauf en [autonomie](#autonomie-jusquà-la-fusion)). |
 | Prêt     | La carte attend un quota suffisant et une place. |
 | En cours | Un agent travaille dans son propre worktree ; vérification et relecture du projet s'appliquent. |
 | À relire | Tu fusionnes, ou Lumy le fait si tu l'as autorisée. |
@@ -38,9 +38,19 @@ Les quotas sont relus toutes les 5 minutes tant que des cartes attendent, et à 
 - **Lancer** démarre tout de suite une carte, sans tenir compte de la réserve.
 - Lumy en pause, la file par projet reste disponible (**Lancer la file**, projet filtré).
 
-## Fusion automatique
+## Autonomie jusqu'à la fusion
 
-Désactivée par défaut. Une tâche n'est fusionnée que si les tests du projet passent ou si le relecteur l'approuve, sans
+Réglage **Décider et fusionner sans me demander**, désactivé par défaut. Lumy mène alors chaque carte jusqu'à la branche
+de base :
+
+- **Questions** : elle tranche celles des tâches petites et moyennes, au cadrage comme pendant le travail de l'agent
+  (option la plus simple et réversible). Une grosse tâche ambiguë t'est encore soumise.
+- **Contrôle** : si le projet n'a ni commande de vérification ni relecteur, elle fait relire la tâche par un autre de
+  tes abonnements cochés (à défaut, le même), dans la limite des quotas. Sans quota, la carte attend et le dit.
+- **Échec** : tests rouges ou remarques bloquantes, l'agent reprend une fois avec ce qui reste à corriger. Une relecture
+  en panne est retentée une fois. Ensuite la carte te revient avec la raison ; **Rendre à Lumy** redonne un essai.
+
+Une tâche n'est fusionnée que si les tests du projet passent ou si le relecteur l'approuve, sans
 échec d'aucun côté, qu'elle a vraiment modifié quelque chose, et que le dossier du projet est sur la branche de base sans
 modification en cours (fichiers non suivis compris). Un conflit rend la carte à l'utilisateur. La fusion est
 **locale** : rien n'est poussé sur GitHub. Une carte qui a une PR suit son cours sur GitHub.

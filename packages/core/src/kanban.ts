@@ -126,6 +126,8 @@ export interface KanbanServiceOptions {
   relayAllowed?: (provider: Provider) => boolean;
   /** Lumy supervise : elle seule lance les tâches, la file par projet est ignorée. */
   supervised?: () => boolean;
+  /** Relecteur choisi par Lumy pour une tâche que ni test ni relecteur du projet ne contrôle. */
+  pickReviewer?: (task: KanbanTaskInfo) => { provider: Provider; model: string | null } | null;
   /** Modèle à utiliser chez le fournisseur qui prend le relais. */
   relayModel?: (provider: Provider) => string | undefined;
   /** Dernière remise à zéro annoncée pour un fournisseur à sa limite (hors du tour échoué). */
@@ -802,8 +804,21 @@ export class KanbanService {
       ]
         .filter(Boolean)
         .join('\n\n');
+      const leftover =
+        task.verifyStatus === 'failed'
+          ? task.verifyOutput
+          : task.reviewStatus === 'changes'
+            ? task.reviewOutput
+            : null;
       const prompt = resuming
-        ? `Ton travail sur cette tâche a été interrompu. Regarde l’état du dossier (\`git status\`, \`git diff\`), puis termine sans repartir de zéro.\n\nTâche :\n${request}`
+        ? [
+            leftover
+              ? 'Ton travail sur cette tâche n’a pas encore passé les contrôles.'
+              : 'Ton travail sur cette tâche a été interrompu.',
+            ' Regarde l’état du dossier (`git status`, `git diff`), puis termine sans repartir de zéro.',
+            leftover ? `\n\nCe qui reste à corriger :\n${leftover}` : '',
+            `\n\nTâche :\n${request}`,
+          ].join('')
         : request;
       await Promise.all([
         this.manager.prepareMcp(session.id),
@@ -933,6 +948,27 @@ export class KanbanService {
     }
     this.repo.updateKanbanTask(taskId, { ...patch, updatedAt: this.now() });
     this.emit(cur.projectId);
+  }
+
+  /** Rejoue vérification et relecture d'une carte « À relire », comme à la fin d'un tour. */
+  recheck(taskId: string): void {
+    const task = this.requireTask(taskId);
+    const session = this.reusableSession(task);
+    if (task.column !== 'review' || !session) return;
+    this.repo.updateKanbanTask(taskId, {
+      column: 'in_progress',
+      lumyNote: null,
+      updatedAt: this.now(),
+    });
+    this.emit(task.projectId);
+    this.handleTurnCompleted(session, 'completed');
+  }
+
+  /** Remet en file une carte « À relire » dont les contrôles ont échoué ; l'agent reprend avec ce qui reste à corriger. */
+  requeue(taskId: string): void {
+    const task = this.requireTask(taskId);
+    if (task.column !== 'review') return;
+    this.pause(task, this.now(), task);
   }
 
   /** Session déjà commencée que la carte poursuivrait. */
@@ -1085,15 +1121,22 @@ export class KanbanService {
   }
 
   /** Remet la carte en tête de « À faire » en gardant sa session et son worktree. */
-  private pause(task: KanbanTaskInfo, resumeAt: number): void {
+  private pause(
+    task: KanbanTaskInfo,
+    resumeAt: number,
+    verify: Pick<KanbanTaskInfo, 'verifyStatus' | 'verifyOutput'> = {
+      verifyStatus: 'none',
+      verifyOutput: null,
+    },
+  ): void {
     const todo = this.repo
       .listKanbanTasks(task.projectId)
       .filter((t) => t.column === 'todo' && t.id !== task.id);
     this.repo.updateKanbanTask(task.id, {
       column: 'todo',
       position: todo.length ? Math.min(...todo.map((t) => t.position)) - 1 : 0,
-      verifyStatus: 'none',
-      verifyOutput: null,
+      verifyStatus: verify.verifyStatus,
+      verifyOutput: verify.verifyOutput,
       resumeAt,
       updatedAt: this.now(),
     });
@@ -1399,9 +1442,16 @@ export class KanbanService {
     pushBody: string,
   ): Promise<void> {
     const project = this.repo.getProject(task.projectId);
-    const reviewer = project?.reviewProvider;
-    if (!project || !reviewer || !session.worktreePath)
+    // Sans test réussi ni relecteur de projet, Lumy peut en désigner un (une PR est contrôlée par sa CI).
+    const uncontrolled = !project?.reviewProvider && verifyStatus !== 'passed' && !task.prUrl;
+    const picked = uncontrolled ? this.options.pickReviewer?.(task) : null;
+    const reviewer = project?.reviewProvider ?? picked?.provider;
+    if (!project || !reviewer || !session.worktreePath) {
+      // L'agent a repris depuis le dernier avis : il ne vaut plus.
+      if (uncontrolled && task.reviewStatus !== 'none')
+        this.repo.updateKanbanTask(task.id, { reviewStatus: 'none' });
       return this.moveToReview(task, verifyStatus, verifyOutput, pushBody);
+    }
 
     this.repo.updateKanbanTask(task.id, {
       verifyStatus,
@@ -1427,7 +1477,8 @@ export class KanbanService {
         if (!adapter) throw new Error('Moteur de relecture indisponible.');
         result = await reviewChanges(adapter, {
           cwd: session.worktreePath,
-          model: project.reviewModel ?? this.options.relayModel?.(reviewer),
+          model:
+            (picked ? picked.model : project.reviewModel) ?? this.options.relayModel?.(reviewer),
           title: task.title,
           description: task.description,
           diff,
